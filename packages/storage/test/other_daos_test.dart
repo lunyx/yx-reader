@@ -73,6 +73,9 @@ void main() {
     expect(await d.totalSize(), 650);
     expect(await d.totalSize(origin: DownloadOrigin.read), 400);
     expect((await d.oldestReadDownloads(10)).map((r) => r.chapterPath), ['/1', '/3']);
+    await d.markManual(novel, ['/3']);
+    expect((await d.downloadOf(novel, '/3'))!.filePath, 'f/3', reason: 'the file entry is kept');
+    expect((await d.oldestReadDownloads(10)).map((r) => r.chapterPath), ['/1']);
   });
 
   test('plugin storage, web storage and site sessions', () async {

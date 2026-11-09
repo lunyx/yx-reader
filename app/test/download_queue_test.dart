@@ -1,0 +1,88 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:storage/storage.dart';
+import 'package:yx_reader/core/app_log.dart';
+import 'package:yx_reader/novel/download_queue.dart';
+
+NovelRow novel(String id) => NovelRow(
+    id: id, pluginId: 'p', path: '/$id', name: 'Novel $id', status: 'Ongoing', genres: const [],
+    inLibrary: false, createdAt: DateTime(2026), updatedAt: DateTime(2026));
+
+void main() {
+  test('downloads one at a time in order, skips duplicates, reports per novel', () async {
+    final calls = <String>[];
+    var active = 0, maxActive = 0;
+    final q = DownloadQueue(
+      log: AppLog(),
+      download: (n, path) async {
+        active++;
+        maxActive = active > maxActive ? active : maxActive;
+        calls.add('${n.id}$path');
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        active--;
+        return true;
+      },
+    );
+    addTearDown(q.dispose);
+    final finished = <DownloadsFinished>[];
+    q.events.listen(finished.add);
+
+    expect(q.enqueue(novel('a'), ['/1', '/2', '/1']), 2);
+    expect(q.enqueue(novel('a'), ['/2', '/3']), 1, reason: 'already queued chapters are skipped');
+    q.enqueue(novel('b'), ['/1']);
+    expect(q.progressOf('a')!.total, 3);
+    expect(q.statusOf('a', '/3'), ChapterDownloadStatus.queued);
+    expect(q.statusOf('a', '/1'), ChapterDownloadStatus.downloading, reason: 'starts right away');
+
+    while (finished.length < 2) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(calls, ['a/1', 'a/2', 'a/3', 'b/1']);
+    expect(maxActive, 1);
+    expect(finished.map((f) => (f.novelId, f.done, f.failed)), [('a', 3, 0), ('b', 1, 0)]);
+    expect(q.progressOf('a'), isNull);
+    expect(q.statusOf('a', '/1'), ChapterDownloadStatus.none);
+  });
+
+  test('stops a novel after repeated failures and keeps going with others; cancel drops queued', () async {
+    final gate = Completer<void>();
+    final calls = <String>[];
+    final q = DownloadQueue(
+      log: AppLog(),
+      maxConsecutiveFailures: 2,
+      download: (n, path) async {
+        calls.add('${n.id}$path');
+        if (n.id == 'c') await gate.future;
+        if (n.id == 'a') throw StateError('site down');
+        return true;
+      },
+    );
+    addTearDown(q.dispose);
+    final finished = <DownloadsFinished>[];
+    q.events.listen(finished.add);
+
+    q.enqueue(novel('a'), ['/1', '/2', '/3', '/4']);
+    q.enqueue(novel('b'), ['/1']);
+    while (finished.length < 2) {
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    expect(calls, ['a/1', 'a/2', 'b/1']);
+    expect(finished[0].novelId, 'a');
+    expect(finished[0].failed, 2);
+    expect(finished[0].stopReason, isA<StateError>());
+    expect(finished[1].done, 1);
+
+    q.enqueue(novel('c'), ['/1', '/2', '/3']);
+    await Future<void>.delayed(Duration.zero);
+    q.cancel('c');
+    expect(q.statusOf('c', '/2'), ChapterDownloadStatus.none);
+    expect(q.statusOf('c', '/1'), ChapterDownloadStatus.downloading, reason: 'the current one finishes');
+    gate.complete();
+    while (finished.length < 3) {
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    expect(finished[2].done, 1);
+    expect(calls.where((c) => c.startsWith('c')), ['c/1']);
+  });
+}

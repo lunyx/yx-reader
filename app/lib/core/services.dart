@@ -7,6 +7,7 @@ import 'package:plugin_host/plugin_host.dart';
 import 'package:plugin_services/plugin_services.dart';
 import 'package:storage/storage.dart';
 
+import '../novel/download_queue.dart';
 import '../novel/novel_service.dart';
 import 'app_log.dart';
 import 'cover_cache.dart';
@@ -18,7 +19,7 @@ export 'package:plugin_services/plugin_services.dart' show CookieStore, MemoryCo
 
 /// Everything long-lived, created once at startup.
 class AppServices {
-  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers);
+  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads);
 
   final AppDatabase db;
   final PluginHost host;
@@ -36,6 +37,9 @@ class AppServices {
   /// Plugin HTTP (shared by plugins, repositories and covers).
   final PluginHttpClient http;
   final CoverCache covers;
+
+  /// Manual chapter downloads (in-memory queue).
+  final DownloadQueue downloads;
 
   String get userAgent => defaultUserAgent();
 
@@ -92,6 +96,7 @@ class AppServices {
         ));
     final plugins = PluginManager(db: db, host: host, http: http);
     final novels = NovelService(db: db, plugins: plugins, downloadsDir: Directory('${dataDir.path}/downloads'));
+    final downloads = DownloadQueue(download: novels.downloadChapter, log: appLog);
     final covers = CoverCache(dir: Directory('${dataDir.path}/covers'), http: http);
     await covers.warm();
     if ((await db.sourcesDao.watchRepositories().first).isEmpty) {
@@ -105,10 +110,11 @@ class AppServices {
       });
     }
     appLog.info(LogSource.app, 'Started');
-    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers);
+    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads);
   }
 
   Future<void> dispose() async {
+    downloads.dispose();
     await host.dispose();
     await hostServices.dispose();
     await db.close();

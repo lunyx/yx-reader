@@ -84,6 +84,40 @@ class NovelService {
     return html;
   }
 
+  /// Downloads a chapter for offline reading (manual: never evicted). A
+  /// chapter already saved as read is kept and marked manual, not refetched.
+  /// Returns false if it was already downloaded.
+  Future<bool> downloadChapter(NovelRow novel, String chapterPath) async {
+    final stored = await db.downloadsDao.downloadOf(novel.id, chapterPath);
+    if (stored != null && await File('${downloadsDir.path}/${stored.filePath}').exists()) {
+      if (stored.origin != DownloadOrigin.manual) await db.downloadsDao.markManual(novel.id, [chapterPath]);
+      return false;
+    }
+    await plugins.ensureLoaded(novel.pluginId);
+    final html = await _host.parseChapter(novel.pluginId, chapterPath);
+    await saveChapter(novel.id, chapterPath, html, DownloadOrigin.manual);
+    return true;
+  }
+
+  /// Deletes downloaded chapters (all of the novel's when [chapterPaths] is
+  /// null), files and index entries. Returns how many were deleted.
+  Future<int> deleteDownloads(String novelId, [Iterable<String>? chapterPaths]) async {
+    final wanted = chapterPaths?.toSet();
+    final rows = [
+      for (final d in await db.downloadsDao.downloadsOf(novelId))
+        if (wanted == null || wanted.contains(d.chapterPath)) d,
+    ];
+    for (final d in rows) {
+      try {
+        await File('${downloadsDir.path}/${d.filePath}').delete();
+      } on FileSystemException {
+        // Already gone.
+      }
+    }
+    await db.downloadsDao.removeDownloads(novelId, rows.map((d) => d.chapterPath));
+    return rows.length;
+  }
+
   Future<void> saveChapter(String novelId, String chapterPath, String html, DownloadOrigin origin) async {
     final name = '${novelId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '')}/${_safeName(chapterPath)}.html.gz';
     final file = File('${downloadsDir.path}/$name');

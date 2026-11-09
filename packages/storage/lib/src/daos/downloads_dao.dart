@@ -40,6 +40,11 @@ class DownloadsDao extends DatabaseAccessor<AppDatabase> with _$DownloadsDaoMixi
   Future<List<DownloadRow>> downloadsOf(String novelId) =>
       (select(download)..where((d) => d.novelId.equals(novelId))).get();
 
+  /// Marks existing downloads as manual, so storage-limit eviction keeps them.
+  Future<void> markManual(String novelId, Iterable<String> chapterPaths) =>
+      (update(download)..where((d) => d.novelId.equals(novelId) & d.chapterPath.isIn(chapterPaths)))
+          .write(const DownloadCompanion(origin: Value(DownloadOrigin.manual)));
+
   Future<void> removeDownloads(String novelId, Iterable<String> chapterPaths) =>
       (delete(download)..where((d) => d.novelId.equals(novelId) & d.chapterPath.isIn(chapterPaths))).go();
 

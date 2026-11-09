@@ -8,6 +8,7 @@ import '../core/app_log.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
 import '../router.dart';
+import 'download_queue.dart';
 
 final _novelProvider = StreamProvider.family<NovelRow?, String>(
     (ref, id) => ref.watch(servicesProvider).db.libraryDao.watchNovel(id));
@@ -147,6 +148,21 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
             title: Text(novel.customName ?? novel.name, overflow: TextOverflow.ellipsis),
             actions: [
               IconButton(icon: const Icon(Icons.manage_search), tooltip: 'Jump to chapter', onPressed: () => _jumpTo(ordered)),
+              PopupMenuButton<_Download>(
+                icon: const Icon(Icons.download_outlined),
+                tooltip: 'Download',
+                onSelected: (choice) => _download(novel, chapters, choice),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: _Download.next1, child: Text('Next chapter')),
+                  PopupMenuItem(value: _Download.next5, child: Text('Next 5 chapters')),
+                  PopupMenuItem(value: _Download.next10, child: Text('Next 10 chapters')),
+                  PopupMenuItem(value: _Download.custom, child: Text('Custom…')),
+                  PopupMenuItem(value: _Download.unread, child: Text('Unread')),
+                  PopupMenuItem(value: _Download.all, child: Text('All')),
+                  PopupMenuDivider(),
+                  PopupMenuItem(value: _Download.delete, child: Text('Delete downloads')),
+                ],
+              ),
               if (_refreshing) const Padding(padding: EdgeInsets.all(16), child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))),
               IconButton(
                 icon: const Icon(Icons.public),
@@ -185,6 +201,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
               ),
             ),
           ),
+          SliverToBoxAdapter(child: _DownloadProgress(novelId: id)),
           SliverFixedExtentList.builder(
             key: _listKey,
             itemExtent: _rowExtent,
@@ -202,7 +219,10 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                     : Text(c.chapter.releaseTime!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: muted)),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   if (c.bookmarked) const Icon(Icons.bookmark, size: 18),
-                  if (c.downloaded) const Icon(Icons.download_done, size: 18),
+                  if (c.downloaded)
+                    const Icon(Icons.download_done, size: 18)
+                  else
+                    _ChapterDownloadIcon(novelId: id, chapterPath: c.chapter.path),
                   if (c.read) const Icon(Icons.check_circle_outline, size: 18),
                 ]),
                 onTap: () => context.push(readerLocation(id, c.chapter.path)),
@@ -225,6 +245,10 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
           ListTile(leading: const Icon(Icons.check), title: Text(c.read ? 'Mark unread' : 'Mark read'), onTap: () => Navigator.pop(c2, 'read')),
           ListTile(leading: const Icon(Icons.done_all), title: const Text('Mark previous as read'), onTap: () => Navigator.pop(c2, 'previous')),
           ListTile(leading: const Icon(Icons.bookmark_outline), title: Text(c.bookmarked ? 'Remove bookmark' : 'Bookmark'), onTap: () => Navigator.pop(c2, 'bookmark')),
+          if (c.downloaded)
+            ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Delete download'), onTap: () => Navigator.pop(c2, 'delete'))
+          else
+            ListTile(leading: const Icon(Icons.download_outlined), title: const Text('Download'), onTap: () => Navigator.pop(c2, 'download')),
         ]),
       ),
     );
@@ -235,7 +259,73 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
         await lib.markPreviousRead(novelId, c.chapter.path);
       case 'bookmark':
         await lib.setBookmark(novelId, c.chapter.path, bookmarked: !c.bookmarked);
+      case 'download':
+        final novel = await lib.novelById(novelId);
+        if (novel != null) ref.read(servicesProvider).downloads.enqueue(novel, [c.chapter.path]);
+      case 'delete':
+        await ref.read(servicesProvider).novels.deleteDownloads(novelId, [c.chapter.path]);
     }
+  }
+
+  Future<void> _download(NovelRow novel, List<ChapterWithState> chapters, _Download choice) async {
+    final services = ref.read(servicesProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String m) => messenger.showSnackBar(SnackBar(content: Text(m)));
+    if (choice == _Download.delete) {
+      final count = chapters.where((c) => c.downloaded).length;
+      final queued = services.downloads.progressOf(novel.id)?.remaining ?? 0;
+      if (count == 0 && queued == 0) return say('No downloaded chapters');
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Delete downloads?'),
+          content: Text('Deletes $count downloaded chapter${count == 1 ? '' : 's'} of this novel'
+              '${queued > 0 ? ' and cancels $queued queued' : ''}.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      services.downloads.cancel(novel.id);
+      final deleted = await services.novels.deleteDownloads(novel.id);
+      return say('Deleted $deleted chapter${deleted == 1 ? '' : 's'}');
+    }
+    int? count = switch (choice) { _Download.next1 => 1, _Download.next5 => 5, _Download.next10 => 10, _ => null };
+    if (choice == _Download.custom) {
+      count = await _askCount();
+      if (count == null) return;
+    }
+    final furthest = await services.db.libraryDao.continueReading(novel.id);
+    final paths = downloadSelection(chapters,
+        all: choice == _Download.all, count: count, fromPath: furthest?.chapterPath);
+    if (paths.isEmpty) return say('Nothing to download');
+    final added = services.downloads.enqueue(novel, paths);
+    say(added == 0 ? 'Already queued' : 'Downloading $added chapter${added == 1 ? '' : 's'}');
+  }
+
+  Future<int?> _askCount() async {
+    final controller = TextEditingController();
+    final text = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Download next chapters'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(hintText: 'Number of chapters'),
+          onSubmitted: (v) => Navigator.pop(c, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, controller.text), child: const Text('Download')),
+        ],
+      ),
+    );
+    final n = int.tryParse(text?.trim() ?? '');
+    return n == null || n <= 0 ? null : n;
   }
 }
 
@@ -327,4 +417,73 @@ int findChapter(List<ChapterWithState> chapters, String query) {
     if (byTitle >= 0) return byTitle;
   }
   return chapters.indexWhere((c) => c.chapter.name.toLowerCase().contains(q));
+}
+
+enum _Download { next1, next5, next10, custom, unread, all, delete }
+
+/// Chapters to download, in source order, skipping downloaded ones.
+/// [all]: every chapter. Otherwise unread chapters only; with [count], the
+/// next [count] starting at [fromPath] (the furthest chapter reached), or at
+/// the start if the novel hasn't been read.
+List<String> downloadSelection(List<ChapterWithState> chapters, {bool all = false, int? count, String? fromPath}) {
+  var start = fromPath == null ? 0 : chapters.indexWhere((c) => c.chapter.path == fromPath);
+  if (start < 0 || all || count == null) start = 0;
+  final picked = <String>[];
+  for (final c in chapters.skip(start)) {
+    if (c.downloaded || (!all && c.read)) continue;
+    picked.add(c.chapter.path);
+    if (count != null && picked.length >= count) break;
+  }
+  return picked;
+}
+
+class _DownloadProgress extends ConsumerWidget {
+  const _DownloadProgress({required this.novelId});
+  final String novelId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final queue = ref.watch(servicesProvider).downloads;
+    return ListenableBuilder(
+      listenable: queue,
+      builder: (context, _) {
+        final p = queue.progressOf(novelId);
+        if (p == null) return const SizedBox.shrink();
+        final finished = p.done + p.failed;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 4, 4),
+          child: Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Downloading ${finished + 1} of ${p.total}${p.failed > 0 ? ' · ${p.failed} failed' : ''}',
+                    style: Theme.of(context).textTheme.bodySmall),
+                const SizedBox(height: 4),
+                LinearProgressIndicator(value: p.total == 0 ? null : finished / p.total),
+              ]),
+            ),
+            IconButton(icon: const Icon(Icons.close), tooltip: 'Cancel downloads', onPressed: () => queue.cancel(novelId)),
+          ]),
+        );
+      },
+    );
+  }
+}
+
+class _ChapterDownloadIcon extends ConsumerWidget {
+  const _ChapterDownloadIcon({required this.novelId, required this.chapterPath});
+  final String novelId;
+  final String chapterPath;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final queue = ref.watch(servicesProvider).downloads;
+    return ListenableBuilder(
+      listenable: queue,
+      builder: (context, _) => switch (queue.statusOf(novelId, chapterPath)) {
+        ChapterDownloadStatus.none => const SizedBox.shrink(),
+        ChapterDownloadStatus.queued => Icon(Icons.schedule, size: 18, color: Theme.of(context).disabledColor),
+        ChapterDownloadStatus.downloading => const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+      },
+    );
+  }
 }

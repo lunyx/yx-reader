@@ -1,0 +1,158 @@
+import 'dart:async';
+import 'dart:collection';
+
+import 'package:flutter/foundation.dart';
+import 'package:storage/storage.dart';
+
+import '../core/app_log.dart';
+
+/// Download progress for one novel.
+class NovelDownloadProgress {
+  NovelDownloadProgress(this.novelName);
+  final String novelName;
+  int total = 0;
+  int done = 0;
+  int failed = 0;
+  int get remaining => total - done - failed;
+}
+
+/// A novel's queued downloads finished, or stopped after repeated failures.
+class DownloadsFinished {
+  const DownloadsFinished({required this.novelId, required this.novelName, required this.done, required this.failed, this.stopReason});
+  final String novelId;
+  final String novelName;
+  final int done;
+  final int failed;
+
+  /// Set when the remaining chapters were dropped because downloads kept failing.
+  final Object? stopReason;
+}
+
+enum ChapterDownloadStatus { none, queued, downloading }
+
+typedef ChapterDownloader = Future<bool> Function(NovelRow novel, String chapterPath);
+
+/// In-memory queue of chapter downloads (not persisted: lost on restart).
+///
+/// One chapter at a time, so sources aren't hammered. Jobs are idempotent:
+/// chapters already queued are skipped, and the downloader skips chapters
+/// already on disk. After [maxConsecutiveFailures] failures in a row for a
+/// novel (site down, Cloudflare check, offline), its remaining chapters are
+/// dropped instead of failing one by one.
+class DownloadQueue extends ChangeNotifier {
+  DownloadQueue({required ChapterDownloader download, required AppLog log, this.maxConsecutiveFailures = 3})
+      : _download = download,
+        _log = log;
+
+  final ChapterDownloader _download;
+  final AppLog _log;
+  final int maxConsecutiveFailures;
+
+  final _pending = Queue<(NovelRow, String)>();
+  final _queued = <String, Set<String>>{}; // novel id -> pending paths
+  final _progress = <String, NovelDownloadProgress>{};
+  final _failStreak = <String, int>{};
+  final _events = StreamController<DownloadsFinished>.broadcast();
+  (String, String)? _current; // (novel id, path)
+  var _running = false;
+  var _disposed = false;
+
+  Stream<DownloadsFinished> get events => _events.stream;
+
+  NovelDownloadProgress? progressOf(String novelId) => _progress[novelId];
+
+  ChapterDownloadStatus statusOf(String novelId, String chapterPath) {
+    if (_current == (novelId, chapterPath)) return ChapterDownloadStatus.downloading;
+    return (_queued[novelId]?.contains(chapterPath) ?? false) ? ChapterDownloadStatus.queued : ChapterDownloadStatus.none;
+  }
+
+  /// Queues [chapterPaths] (in order) for download. Returns how many were added.
+  int enqueue(NovelRow novel, Iterable<String> chapterPaths) {
+    final queued = _queued.putIfAbsent(novel.id, () => {});
+    var added = 0;
+    for (final path in chapterPaths) {
+      if (_current == (novel.id, path) || !queued.add(path)) continue;
+      _pending.add((novel, path));
+      added++;
+    }
+    if (queued.isEmpty) _queued.remove(novel.id);
+    if (added == 0) return 0;
+    (_progress[novel.id] ??= NovelDownloadProgress(novel.customName ?? novel.name)).total += added;
+    _log.info(LogSource.app, 'Queued $added chapter downloads for ${novel.name}');
+    notifyListeners();
+    unawaited(_run());
+    return added;
+  }
+
+  /// Drops a novel's queued chapters (the one in progress still finishes).
+  void cancel(String novelId) {
+    final dropped = _queued.remove(novelId)?.length ?? 0;
+    if (dropped == 0) return;
+    _pending.removeWhere((j) => j.$1.id == novelId);
+    final p = _progress[novelId];
+    if (p != null) p.total -= dropped;
+    _log.info(LogSource.app, 'Cancelled $dropped queued chapter downloads');
+    if (_current?.$1 != novelId) _finish(novelId);
+    notifyListeners();
+  }
+
+  Future<void> _run() async {
+    if (_running) return;
+    _running = true;
+    try {
+      while (_pending.isNotEmpty && !_disposed) {
+        final (novel, path) = _pending.removeFirst();
+        _queued[novel.id]?.remove(path);
+        _current = (novel.id, path);
+        notifyListeners();
+        Object? error;
+        try {
+          await _download(novel, path);
+          _failStreak.remove(novel.id);
+        } catch (e) {
+          error = e;
+          _log.warn(LogSource.app, 'Downloading $path (${novel.name}) failed', details: e);
+        }
+        if (_disposed) return;
+        _current = null;
+        final p = _progress[novel.id]!;
+        if (error == null) {
+          p.done++;
+        } else {
+          p.failed++;
+          final streak = _failStreak[novel.id] = (_failStreak[novel.id] ?? 0) + 1;
+          if (streak >= maxConsecutiveFailures && (_queued[novel.id]?.isNotEmpty ?? false)) {
+            final dropped = _queued.remove(novel.id)!.length;
+            _pending.removeWhere((j) => j.$1.id == novel.id);
+            p.total -= dropped;
+            _log.warn(LogSource.app, 'Stopped downloads for ${novel.name} after $streak failures in a row; dropped $dropped');
+            _finish(novel.id, stopReason: error);
+            notifyListeners();
+            continue;
+          }
+        }
+        if (_queued[novel.id]?.isEmpty ?? true) _finish(novel.id, stopReason: null);
+        notifyListeners();
+      }
+    } finally {
+      _running = false;
+    }
+  }
+
+  void _finish(String novelId, {Object? stopReason}) {
+    _queued.remove(novelId);
+    _failStreak.remove(novelId);
+    final p = _progress.remove(novelId);
+    if (p == null) return;
+    _log.info(LogSource.app, 'Downloads for ${p.novelName}: ${p.done} done, ${p.failed} failed');
+    _events.add(DownloadsFinished(novelId: novelId, novelName: p.novelName, done: p.done, failed: p.failed, stopReason: stopReason));
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _pending.clear();
+    _events.close();
+    super.dispose();
+  }
+}
