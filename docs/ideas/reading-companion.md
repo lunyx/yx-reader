@@ -22,7 +22,7 @@ That enables:
 - **User curation:** mark a name as a character or a term, merge aliases ("Young Master Li" = "Li Qiye"), add your own notes. Synced.
 - **Full-text search** within a novel's read or downloaded chapters, from the same index.
 
-Cost: needs the text of read chapters. Keep a compressed plain-text copy (roughly 10–15 KB per chapter, so ~100 MB for 7,000 chapters), optional, or index only downloaded chapters.
+Source text: chapters are saved through the normal download mechanism when you open them ("Save chapters as you read", on by default; see [schema](../architecture/schema.md)). The index is built from those files, so there's no separate copy. Compressed, that's roughly 10–15 KB per chapter, ~100 MB for a 7,000-chapter novel.
 
 ## Layer 2: optional AI
 

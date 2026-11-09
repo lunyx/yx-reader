@@ -9,7 +9,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 - Novel screen: details, chapter list (sort, filters downloaded/read/bookmarked incl. negated, paged chapter lists via `parsePage`), mark read/unread, mark previous read, bookmark, add to library, refresh.
 - Library: categories, filters, sort, grid/list display.
 - Reader: WebView reader, scroll mode, themes, font/size/line height/align/padding, progress saving, chapter navigation.
-- Downloads: queue, download/delete chapters, offline reading.
+- Downloads: queue, download/delete chapters, offline reading. Chapters you open are saved through the same mechanism ("Save chapters as you read", on by default), compressed.
 - History.
 
 ## Phase 2 (daily driver)

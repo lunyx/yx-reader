@@ -139,12 +139,15 @@ CREATE TABLE chapter (
 );
 CREATE INDEX chapter_order ON chapter(novel_id, page, position);
 
--- Downloaded chapter content lives in files; this indexes them.
+-- Downloaded chapter content lives in files (gzip-compressed HTML); this indexes them.
+-- Chapters you open are saved through the same mechanism (setting "Save chapters
+-- as you read", on by default), so they're available offline and for later analysis.
 CREATE TABLE download (
   novel_id      TEXT NOT NULL REFERENCES novel(id) ON DELETE CASCADE,
   chapter_path  TEXT NOT NULL,
   file_path     TEXT NOT NULL,             -- relative to the app's downloads directory
-  size_bytes    INTEGER NOT NULL,
+  size_bytes    INTEGER NOT NULL,          -- compressed size on disk
+  origin        TEXT NOT NULL,             -- 'manual' (you downloaded it) or 'read' (saved when opened)
   downloaded_at INTEGER NOT NULL,
   PRIMARY KEY (novel_id, chapter_path)
 );
@@ -188,4 +191,5 @@ CREATE TABLE site_session (
   - Delete novels that were never added to the library and have no reading state (browse-only cache), once untouched for 30 days.
   - Drop the cached chapter list of non-library novels not opened for 30 days. It's re-fetched if they're opened again.
   - Remove download files with no `download` row, and vice versa.
+  - If the user sets a storage limit for saved-as-read chapters, evict the oldest `origin = 'read'` files first. Manual downloads are never removed automatically.
   - Purge tombstones once sync has confirmed them (later, with sync).
