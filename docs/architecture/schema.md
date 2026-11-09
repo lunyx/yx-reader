@@ -29,7 +29,6 @@ CREATE TABLE novel (
   added_at      INTEGER,                   -- when added to the library
   total_pages   INTEGER,                   -- chapter-list pages (parsePage plugins)
   fetched_at    INTEGER,                   -- last metadata/chapter refresh
-  settings      TEXT,                      -- JSON: per-novel sort/filter/reader overrides
   created_at    INTEGER NOT NULL,
   updated_at    INTEGER NOT NULL,
   deleted_at    INTEGER
@@ -57,6 +56,16 @@ CREATE TABLE chapter_state (
 );
 CREATE INDEX chapter_state_recent ON chapter_state(novel_id, last_read_at);
 CREATE INDEX chapter_state_history ON chapter_state(last_read_at) WHERE last_read_at IS NOT NULL;
+
+-- Per-novel preferences (chapter sort/filter, reader overrides), one row per
+-- setting so each syncs and merges on its own, independent of the novel row.
+CREATE TABLE novel_setting (
+  novel_id      TEXT NOT NULL REFERENCES novel(id) ON DELETE CASCADE,
+  key           TEXT NOT NULL,             -- e.g. 'chapter_sort', 'reader.font_size'
+  value         TEXT NOT NULL,             -- JSON
+  updated_at    INTEGER NOT NULL,
+  PRIMARY KEY (novel_id, key)
+);
 
 CREATE TABLE category (
   id            TEXT PRIMARY KEY,          -- UUID; novels in no category show under "Default"
@@ -174,3 +183,9 @@ CREATE TABLE site_session (
 - **Credentials** (`site_session`, `plugin_web_storage`) are kept in the app's private data, like the WebView's own cookie database, and are never synced or included in exports. Moving them to the OS keychain/keystore is an option if we want them encrypted at rest.
 - **Counts** (unread, downloaded, total chapters) come from indexed queries, not stored counters.
 - **Removing a novel from the library** sets `in_library = 0`: its reading state stays, as in LNReader. Deleting it entirely is an explicit action (tombstone, then cleanup).
+- **Per-novel settings are rows, not a JSON column on `novel`.** A JSON column would put settings in the same synced row as `in_library` and the cached metadata. Last-write-wins on that row could then drop a sort change made on one device when another device refreshes the novel. Rows also avoid parsing and give each setting its own conflict resolution, and new settings still need no schema change.
+- **Background cleanup** runs about a minute after app start, off the UI isolate, in small batches:
+  - Delete novels that were never added to the library and have no reading state (browse-only cache), once untouched for 30 days.
+  - Drop the cached chapter list of non-library novels not opened for 30 days. It's re-fetched if they're opened again.
+  - Remove download files with no `download` row, and vice versa.
+  - Purge tombstones once sync has confirmed them (later, with sync).
