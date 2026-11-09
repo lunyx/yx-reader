@@ -64,7 +64,16 @@ final class JsEngineOptions {
 }
 ```
 
-`JsfEngine` implements it with jsf. A later engine change replaces only that file. The spike showed `ArrayBuffer` crosses as bytes cheaply in jsf, and that typed arrays should be avoided.
+`JsfEngine` implements it with jsf. It stays private to the package (under `lib/src`, not exported). Code never names it: everything depends on `JsEngine` and gets instances from one factory:
+
+```dart
+typedef JsEngineFactory = JsEngine Function(JsEngineOptions options);
+
+// lib/src/engine/default_engine.dart: the only line that picks the engine.
+const JsEngineFactory defaultJsEngineFactory = JsfEngine.new;
+```
+
+`PluginHost` takes a `JsEngineFactory` (defaulting to that one), so tests can inject a fake engine. Changing engines means adding a new adapter file and editing that one line; no imports change elsewhere. Naming the adapter after its library keeps two engines side by side unambiguous, e.g. when running the compatibility suite against both during a migration. The spike showed `ArrayBuffer` crosses as bytes cheaply in jsf, and that typed arrays should be avoided.
 
 ### 2. JS side
 
