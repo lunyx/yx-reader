@@ -15,6 +15,8 @@ As you read, or for downloaded chapters, build a per-novel index of **names and 
 - with title patterns ("Young Master Li", "Ancestor …")
 - each with the chapters and anchors where it appears
 
+Capitalization doesn't exist in Chinese or Japanese. For those, names come from the translation glossary (see [web recipes and translation](web-recipes-and-translation.md)), word segmentation, or AI extraction.
+
 That enables:
 - **Long-press a name → "who is this?" card:** first appearance (with the passage), last seen ("Ch 2,031, 2,408 chapters ago"), how often they appear, and recent passages. Each passage jumps to the text.
 - **Re-introduction hints:** when a name that's been absent for hundreds of chapters reappears, show a subtle marker; tap for the card.
