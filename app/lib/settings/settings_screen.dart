@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/services.dart';
 import 'app_settings.dart';
+import 'log_screen.dart';
 import 'color_picker.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -31,6 +33,25 @@ class SettingsScreen extends ConsumerWidget {
         ),
         const _Section('Reader'),
         ReaderSettingsControls(settings: reader, onChanged: save),
+        const _Section('Debugging'),
+        ListenableBuilder(
+          listenable: ref.watch(servicesProvider).log,
+          builder: (context, _) {
+            final log = ref.read(servicesProvider).log;
+            return SwitchListTile(
+              title: const Text('Debug logging'),
+              subtitle: const Text('Detailed log until the app restarts'),
+              value: log.debugEnabled,
+              onChanged: (v) => log.debugEnabled = v,
+            );
+          },
+        ),
+        ListTile(
+          title: const Text('View log'),
+          subtitle: const Text('Filter, copy, share or save'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LogScreen())),
+        ),
         const _Section('Downloads'),
         SwitchListTile(
           title: const Text('Save chapters as you read'),

@@ -8,6 +8,7 @@ import 'package:plugin_services/plugin_services.dart';
 import 'package:storage/storage.dart';
 
 import '../novel/novel_service.dart';
+import 'app_log.dart';
 import '../sources/plugin_manager.dart';
 import 'user_agent.dart';
 import 'webview_cookie_store.dart';
@@ -16,7 +17,7 @@ export 'package:plugin_services/plugin_services.dart' show CookieStore, MemoryCo
 
 /// Everything long-lived, created once at startup.
 class AppServices {
-  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges);
+  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log);
 
   final AppDatabase db;
   final PluginHost host;
@@ -27,6 +28,9 @@ class AppServices {
 
   /// Cloudflare challenges hit by plugin requests (the UI offers the WebView).
   final Stream<CloudflareChallenge> challenges;
+
+  /// App log (debug logging toggle, viewer, export).
+  final AppLog log;
 
   String get userAgent => defaultUserAgent();
 
@@ -45,12 +49,27 @@ class AppServices {
     required Directory dataDir,
     required CookieStore cookies,
     bool scheduleCleanup = true,
+    AppLog? log,
   }) async {
+    final appLog = log ?? AppLog();
     final challenges = StreamController<CloudflareChallenge>.broadcast();
     final http = PluginHttpClient(
       cookies: cookies,
       userAgent: defaultUserAgent,
-      onChallenge: challenges.add,
+      onChallenge: (c) {
+        appLog.warn(LogSource.network, 'Cloudflare challenge at ${c.url}${c.pluginId == null ? '' : ' (${c.pluginId})'}');
+        challenges.add(c);
+      },
+      onLog: (e) {
+        final who = e.pluginId == null ? '' : '[${e.pluginId}] ';
+        final ms = e.duration.inMilliseconds;
+        if (e.error != null) {
+          appLog.warn(LogSource.network, '$who${e.method} ${e.url} failed after $ms ms', details: e.error);
+        } else {
+          final level = (e.status ?? 0) >= 400 ? LogLevel.warn : LogLevel.debug;
+          appLog.add(level, LogSource.network, '$who${e.method} ${e.url} → ${e.status} in $ms ms, ${e.bytes} bytes');
+        }
+      },
     );
     final sessions = SessionStore(db.pluginDataDao);
     PluginHost? hostRef;
@@ -61,6 +80,11 @@ class AppServices {
       siteOf: (id) => hostRef?.metadata(id)?.site,
     );
     final host = hostRef = await PluginHost.start(services: hostServices);
+    host.logs.listen((r) => appLog.add(
+          switch (r.level) { 'error' => LogLevel.error, 'warn' => LogLevel.warn, 'host' => LogLevel.info, _ => LogLevel.debug },
+          LogSource.plugin,
+          '[${r.pluginId}] ${r.message}',
+        ));
     final plugins = PluginManager(db: db, host: host, http: http);
     final novels = NovelService(db: db, plugins: plugins, downloadsDir: Directory('${dataDir.path}/downloads'));
     if ((await db.sourcesDao.watchRepositories().first).isEmpty) {
@@ -70,7 +94,8 @@ class AppServices {
       // Background cleanup shortly after start (see docs/architecture/schema.md).
       Timer(const Duration(minutes: 1), () => db.maintenanceDao.cleanUp());
     }
-    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream);
+    appLog.info(LogSource.app, 'Started');
+    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog);
   }
 
   Future<void> dispose() async {

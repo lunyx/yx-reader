@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:plugin_host/plugin_host.dart';
 
+import '../core/app_log.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
 import '../router.dart';
@@ -62,7 +63,8 @@ class _BrowseSourceScreenState extends ConsumerState<BrowseSourceScreen> {
         _novels.addAll(fresh);
         _end = fresh.isEmpty;
       });
-    } catch (e) {
+    } catch (e, st) {
+      services.log.error(LogSource.plugin, '${widget.pluginId}: ${_search != null ? 'search "$_search"' : (_latest ? 'latest' : 'popular')} page ${_page + 1} failed', error: e, stack: st);
       if (generation == _generation && mounted) setState(() => _error = e);
     } finally {
       if (generation == _generation && mounted) setState(() => _loading = false);

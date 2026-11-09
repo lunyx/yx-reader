@@ -12,6 +12,8 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 - Downloads: queue, download/delete chapters, offline reading. Chapters you open are saved through the same mechanism ("Save chapters as you read", on by default), compressed.
 - History.
 
+- Debug log (done in 0.1.2): session-only debug logging (resets on restart), warnings and errors always kept, secrets masked, viewer with filters and search, copy / share as file / save as on desktop.
+
 ## Phase 2 (daily driver)
 
 - Accounts + sync (deferred until later; early versions are local-only, see [sync touchpoints](architecture/sync.md#where-sync-will-plug-in-touchpoints)).

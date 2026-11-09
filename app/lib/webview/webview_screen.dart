@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:plugin_host/plugin_host.dart';
 import 'package:webview_all/webview_all.dart';
 
+import '../core/app_log.dart';
 import '../core/services.dart';
 
 /// Injected before page scripts: reports auth headers the site's own code sends
@@ -70,7 +71,8 @@ class _WebViewScreenState extends ConsumerState<WebViewScreen> {
     }
     await _controller.setNavigationDelegate(NavigationDelegate(
       onProgress: (p) => mounted ? setState(() => _progress = p) : null,
-      onPageFinished: (_) async {
+      onPageFinished: (url) async {
+        ref.read(servicesProvider).log.debug(LogSource.browser, 'Loaded $url');
         final t = await _controller.getTitle();
         if (mounted) setState(() => _title = t ?? '');
         await _captureWebStorage();
@@ -91,6 +93,8 @@ class _WebViewScreenState extends ConsumerState<WebViewScreen> {
           header: j['name'] as String,
           value: j['value'] as String,
         );
+    ref.read(servicesProvider).log.info(LogSource.browser,
+        '${ok ? 'Captured' : 'Ignored (outside the plugin site)'} ${j['name']} for ${Uri.tryParse(j['url'] as String)?.host}: ${j['value']}');
     if (ok && mounted) setState(() => _captured++);
   }
 
@@ -105,7 +109,10 @@ class _WebViewScreenState extends ConsumerState<WebViewScreen> {
       final services = ref.read(servicesProvider);
       await services.db.pluginDataDao.saveWebStorage(id, local: local, session: session);
       services.host.setWebStorage(id, WebStorageSnapshot(localStorage: local, sessionStorage: session));
-    } catch (_) {}
+      services.log.debug(LogSource.browser, 'Captured web storage for $id: ${local is Map ? local.length : 0} local, ${session is Map ? session.length : 0} session keys');
+    } catch (e) {
+      ref.read(servicesProvider).log.warn(LogSource.browser, 'Web storage capture failed', details: e);
+    }
   }
 
   @override

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:storage/storage.dart';
 
+import '../core/app_log.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
 import '../settings/app_settings.dart';
@@ -129,7 +130,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
         _restoreWithinBlock();
         _updateAfterLayout(); // progress and current chapter right away
       });
-    } catch (e) {
+    } catch (e, st) {
+      _services.log.error(LogSource.reader, 'Opening ${widget.chapterPath} failed', error: e, stack: st);
       if (mounted) setState(() => _error = e);
     }
   }
@@ -143,8 +145,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
         ..html = html
         ..content = cleanChapter(html)
         ..savedAsRead = _chapters[index].downloaded;
-    } catch (e) {
+      _services.log.debug(LogSource.reader,
+          'Loaded ${_chapters[index].chapter.path}: ${slot.content!.blocks.length} blocks, ${slot.content!.length} chars${_chapters[index].downloaded ? ' (downloaded)' : ''}');
+    } catch (e, st) {
       slot.error = e;
+      _services.log.error(LogSource.reader, 'Loading ${_chapters[index].chapter.path} failed', error: e, stack: st);
     }
     if (mounted) setState(() {});
   }
@@ -238,6 +243,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       final previous = _current;
       if (top.chapter > previous && previous >= 0) _markRead([for (var i = previous; i < top.chapter; i++) i]);
       _save(); // closes out the previous chapter
+      _services.log.debug(LogSource.reader, 'Current chapter: ${_chapters[top.chapter].chapter.path}');
       setState(() => _current = top.chapter);
       _onBecameCurrent(top.chapter);
     }
@@ -257,6 +263,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   void _markRead(List<int> indices) {
     final fresh = indices.where((i) => i >= 0 && i < _chapters.length && _readMarked.add(i)).toList();
     if (fresh.isEmpty) return;
+    _services.log.debug(LogSource.reader, 'Marked read: ${fresh.map((i) => _chapters[i].chapter.path).join(', ')}');
     _services.db.libraryDao.setRead(widget.novelId, fresh.map((i) => _chapters[i].chapter.path), read: true);
   }
 
@@ -302,6 +309,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   /// settings, so the same line stays at the top.
   void _reanchor(({int chapter, int block, int inBlock}) pos) {
     if (!_loaded.containsKey(pos.chapter) || _loaded[pos.chapter]!.content == null) return;
+    _services.log.debug(LogSource.reader, 'Layout changed; returning to chapter ${pos.chapter} block ${pos.block} offset ${pos.inBlock}');
     _reanchoring = true;
     setState(() {
       _start = pos.chapter;

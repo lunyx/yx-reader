@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:storage/storage.dart';
 
+import '../core/app_log.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
 import '../router.dart';
@@ -40,7 +41,8 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     try {
       final id = await ref.read(servicesProvider).novels.openNovel(widget.pluginId, widget.path);
       if (mounted) setState(() => _novelId = id);
-    } catch (e) {
+    } catch (e, st) {
+      ref.read(servicesProvider).log.error(LogSource.plugin, '${widget.pluginId}: opening ${widget.path} failed', error: e, stack: st);
       if (mounted) setState(() => _error = e);
     }
   }
@@ -49,7 +51,8 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     setState(() => _refreshing = true);
     try {
       await ref.read(servicesProvider).novels.refreshNovel(widget.pluginId, widget.path);
-    } catch (e) {
+    } catch (e, st) {
+      ref.read(servicesProvider).log.error(LogSource.plugin, '${widget.pluginId}: refreshing ${widget.path} failed', error: e, stack: st);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(describeError(e))));
     } finally {
       if (mounted) setState(() => _refreshing = false);

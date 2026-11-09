@@ -15,6 +15,26 @@ class NetworkFailure implements Exception {
   String toString() => message;
 }
 
+/// One HTTP exchange, for debug logging. Header values are not included.
+class HttpLogEntry {
+  const HttpLogEntry({
+    required this.pluginId,
+    required this.method,
+    required this.url,
+    required this.duration,
+    this.status,
+    this.bytes,
+    this.error,
+  });
+  final String? pluginId;
+  final String method;
+  final Uri url;
+  final Duration duration;
+  final int? status;
+  final int? bytes;
+  final String? error;
+}
+
 /// A response that looks like a Cloudflare challenge page.
 class CloudflareChallenge {
   const CloudflareChallenge(this.pluginId, this.url);
@@ -35,6 +55,7 @@ class PluginHttpClient {
     this.responseTimeout = const Duration(seconds: 60),
     this.maxRedirects = 8,
     this.onChallenge,
+    this.onLog,
   })  : limiter = limiter ?? HostLimiter(),
         _client = (client ?? HttpClient())
           ..autoUncompress = true
@@ -49,6 +70,9 @@ class PluginHttpClient {
   final Duration responseTimeout;
   final int maxRedirects;
   final void Function(CloudflareChallenge)? onChallenge;
+
+  /// Called for every request hop (including redirects and failures).
+  final void Function(HttpLogEntry)? onLog;
   final HttpClient _client;
 
   /// Headers the client owns; plugin values are ignored.
@@ -68,7 +92,17 @@ class PluginHttpClient {
     var headers = request.headers;
     for (var hop = 0;; hop++) {
       final hopHeaders = headers;
-      final response = await limiter.run(url.host, () => _once(url, method, hopHeaders, body, extraHeadersFor));
+      final hopUrl = url, hopMethod = method;
+      final sw = Stopwatch()..start();
+      final BridgeResponse response;
+      try {
+        response = await limiter.run(url.host, () => _once(url, method, hopHeaders, body, extraHeadersFor));
+      } catch (e) {
+        onLog?.call(HttpLogEntry(pluginId: pluginId, method: hopMethod, url: hopUrl, duration: sw.elapsed, error: '$e'));
+        rethrow;
+      }
+      onLog?.call(HttpLogEntry(
+          pluginId: pluginId, method: hopMethod, url: hopUrl, duration: sw.elapsed, status: response.status, bytes: response.body.length));
       final location = response.headers['location'];
       final isRedirect = const {301, 302, 303, 307, 308}.contains(response.status) && location != null;
       if (!isRedirect || !request.followRedirects) {

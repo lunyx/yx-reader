@@ -1,7 +1,7 @@
 name: yx_reader
 description: A light novel reader compatible with LNReader plugins.
 publish_to: none
-version: 0.1.1+2
+version: 0.1.2+3
 
 environment:
   sdk: ^3.11.0
@@ -21,6 +21,8 @@ dependencies:
     path: ../packages/plugin_services
   storage:
     path: ../packages/storage
+  share_plus: ^13.3.1
+  file_selector: ^1.1.0
 
 dev_dependencies:
   flutter_lints: ^6.0.0

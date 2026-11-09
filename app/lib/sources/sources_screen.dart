@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:storage/storage.dart';
 
+import '../core/app_log.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
 import 'plugin_manager.dart';
@@ -77,7 +78,9 @@ class _AvailableState extends ConsumerState<_Available> {
     setState(() => _busy.add(p.id));
     try {
       await ref.read(servicesProvider).plugins.install(p);
-    } catch (e) {
+      ref.read(servicesProvider).log.info(LogSource.plugin, 'Installed ${p.id} ${p.version}');
+    } catch (e, st) {
+      ref.read(servicesProvider).log.error(LogSource.plugin, 'Installing ${p.id} failed', error: e, stack: st);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Install failed: ${describeError(e)}')));
       }
