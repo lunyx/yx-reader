@@ -5,7 +5,7 @@
 - **Leading candidate: Supabase** (Postgres + auth + generated API + row-level security, good Flutter SDK). The alternative is Auth0; it would require building and hosting a separate API. Not decided.
 - The app **never connects to Postgres directly** and never ships DB credentials.
 - Proposed sync scope: library, categories, novel-category links, chapter read state / bookmarks / progress, history, repositories, installed plugin list, selected settings. **Chapter content is not synced** (large, re-downloadable).
-- Proposed conflict rules: per-record `updated_at`, last write wins; for reading progress, take the furthest position. Sync runs in the background in batches after local writes.
+- Proposed conflict rules: per-record `updated_at`, last write wins (including reading position); the `read` flag is sticky (read on either side stays read). Sync runs in the background in batches after local writes.
 - Synced tables need stable UUIDs and tombstones; see [local data](local-data.md).
 - Keep local export/import (JSON + optional downloaded files, zip) as a safety net. Optionally support importing LNReader backups.
 
@@ -15,7 +15,7 @@
 - **"Sync" means keeping the device's copy and the server's copy of the same user's rows in agreement**, given that the app writes locally first (offline-first) and the same user may use several devices. It is not about copying other users' data.
   - **Push:** rows changed locally since the last successful push (tracked with a dirty flag or `updated_at`).
   - **Pull:** rows of this user changed on the server since the last pull (a server-side change timestamp or sequence).
-  - **Merge:** per-record last-write-wins, except reading progress, which takes the furthest position. Deletes are tombstones (`deleted_at`) so they propagate.
+  - **Merge:** per-record last-write-wins, including reading position; the `read` flag is sticky. Deletes are tombstones (`deleted_at`) so they propagate.
 - **Two ways to implement it**, decided in phase 2:
   1. **Hand-rolled on Supabase:** push and pull through its API or RPC functions, with the merge rules above. No extra service and full control. The data is small and the rules are simple, so this is likely enough.
   2. **A sync engine** (e.g. PowerSync, ElectricSQL) between Postgres and the device's SQLite. You declare sync rules such as "rows where `user_id` = the signed-in user" and it streams changes down. Uploads go through a queue you write. More robust and real-time, but an extra service and more coupling. It works with drift.

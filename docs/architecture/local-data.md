@@ -33,8 +33,7 @@ Principle: **keep what the source says separate from what the user did.** Source
 | Table | Holds |
 |---|---|
 | `novel` | A library entry: current source binding (`plugin_id`, `path`), `in_library`, added time, user overrides (custom title/cover), cached display metadata (name, cover, author, status, genres, summary) |
-| `chapter_state` | Per chapter the user touched: `novel_id`, `chapter_path`, `read`, `bookmark`, `position` (text anchor, furthest wins), `read_at`, `time_spent`. Keyed by path, not by a cache row, so refreshing the chapter list can't clobber it, and state survives when a source drops a chapter. |
-| `reading_position` | "Continue reading" per novel: chapter path + anchor + time. Last write wins: re-reading an earlier chapter moves it back, unlike per-chapter progress. Replaces LNReader's key-value `lastRead`. |
+| `chapter_state` | Per chapter the user touched: `novel_id`, `chapter_path`, `read`, `bookmark`, position (text anchor, below), `last_read_at`, `time_spent`. Keyed by path, not by a cache row, so refreshing the chapter list can't clobber it, and state survives when a source drops a chapter. **"Continue reading" is derived**: the novel's `chapter_state` row with the latest `last_read_at`, one indexed lookup. No separate table, so it can't drift from per-chapter state. This replaces LNReader's key-value `lastRead`. |
 | `category`, `novel_category` | As LNReader, with UUIDs |
 | `novel_settings` | Per-novel preferences (chapter sort/filter, reader overrides). Replaces LNReader's key-value store. |
 | `repository`, `installed_plugin` | Plugin repositories and the installed plugin list (code is re-downloaded, not synced) |
@@ -48,9 +47,9 @@ Principle: **keep what the source says separate from what the user did.** Source
 | `plugin_storage` | Plugins' `@libs/storage` items and captured web storage (credentials stay on the device) |
 | `update_log` | New chapters found by library updates (the Updates tab) |
 
-**No separate key-value store.** LNReader keeps "continue reading" and per-novel settings in MMKV, a key-value store. That was a React Native convenience for synchronous reads, not a speed requirement: these are single-row lookups that SQLite answers in microseconds. Here everything lives in the database (`reading_position`, `novel_settings`, and app settings in a `setting` table), which gives one backup, one sync path and one place to migrate.
+**No separate key-value store.** LNReader keeps "continue reading" and per-novel settings in MMKV, a key-value store. That was a React Native convenience for synchronous reads, not a speed requirement: these are single-row lookups that SQLite answers in microseconds. Here everything lives in the database (`novel_settings`, and app settings in a `setting` table), which gives one backup, one sync path and one place to migrate.
 
-**History** stays derived (latest `read_at` per novel), as in LNReader. A separate reading-session table can be added later for stats.
+**History** stays derived (latest `last_read_at` per novel), as in LNReader. A separate reading-session table can be added later for stats.
 
 **Unread/downloaded counts** come from queries with indexes, not stored counters that can drift out of sync.
 
@@ -73,11 +72,13 @@ A paragraph index alone fails the third and fourth: one extra element at the top
 | `n` | Total normalized length when saved | Detecting changed text; a fraction (`o / n`) if one is ever needed |
 | `v` | Format version | Changing the normalization later without breaking old anchors |
 
-Restoring tries the offset first. If the quote no longer matches there, it fuzzy-searches for the quote. If that fails, it falls back to the fraction `o / n`. Anchors are ordered by `o`, so "furthest read" comparisons during sync merge work directly.
+Restoring tries the offset first. If the quote no longer matches there, it fuzzy-searches for the quote. If that fails, it falls back to the fraction `o / n`. Anchors are ordered by `o`, if a "furthest" comparison is ever needed.
 
 **No separate percentage column.** The chapter list shows read or unread (a checkmark, as LNReader does). The reader sets `read` itself when you reach the end. A fraction is derivable from `o / n` if a display ever wants it. LNReader backups, which only have a percentage, import as an anchor with just a fraction (no offset or quote) until the chapter is next opened.
 
-**Stored as plain columns** (nullable until the chapter is opened), in `chapter_state` (where you stopped in that chapter) and `reading_position` ("continue reading"):
+**Stored as plain columns on `chapter_state`** (nullable until the chapter is opened). Each row is where you stopped in that chapter. The position is **last write wins**: re-reading a chapter from the top moves it back, so "continue reading" resumes where you actually are. The `read` flag is sticky: once read, it stays read until you unmark it.
+
+
 
 | Column | Type | Example |
 |---|---|---|
@@ -87,7 +88,7 @@ Restoring tries the offset first. If the quote no longer matches there, it fuzzy
 | `pos_suffix` | TEXT (≤ 32 chars) | `'heart. The young master smiled a'` |
 | `pos_version` | INTEGER | `1` |
 
-Plain columns rather than one JSON blob, so "furthest" comparisons and sync merges are simple SQL. Roughly 100 bytes per chapter you've opened.
+Plain columns rather than one JSON blob, so queries and sync merges are simple SQL. Roughly 100 bytes per chapter you've opened.
 
 **Measured cost** (Nov 2026; 40k-character chapter, 400 paragraphs, desktop V8; expect a phone's WebView to be a few times slower):
 
@@ -134,7 +135,7 @@ Migration **re-binds** the library entry to the new source instead of deleting i
    - chapters that exist only in the new source
 
    **If the match is clean** (every read or bookmarked chapter matched, and "continue reading" maps to the same chapter number), it shows a one-line summary with *Migrate*, and no review is needed.
-4. In one transaction, re-key `chapter_state` and `reading_position` to the new paths. **Unmatched state is kept**, marked as orphaned, rather than deleted, and the previous binding is recorded so the migration can be undone. Downloads can optionally be re-fetched from the new source.
+4. In one transaction, re-key `chapter_state` to the new paths. **Unmatched state is kept**, marked as orphaned, rather than deleted, and the previous binding is recorded so the migration can be undone. Downloads can optionally be re-fetched from the new source.
 
 ## LNReader-compatible columns (for backup import)
 
