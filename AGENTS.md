@@ -21,6 +21,8 @@ A ground-up Flutter rewrite of LNReader that stays compatible with existing LNRe
   - [JS engine](docs/evaluations/js-engine.md): candidates, hands-on results; decided: `jsf` behind our own adapter
   - [WebView](docs/evaluations/webview.md): decided: `webview_all` (all checks passed on Android)
   - [Database](docs/evaluations/database.md): decided: drift
+- Ideas
+  - [Reading companion](docs/ideas/reading-companion.md): remembering characters across thousands of chapters (not planned)
 - [Roadmap](docs/roadmap.md): feature inventory by phase (MVP, phase 2, phase 3, deferred)
 - [Open decisions](docs/open-decisions.md): what's decided and what's still open
 - [Working conventions](docs/conventions.md): role, decision-making, development and testing rules

@@ -36,6 +36,10 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 - Share receiver / deep links (`lnreader://repo/add`-style repo add, open novel from shared URL).
 - DNS-over-HTTPS.
 
+## Ideas (not planned)
+
+- [Reading companion](ideas/reading-companion.md): spoiler-safe "who is this?" cards, re-introduction hints and in-novel search from a local mention index, with optional AI Q&A and recaps grounded in already-read chapters.
+
 ## Deferred / probably cut
 
 Kitsu and MangaUpdates trackers, AniList/MAL discover pages, Google Drive and self-hosted backup (replaced by sync), crash-log sharing, in-app update checker (until there is a release channel).
