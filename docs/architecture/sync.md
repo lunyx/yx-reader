@@ -1,6 +1,29 @@
 # Accounts and sync
 
-> **Status: proposal.** Nothing on this page has been decided. Confirm with the user before building on it; see [open decisions](../open-decisions.md).
+> **Status: deferred** (user, Nov 9 2026). Early versions are local-only; no server sync yet. The local data is built sync-ready, and the touchpoints below record where sync will plug in. The backend choice remains a proposal; see [open decisions](../open-decisions.md).
+
+## Where sync will plug in (touchpoints)
+
+Keep this list current as features are built:
+
+| Area | What's already in place | What sync adds |
+|---|---|---|
+| Synced tables: `novel`, `chapter_state`, `novel_setting`, `category`, `novel_category`, `repository`, `installed_plugin` (minus `code`), `setting` (an allowlist of keys) | UUID or natural keys; every DAO write stamps `updated_at`; removals are tombstones (`deleted_at`) | **Push:** rows with `updated_at` after the last-pushed watermark. **Pull:** server rows changed after the last-pulled watermark. Both watermarks go in a small `sync_state` table. |
+| Merge rules | `read` sticky, position last-write-wins (see [local data](local-data.md)) | Applied when pulled rows meet local rows |
+| Tombstones | Kept forever for now; cleanup doesn't purge them | Purge once the server has confirmed them |
+| Accounts | Single local database | One database file per signed-in account. On first sign-in, local data is merged into the account. Sign-out keeps or clears the file (user choice). |
+| Plugins on a new device | `installed_plugin` keeps the list; code is device-local | After pulling the list, reinstall each plugin from its repository |
+| Scope | Not decided: reading state of non-library novels | Decide whether history for non-library novels syncs |
+| Settings | `setting` table | Allowlist of keys that sync (reader preferences yes; device-specific ones like storage limits no) |
+
+## Offline for long periods
+
+The app is offline-first: every user action writes to the local database immediately and works with no connection, for as long as needed (e.g. a long flight).
+
+- **Data changes need no explicit queue.** Because every row carries `updated_at`, the changes made while offline are exactly the rows changed since the last push. After any time offline, one sync pushes them in batches. Deletes are covered by tombstones. Repeated edits to the same row collapse to its latest state.
+- **Network work does need a queue:** downloads, library updates, chapter-list refreshes, plugin installs and updates, and later translations. These go into a persisted **job queue** (see [schema](schema.md)) that survives restarts. It runs when the network is available, retries with backoff, and coalesces duplicates (e.g. the same chapter requested twice). Offline, jobs simply wait. The UI shows what's pending.
+- **Reading offline:** downloaded chapters, including those saved as you read, are available. Others show as unavailable until the connection returns.
+
 
 - **Leading candidate: Supabase** (Postgres + auth + generated API + row-level security, good Flutter SDK). The alternative is Auth0; it would require building and hosting a separate API. Not decided.
 - The app **never connects to Postgres directly** and never ships DB credentials.

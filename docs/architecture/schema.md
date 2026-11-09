@@ -6,7 +6,8 @@ Conventions:
 - Times are `INTEGER` Unix milliseconds, UTC. Booleans are `INTEGER` 0/1.
 - **Synced** tables get `updated_at`. Tables whose rows can be removed also get `deleted_at`: a removed row is kept as a tombstone so the deletion can sync. Synced rows use UUID or natural keys, never autoincrement ids.
 - **Local** tables are device-only: caches, files, credentials.
-- Out of v1, added when their features come: `update_log` (Updates tab), `annotation`, sync bookkeeping, local EPUB novels.
+- Out of v1, added when their features come: `update_log` (Updates tab), `annotation`, sync bookkeeping (`sync_state`), local EPUB novels.
+- **Planned next:** `job`, a persisted queue for network work (downloads, refreshes, updates, plugin installs) that survives restarts and long offline periods: `id`, `kind`, `payload` (JSON), `dedupe_key` (unique while pending), `status`, `attempts`, `next_attempt_at`, `last_error`, `created_at`. Added with the download service.
 
 ## Library (synced)
 
@@ -192,4 +193,4 @@ CREATE TABLE site_session (
   - Drop the cached chapter list of non-library novels not opened for 30 days. It's re-fetched if they're opened again.
   - Remove download files with no `download` row, and vice versa.
   - If the user sets a storage limit for saved-as-read chapters, evict the oldest `origin = 'read'` files first. Manual downloads are never removed automatically.
-  - Purge tombstones once sync has confirmed them (later, with sync).
+  - Tombstones are kept for now; they get purged once sync exists and the server has confirmed them.

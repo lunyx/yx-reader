@@ -14,7 +14,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 
 ## Phase 2 (daily driver)
 
-- Accounts + sync.
+- Accounts + sync (deferred until later; early versions are local-only, see [sync touchpoints](architecture/sync.md#where-sync-will-plug-in-touchpoints)).
 - Global search with concurrency limit.
 - Library update: background/scheduled, smart skip rules (completed, unstarted, has unread), category include/exclude, update on launch, auto-download new chapters, refresh metadata. Updates tab.
 - Reader extras: swipe gestures, tap to scroll, volume buttons (Android), auto-scroll, fullscreen, keep screen on, battery/time, custom reader themes, find/replace/remove text rules, remove extra paragraph spacing.
