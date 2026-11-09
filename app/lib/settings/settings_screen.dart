@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app_settings.dart';
+import 'color_picker.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -54,15 +55,32 @@ class ReaderSettingsControls extends StatelessWidget {
     return Column(mainAxisSize: MainAxisSize.min, children: [
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Wrap(spacing: 8, children: [
+        child: Wrap(spacing: 8, runSpacing: 8, children: [
           for (final t in ReaderTheme.values)
             ChoiceChip(
-              label: Text(t.name[0].toUpperCase() + t.name.substring(1)),
-              selected: s.theme == t,
-              onSelected: (_) => onChanged(s.copyWith(theme: t)),
+              label: Text(t.label),
+              selected: s.background == t.background && s.text == t.text,
+              onSelected: (_) => onChanged(s.copyWith(background: t.background, text: t.text)),
               avatar: CircleAvatar(backgroundColor: t.background, child: Text('A', style: TextStyle(color: t.text, fontSize: 12))),
             ),
         ]),
+      ),
+      _ColorTile(
+        label: 'Background',
+        color: s.background,
+        onTap: () async {
+          final c = await pickColor(context, title: 'Background color', initial: s.background, against: s.text, isBackground: true);
+          if (c != null) onChanged(s.copyWith(background: c));
+        },
+      ),
+      _ColorTile(
+        label: 'Text',
+        color: s.text,
+        trailingNote: 'Contrast ${contrastRatio(s.background, s.text).toStringAsFixed(1)}:1',
+        onTap: () async {
+          final c = await pickColor(context, title: 'Text color', initial: s.text, against: s.background, isBackground: false);
+          if (c != null) onChanged(s.copyWith(text: c));
+        },
       ),
       _Slider('Font size', s.fontSize, 12, 32, (v) => onChanged(s.copyWith(fontSize: v)), divisions: 20),
       _Slider('Line height', s.lineHeight, 1.1, 2.4, (v) => onChanged(s.copyWith(lineHeight: v)), divisions: 13),
@@ -71,6 +89,17 @@ class ReaderSettingsControls extends StatelessWidget {
       SwitchListTile(title: const Text('Serif font'), value: s.serif, onChanged: (v) => onChanged(s.copyWith(serif: v))),
       SwitchListTile(title: const Text('Justify text'), value: s.justify, onChanged: (v) => onChanged(s.copyWith(justify: v))),
       SwitchListTile(
+        title: const Text('Fullscreen'),
+        subtitle: const Text('Hide status and navigation bars. Off keeps text clear of them and of camera cutouts.'),
+        value: s.fullscreen,
+        onChanged: (v) => onChanged(s.copyWith(fullscreen: v)),
+      ),
+      SwitchListTile(
+        title: const Text('Show chapter progress'),
+        value: s.showProgress,
+        onChanged: (v) => onChanged(s.copyWith(showProgress: v)),
+      ),
+      SwitchListTile(
         title: const Text('Disable scrolling'),
         subtitle: const Text('Only tapping the sides moves the text'),
         value: s.disableScrolling,
@@ -78,6 +107,25 @@ class ReaderSettingsControls extends StatelessWidget {
       ),
     ]);
   }
+}
+
+class _ColorTile extends StatelessWidget {
+  const _ColorTile({required this.label, required this.color, required this.onTap, this.trailingNote});
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+  final String? trailingNote;
+  @override
+  Widget build(BuildContext context) => ListTile(
+        title: Text(label),
+        subtitle: trailingNote == null ? null : Text(trailingNote!),
+        onTap: onTap,
+        trailing: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: Theme.of(context).dividerColor)),
+        ),
+      );
 }
 
 class _Slider extends StatelessWidget {

@@ -62,9 +62,20 @@ Long lines are hard to read: around 45–75 characters per line is comfortable. 
 
   So an unfolded Fold held upright (nearly square) stays single-column, turning it sideways switches to spreads, and a narrow desktop window stays single-column. Switching at any time keeps your place via the text anchor.
 
+## Display options (user feedback, Nov 9 2026)
+
+- **Chapter progress footer** (on by default): current chapter name, a thin progress line and a percentage, derived from the position anchor (`offset / length`). It updates as you scroll and as soon as a saved position is restored.
+- **Colors:** custom background and text colors (hue/saturation/brightness sliders and hex), with presets as starting points. The picker shows the WCAG contrast ratio and warns below 4.5:1.
+- **Fullscreen** (on by default): hides the status and navigation bars while reading. Off keeps the text inside the safe area, clear of the bars and camera cutouts, and tints the bars with the reader background.
+
 ## Layout changes
 
-Window size changes (foldables, rotation, desktop resizing) and font changes re-lay out the text and return to the anchored line in the current chapter.
+Window size changes (foldables, rotation, desktop resizing) and text-setting changes (font, size, line height, spacing, margins, column width) re-lay out the text and return to the same line:
+
+1. The reader keeps the last top-of-viewport position (chapter, block, character offset).
+2. When the column width or a text setting changes, it re-centres the column on that block (a new center sliver) and scrolls inside it to the character.
+
+A widget test unfolds and folds the view and checks the same paragraph stays at the top.
 
 ## Later
 

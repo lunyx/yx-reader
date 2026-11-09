@@ -58,8 +58,8 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> pumpReader(WidgetTester tester, String chapter) async {
-    tester.view.physicalSize = const Size(1080, 2000);
+  Future<void> pumpReader(WidgetTester tester, String chapter, {Size size = const Size(1080, 2000)}) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(ProviderScope(
@@ -118,6 +118,35 @@ void main() {
     expect(find.textContaining('Chapter 2 paragraph 5.', findRichText: true).hitTestable(), findsNothing);
     // The previous chapter is loaded above without moving the text.
     expect(find.textContaining('Chapter 2 paragraph 30.', findRichText: true).hitTestable(), findsOneWidget);
+    await tearDownServices(tester);
+  });
+
+  testWidgets('unfolding and folding keep the same paragraph at the top; footer shows progress', (tester) async {
+    await setUpServices(tester);
+    final text = List.generate(40, (p) => 'Chapter 2 paragraph $p. The young master looked at the ancient sect and smiled as the elders trembled.').join('\n');
+    final offset = text.indexOf('Chapter 2 paragraph 20.');
+    await tester.runAsync(() => services.db.libraryDao.savePosition(
+        novelId,
+        '/c/1',
+        TextAnchor(offset: offset, length: text.length, prefix: text.substring(offset - 20, offset), suffix: text.substring(offset, offset + 20))));
+    // Folded: a narrow phone screen.
+    await pumpReader(tester, '/c/1', size: const Size(900, 2100));
+    final p20 = find.textContaining('Chapter 2 paragraph 20.', findRichText: true);
+    double topOf(Finder f) => tester.getRect(f).top;
+    expect(topOf(p20), inInclusiveRange(-1, 40));
+    expect(find.textContaining('%'), findsOneWidget, reason: 'progress footer');
+    final footer = tester.widget<Text>(find.textContaining('%')).data!;
+    expect(int.parse(footer.replaceAll('%', '')), inInclusiveRange(40, 60), reason: 'paragraph 20 of 40 is about halfway');
+
+    // Unfold: much wider, so text re-wraps into fewer lines.
+    tester.view.physicalSize = const Size(2200, 1900);
+    await settle(tester, 15);
+    expect(topOf(p20), inInclusiveRange(-1, 40), reason: 'same paragraph at the top after unfolding');
+
+    // Fold again.
+    tester.view.physicalSize = const Size(900, 2100);
+    await settle(tester, 15);
+    expect(topOf(p20), inInclusiveRange(-1, 40), reason: 'same paragraph at the top after folding');
     await tearDownServices(tester);
   });
 }

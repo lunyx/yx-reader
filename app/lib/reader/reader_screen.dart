@@ -38,7 +38,7 @@ typedef _BlockId = (int chapter, int block);
 
 class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBindingObserver {
   final _scroll = ScrollController();
-  final _centerKey = GlobalKey(debugLabel: 'reader-center');
+  var _centerKey = GlobalKey(debugLabel: 'reader-center');
   final _viewportKey = GlobalKey(debugLabel: 'reader-viewport');
   final _blocks = <_BlockId, _BlockViewState>{};
   final _loaded = <int, _Loaded>{};
@@ -50,6 +50,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   var _startInBlock = 0; // character offset to restore inside it
   var _current = -1;
   var _chrome = false;
+
+  /// Last known reading position at the top of the viewport; the reader
+  /// returns here after a reflow (fold/unfold, rotation, font changes).
+  ({int chapter, int block, int inBlock})? _lastTop;
+  Object? _layoutSignature;
+  var _reanchoring = false;
+  var _progress = 0.0;
   Object? _error;
   Timer? _saveTimer;
   DateTime _lastUpdate = DateTime(0);
@@ -63,7 +70,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    _applySystemUi();
     _open();
   }
 
@@ -87,6 +94,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     }
   }
 
+  /// Fullscreen hides the system bars unless the reader controls are shown.
+  void _applySystemUi() {
+    final hide = _settings.fullscreen && !_chrome;
+    SystemChrome.setEnabledSystemUIMode(hide ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge);
+  }
+
   // --- loading ---
 
   Future<void> _open() async {
@@ -106,12 +119,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
         _startInBlock = located.$2;
       }
       _current = _start;
+      _lastTop = (chapter: _start, block: _startBlock, inBlock: _startInBlock);
       _spent.start();
       if (mounted) setState(() {});
       unawaited(_onBecameCurrent(_start));
       unawaited(_ensure(_start + 1));
       unawaited(_ensure(_start - 1));
-      WidgetsBinding.instance.addPostFrameCallback((_) => _restoreWithinBlock());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _restoreWithinBlock();
+        _updateAfterLayout(); // progress and current chapter right away
+      });
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
@@ -200,8 +217,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   }
 
   void _updateCurrent() {
+    if (_reanchoring) return;
     final top = _topPosition();
     if (top == null) return;
+    _lastTop = top;
+    final content = _loaded[top.chapter]?.content;
+    if (content != null && content.length > 0) {
+      final p = ((content.starts[top.block] + top.inBlock) / content.length).clamp(0.0, 1.0);
+      if ((p - _progress).abs() > 0.002 || top.chapter != _current) setState(() => _progress = p);
+    }
     final vp = _viewportRect()!;
     // Read rule: the next chapter's text is visible.
     final nextVisible = _blocks.values.any((s) {
@@ -274,6 +298,30 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     if (dy != null && dy > 0) _scroll.jumpTo(_scroll.offset + dy);
   }
 
+  /// Re-centres the column on [pos] after the layout changed width or text
+  /// settings, so the same line stays at the top.
+  void _reanchor(({int chapter, int block, int inBlock}) pos) {
+    if (!_loaded.containsKey(pos.chapter) || _loaded[pos.chapter]!.content == null) return;
+    _reanchoring = true;
+    setState(() {
+      _start = pos.chapter;
+      _startBlock = pos.block;
+      _startInBlock = pos.inBlock;
+      _centerKey = GlobalKey(debugLabel: 'reader-center');
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(0);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _restoreWithinBlock();
+        _reanchoring = false;
+        _updateAfterLayout();
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+    });
+  }
+
   // --- paging ---
 
   double get _lineHeight => _settings.fontSize * _settings.lineHeight;
@@ -309,7 +357,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       _page(1);
     } else {
       setState(() => _chrome = !_chrome);
-      SystemChrome.setEnabledSystemUIMode(_chrome ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky);
+      _applySystemUi();
     }
   }
 
@@ -326,7 +374,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(readerSettingsProvider).value ?? const ReaderSettings();
-    final theme = settings.theme;
+    ref.listen(readerSettingsProvider, (prev, next) {
+      if (prev?.value?.fullscreen != next.value?.fullscreen) _applySystemUi();
+    });
+    final theme = (background: settings.background, text: settings.text);
     if (_error != null) {
       return Scaffold(appBar: AppBar(), body: ErrorRetry(error: _error!, onRetry: () => setState(() => _error = null)));
     }
@@ -346,7 +397,45 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
 
     return Scaffold(
       backgroundColor: theme.background,
-      body: LayoutBuilder(builder: (context, c) {
+      body: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: _systemBarStyle(settings.background),
+        child: SafeArea(
+          top: !settings.fullscreen,
+          bottom: !settings.fullscreen,
+          left: !settings.fullscreen,
+          right: !settings.fullscreen,
+          child: Column(children: [
+            Expanded(child: _readerBody(settings, theme, style, before, after, title)),
+            if (settings.showProgress)
+              _ProgressFooter(title: title, progress: _progress, color: settings.text, background: settings.background),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  static SystemUiOverlayStyle _systemBarStyle(Color background) {
+    final dark = background.computeLuminance() < 0.5;
+    return SystemUiOverlayStyle(
+      statusBarColor: background,
+      systemNavigationBarColor: background,
+      statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+      systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+    );
+  }
+
+  Widget _readerBody(ReaderSettings settings, ({Color background, Color text}) theme, TextStyle style, List<int> before, List<int> after, String title) {
+    return LayoutBuilder(builder: (context, c) {
+        // Reflow detection: width or text settings changed -> return to the same line.
+        final signature = (c.maxWidth.round(), settings.layoutSignature);
+        if (_layoutSignature != null && _layoutSignature != signature && _lastTop != null && !_reanchoring) {
+          final pos = _lastTop!;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _reanchor(pos);
+          });
+        }
+        _layoutSignature = signature;
         final columnWidth = math.min(c.maxWidth, settings.maxLineChars * settings.fontSize * 0.55 + settings.horizontalPadding * 2);
         Widget column(Widget child) => Center(child: SizedBox(width: columnWidth, child: child));
         return Stack(children: [
@@ -402,8 +491,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
             ),
           ),
         ]);
-      }),
-    );
+      });
   }
 
   Widget _chapterSliver(int index, int fromBlock, TextStyle style, ReaderSettings settings, Widget Function(Widget) column,
@@ -621,4 +709,30 @@ class _Chrome extends StatelessWidget {
           ),
         ),
       ]);
+}
+
+class _ProgressFooter extends StatelessWidget {
+  const _ProgressFooter({required this.title, required this.progress, required this.color, required this.background});
+  final String title;
+  final double progress;
+  final Color color, background;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = color.withValues(alpha: 0.6);
+    return ColoredBox(
+      color: background,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        LinearProgressIndicator(value: progress, minHeight: 2, color: muted, backgroundColor: color.withValues(alpha: 0.12)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+          child: Row(children: [
+            Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: muted, fontSize: 12))),
+            const SizedBox(width: 12),
+            Text('${(progress * 100).round()}%', style: TextStyle(color: muted, fontSize: 12, fontFeatures: const [FontFeature.tabularFigures()])),
+          ]),
+        ),
+      ]),
+    );
+  }
 }

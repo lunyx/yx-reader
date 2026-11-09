@@ -5,7 +5,7 @@ import '../core/services.dart';
 
 enum AppThemeMode { system, light, dark, amoled }
 
-/// Reader typography and colors.
+/// Reader typography, colors and display options.
 class ReaderSettings {
   const ReaderSettings({
     this.fontSize = 18,
@@ -15,9 +15,12 @@ class ReaderSettings {
     this.maxLineChars = 70,
     this.serif = false,
     this.justify = false,
-    this.theme = ReaderTheme.dark,
+    this.background = const Color(0xFF1E1E1E),
+    this.text = const Color(0xFFD6D6D6),
     this.disableScrolling = false,
     this.saveChaptersAsRead = true,
+    this.fullscreen = true,
+    this.showProgress = true,
   });
 
   final double fontSize;
@@ -31,11 +34,19 @@ class ReaderSettings {
   final int maxLineChars;
   final bool serif;
   final bool justify;
-  final ReaderTheme theme;
+  final Color background;
+  final Color text;
 
   /// Only taps move the text.
   final bool disableScrolling;
   final bool saveChaptersAsRead;
+
+  /// Hide the status and navigation bars while reading. When off, the text
+  /// stays clear of them (and of camera cutouts).
+  final bool fullscreen;
+
+  /// Footer with the chapter name and progress through it.
+  final bool showProgress;
 
   ReaderSettings copyWith({
     double? fontSize,
@@ -45,9 +56,12 @@ class ReaderSettings {
     int? maxLineChars,
     bool? serif,
     bool? justify,
-    ReaderTheme? theme,
+    Color? background,
+    Color? text,
     bool? disableScrolling,
     bool? saveChaptersAsRead,
+    bool? fullscreen,
+    bool? showProgress,
   }) =>
       ReaderSettings(
         fontSize: fontSize ?? this.fontSize,
@@ -57,10 +71,17 @@ class ReaderSettings {
         maxLineChars: maxLineChars ?? this.maxLineChars,
         serif: serif ?? this.serif,
         justify: justify ?? this.justify,
-        theme: theme ?? this.theme,
+        background: background ?? this.background,
+        text: text ?? this.text,
         disableScrolling: disableScrolling ?? this.disableScrolling,
         saveChaptersAsRead: saveChaptersAsRead ?? this.saveChaptersAsRead,
+        fullscreen: fullscreen ?? this.fullscreen,
+        showProgress: showProgress ?? this.showProgress,
       );
+
+  /// Settings that change how text wraps; changing any of them reflows the
+  /// chapter, after which the reader returns to the same place.
+  Object get layoutSignature => (fontSize, lineHeight, paragraphSpacing, horizontalPadding, maxLineChars, serif, justify);
 
   Map<String, Object?> toJson() => {
         'fontSize': fontSize,
@@ -70,15 +91,20 @@ class ReaderSettings {
         'maxLineChars': maxLineChars,
         'serif': serif,
         'justify': justify,
-        'theme': theme.name,
+        'background': background.toARGB32(),
+        'text': text.toARGB32(),
         'disableScrolling': disableScrolling,
         'saveChaptersAsRead': saveChaptersAsRead,
+        'fullscreen': fullscreen,
+        'showProgress': showProgress,
       };
 
   static ReaderSettings fromJson(Object? json) {
     if (json is! Map) return const ReaderSettings();
     const d = ReaderSettings();
     T read<T>(String k, T fallback) => json[k] is T ? json[k] as T : fallback;
+    // Older settings stored a preset name instead of colors.
+    final preset = ReaderTheme.values.where((t) => t.name == json['theme']).firstOrNull;
     return ReaderSettings(
       fontSize: (json['fontSize'] as num?)?.toDouble() ?? d.fontSize,
       lineHeight: (json['lineHeight'] as num?)?.toDouble() ?? d.lineHeight,
@@ -87,22 +113,35 @@ class ReaderSettings {
       maxLineChars: (json['maxLineChars'] as num?)?.toInt() ?? d.maxLineChars,
       serif: read('serif', d.serif),
       justify: read('justify', d.justify),
-      theme: ReaderTheme.values.firstWhere((t) => t.name == json['theme'], orElse: () => d.theme),
+      background: json['background'] is int ? Color(json['background'] as int) : preset?.background ?? d.background,
+      text: json['text'] is int ? Color(json['text'] as int) : preset?.text ?? d.text,
       disableScrolling: read('disableScrolling', d.disableScrolling),
       saveChaptersAsRead: read('saveChaptersAsRead', d.saveChaptersAsRead),
+      fullscreen: read('fullscreen', d.fullscreen),
+      showProgress: read('showProgress', d.showProgress),
     );
   }
 }
 
+/// Color presets: starting points for the custom colors.
 enum ReaderTheme {
-  light(Color(0xFFFAFAFA), Color(0xFF1F1F1F)),
-  sepia(Color(0xFFF4ECD8), Color(0xFF5B4636)),
-  dark(Color(0xFF1E1E1E), Color(0xFFD6D6D6)),
-  black(Color(0xFF000000), Color(0xFFB8B8B8));
+  light('Light', Color(0xFFFAFAFA), Color(0xFF1F1F1F)),
+  sepia('Sepia', Color(0xFFF4ECD8), Color(0xFF5B4636)),
+  gray('Gray', Color(0xFF3A3A3C), Color(0xFFE5E5EA)),
+  dark('Dark', Color(0xFF1E1E1E), Color(0xFFD6D6D6)),
+  black('Black', Color(0xFF000000), Color(0xFFB8B8B8));
 
-  const ReaderTheme(this.background, this.text);
+  const ReaderTheme(this.label, this.background, this.text);
+  final String label;
   final Color background;
   final Color text;
+}
+
+/// WCAG contrast ratio between two colors (1–21; 4.5+ is comfortable for body text).
+double contrastRatio(Color a, Color b) {
+  final la = a.computeLuminance(), lb = b.computeLuminance();
+  final hi = la > lb ? la : lb, lo = la > lb ? lb : la;
+  return (hi + 0.05) / (lo + 0.05);
 }
 
 const _readerKey = 'reader';
