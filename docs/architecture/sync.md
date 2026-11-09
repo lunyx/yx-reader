@@ -21,7 +21,11 @@ Keep this list current as features are built:
 The app is offline-first: every user action writes to the local database immediately and works with no connection, for as long as needed (e.g. a long flight).
 
 - **Data changes need no explicit queue.** Because every row carries `updated_at`, the changes made while offline are exactly the rows changed since the last push. After any time offline, one sync pushes them in batches. Deletes are covered by tombstones. Repeated edits to the same row collapse to its latest state.
-- **Network work does need a queue:** downloads, library updates, chapter-list refreshes, plugin installs and updates, and later translations. These go into a persisted **job queue** (see [schema](schema.md)) that survives restarts. It runs when the network is available, retries with backoff, and coalesces duplicates (e.g. the same chapter requested twice). Offline, jobs simply wait. The UI shows what's pending.
+- **Network work** (downloads, library updates, chapter-list refreshes, plugin installs and updates, later translations) runs through an **in-memory job queue** (user decision, Nov 9 2026). It runs when the network is available, retries with backoff, coalesces duplicates, and shows what's pending. It doesn't survive an app restart. Instead, every job is **idempotent**, so re-running it after a restart is cheap and correct:
+  - a bulk download skips chapters that are already downloaded, so re-requesting "download unread" resumes where it stopped
+  - updates and refreshes simply check again
+
+  Persisting the queue can be added later if large batches (e.g. downloading thousands of chapters under a rate limit) being interrupted turns out to be annoying in practice.
 - **Reading offline:** downloaded chapters, including those saved as you read, are available. Others show as unavailable until the connection returns.
 
 
