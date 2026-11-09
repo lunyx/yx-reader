@@ -18,8 +18,11 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 ## Phase 2 (daily driver)
 
 - Accounts + sync (deferred until later; early versions are local-only, see [sync touchpoints](architecture/sync.md#where-sync-will-plug-in-touchpoints)).
-- Global search with concurrency limit.
+- Global search with concurrency limit (also the fallback for library search).
 - Library update: background/scheduled, smart skip rules (completed, unstarted, has unread), category include/exclude, update on launch, auto-download new chapters, refresh metadata. Updates tab.
+  - Runs in the background and **notifies on new chapters** (user, Nov 9 2026). On Android this means scheduled background work (WorkManager), separate from the download service, which only runs while the app is alive.
+- Library search (user, Nov 9 2026): search the local library first (title, author); if nothing matches, offer to search **globally across all installed sources** (the global search below, with a concurrency limit).
+- Source health (user, Nov 9 2026): detect when an installed source stops working, e.g. after the site or the plugin repository changes. Approach not decided; see [open decisions](open-decisions.md#scope).
 - Reader extras: swipe gestures, tap to scroll, volume buttons (Android), auto-scroll, fullscreen, keep screen on, battery/time, custom reader themes, find/replace/remove text rules, remove extra paragraph spacing.
 - Novel screen extras: multi-select, jump to chapter (done in 0.1.4), bulk download (done in 0.1.4), edit info, custom cover, scanlator filter, continue reading.
 - Library extras: badges, novels per row, multi-select actions, incognito mode, downloaded-only mode.

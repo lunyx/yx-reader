@@ -31,3 +31,7 @@ Ask the user before committing to any open item, and record the outcome under **
 - Feature phasing in the [roadmap](roadmap.md).
 - Whether to import LNReader backups.
 - iOS distribution channel, if iOS is pursued. The App Store is unlikely because of content rules (Guideline 5.2.2), not the JS engine; see the [JS engine evaluation](evaluations/js-engine.md#ios-app-store-and-the-engine-choice).
+- **Source health detection** (user request, Nov 9 2026). Proposal, not decided:
+  - *Passive, always on:* record the outcome of real plugin calls (browsing, library updates, downloads). Parse errors and empty results are told apart from network failures and Cloudflare checks. Repeated parse failures mark the source "possibly broken", with a badge on Sources and the novel screen.
+  - *On startup, at most once a day:* re-read the repository indexes (one small request per repository) to flag plugin updates and plugins removed from the repository. A broken source with an update available suggests updating.
+  - *Active check on demand* ("Check sources"): page 1 of popular novels for each installed source, reported as OK, broken or blocked. Not on every startup, since it hits every site and is slow; library updates already exercise the sources you use.

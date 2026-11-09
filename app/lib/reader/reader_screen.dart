@@ -487,7 +487,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
               isScrollControlled: true,
               builder: (_) => Consumer(builder: (context, ref, _) {
                 final s = ref.watch(readerSettingsProvider).value ?? const ReaderSettings();
-                return SafeArea(child: SingleChildScrollView(child: ReaderSettingsControls(settings: s, onChanged: (v) => saveReaderSettings(ref, v))));
+                return SafeArea(
+                  child: SizedBox(
+                    height: MediaQuery.sizeOf(context).height * 0.6,
+                    child: ReaderSettingsTabs(settings: s, onChanged: (v) => saveReaderSettings(ref, v)),
+                  ),
+                );
               }),
             ),
           ),
@@ -712,7 +717,7 @@ class _Chrome extends StatelessWidget {
             top: false,
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
               IconButton(icon: const Icon(Icons.skip_previous), tooltip: 'Previous chapter', onPressed: onPrevious),
-              IconButton(icon: const Icon(Icons.text_fields), tooltip: 'Reader settings', onPressed: onSettings),
+              IconButton(icon: const Icon(Icons.tune), tooltip: 'Reader settings', onPressed: onSettings),
               IconButton(icon: const Icon(Icons.skip_next), tooltip: 'Next chapter', onPressed: onNext),
             ]),
           ),

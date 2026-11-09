@@ -31,8 +31,11 @@ class SettingsScreen extends ConsumerWidget {
             ],
           ),
         ),
-        const _Section('Reader'),
-        ReaderSettingsControls(settings: reader, onChanged: save),
+        const _Section('Reader: display'),
+        ReaderDisplaySettings(settings: reader, onChanged: save),
+        const _Section('Reader: behavior'),
+        ReaderBehaviorSettings(settings: reader, onChanged: save),
+        // Debugging always stays last.
         const _Section('Debugging'),
         ListenableBuilder(
           listenable: ref.watch(servicesProvider).log,
@@ -52,21 +55,35 @@ class SettingsScreen extends ConsumerWidget {
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LogScreen())),
         ),
-        const _Section('Downloads'),
-        SwitchListTile(
-          title: const Text('Save chapters as you read'),
-          subtitle: const Text('Keeps opened chapters for offline reading'),
-          value: reader.saveChaptersAsRead,
-          onChanged: (v) => save(reader.copyWith(saveChaptersAsRead: v)),
-        ),
       ]),
     );
   }
 }
 
-/// Reader controls, shared by Settings and the reader's quick panel.
-class ReaderSettingsControls extends StatelessWidget {
-  const ReaderSettingsControls({super.key, required this.settings, required this.onChanged});
+/// Reader settings in two tabs, Display and Behavior: the reader's quick panel.
+class ReaderSettingsTabs extends StatelessWidget {
+  const ReaderSettingsTabs({super.key, required this.settings, required this.onChanged});
+  final ReaderSettings settings;
+  final ValueChanged<ReaderSettings> onChanged;
+
+  @override
+  Widget build(BuildContext context) => DefaultTabController(
+        length: 2,
+        child: Column(children: [
+          const TabBar(tabs: [Tab(text: 'Display'), Tab(text: 'Behavior')]),
+          Expanded(
+            child: TabBarView(children: [
+              ListView(children: [ReaderDisplaySettings(settings: settings, onChanged: onChanged)]),
+              ListView(children: [ReaderBehaviorSettings(settings: settings, onChanged: onChanged)]),
+            ]),
+          ),
+        ]),
+      );
+}
+
+/// How the text looks: colors, font, spacing, what's shown on screen.
+class ReaderDisplaySettings extends StatelessWidget {
+  const ReaderDisplaySettings({super.key, required this.settings, required this.onChanged});
   final ReaderSettings settings;
   final ValueChanged<ReaderSettings> onChanged;
 
@@ -120,11 +137,31 @@ class ReaderSettingsControls extends StatelessWidget {
         value: s.showProgress,
         onChanged: (v) => onChanged(s.copyWith(showProgress: v)),
       ),
+    ]);
+  }
+}
+
+/// How the reader behaves: scrolling, paging, saving.
+class ReaderBehaviorSettings extends StatelessWidget {
+  const ReaderBehaviorSettings({super.key, required this.settings, required this.onChanged});
+  final ReaderSettings settings;
+  final ValueChanged<ReaderSettings> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = settings;
+    return Column(mainAxisSize: MainAxisSize.min, children: [
       SwitchListTile(
         title: const Text('Disable scrolling'),
         subtitle: const Text('Only tapping the sides moves the text'),
         value: s.disableScrolling,
         onChanged: (v) => onChanged(s.copyWith(disableScrolling: v)),
+      ),
+      SwitchListTile(
+        title: const Text('Save chapters as you read'),
+        subtitle: const Text('Keeps opened chapters for offline reading'),
+        value: s.saveChaptersAsRead,
+        onChanged: (v) => onChanged(s.copyWith(saveChaptersAsRead: v)),
       ),
     ]);
   }
