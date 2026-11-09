@@ -28,6 +28,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 - Library extras: badges, novels per row, multi-select actions, incognito mode, downloaded-only mode.
 - Local export/import, download cooldown, user agent setting, data management (clear cache, delete read chapters, clear updates).
 - App theming (Material You on Android, dark/AMOLED), i18n scaffolding.
+- Desktop notifications (with the first Windows build): "downloads finished" notifications on Windows/macOS/Linux via `flutter_local_notifications` (desktop only; Android keeps its own service), tapping opens the novel. Optionally download progress on the Windows taskbar button.
 
 ## Phase 3
 
