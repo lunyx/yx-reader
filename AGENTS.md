@@ -13,6 +13,7 @@ A ground-up Flutter rewrite of LNReader that stays compatible with existing LNRe
   - [Accounts and sync](docs/architecture/sync.md): backend, sync scope, conflict rules
   - [Reader](docs/architecture/reader.md): rendering approach
   - [In-app WebView](docs/architecture/webview.md): Cloudflare, cookies, web storage capture
+- [Priority plugins](docs/priority-plugins.md): the plugins the user actually reads with, and the Wuxia World login problem
 - [Roadmap](docs/roadmap.md): feature inventory by phase (MVP, phase 2, phase 3, deferred)
 - [Open decisions](docs/open-decisions.md): everything still to be decided
 - [Working conventions](docs/conventions.md): development and testing rules

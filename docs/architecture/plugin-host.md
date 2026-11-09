@@ -14,6 +14,7 @@ Plugins are JavaScript and must be executed; there is no way to be compatible wi
   - Static modules: `@libs/novelStatus`, `@libs/filterInputs`, `@libs/defaultCover`, `@libs/isAbsoluteUrl`, `@libs/aes` (`gcm`), `@libs/utils` (`utf8ToBytes`, `bytesToUtf8`).
 - Provide **browser globals** plugins assume: `fetch`, `Headers`, `Response`, `FormData`, `URL`, `URLSearchParams`, `FileReader`, `TextDecoder`/`TextEncoder`, `atob`/`btoa`, `setTimeout`, `console`.
 - Plugin load mirrors LNReader: `Function('require','module', 'const exports = module.exports = {}; <code>; return exports.default')`.
+- Logged-in sources: sessions can live in cookies, `localStorage`/`sessionStorage`, or bearer tokens (Wuxia World uses tokens in `localStorage`; see [priority plugins](../priority-plugins.md#wuxia-world-why-login-doesnt-work-in-lnreader)). Persist all of them per plugin.
 - Concurrency: plugin work is mostly awaiting HTTP, so async within one runtime usually suffices. If parsing becomes a bottleneck, run a small pool of runtimes in separate isolates.
 - Proposed: keep the host behind a Dart interface (`PluginRuntime`) so the engine can be swapped.
 
@@ -28,4 +29,4 @@ This part is not a choice: it's what existing plugins expect. From `src/plugins/
 
 ## Compatibility test suite
 
-Maintain a list of ~20 diverse real plugins (including ones using `fetchProto`, AES, plugin settings, `parsePage`, Cloudflare-protected sites, non-UTF-8 encodings) and an integration test that runs each method against them.
+Start with the [priority plugins](../priority-plugins.md). Maintain a list of ~20 diverse real plugins (including ones using `fetchProto`, AES, plugin settings, `parsePage`, Cloudflare-protected sites, non-UTF-8 encodings) and an integration test that runs each method against them.
