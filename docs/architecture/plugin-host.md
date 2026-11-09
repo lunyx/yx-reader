@@ -1,22 +1,135 @@
 # Plugin host
 
-> **Status: proposal.** Nothing on this page has been decided. Confirm with the user before building on it; see [open decisions](../open-decisions.md).
+> **Status:** the JS engine is **decided: [`jsf`](https://pub.dev/packages/jsf)**, behind our own adapter (user, Nov 9 2026; see the [evaluation](../evaluations/js-engine.md)). The design below is a **proposal awaiting review**.
 
-Highest risk; proposed to build first.
+Runs LNReader's JavaScript plugins unchanged and exposes them to the rest of the app as a typed Dart API. The rest of the app never touches JS.
 
-Plugins are JavaScript and must be executed; there is no way to be compatible without a JS engine.
+## Requirements
 
-- Candidate engine: **QuickJS** (e.g. `flutter_js` / `flutter_qjs`; evaluate which is better maintained and supports all targets). The JS engine is a sandbox for plugin code only; the rest of the app never touches JS.
-- Proposed: **bundle the real `cheerio` + `htmlparser2`** (and `dayjs`, `urlencode`, `protobufjs`, AES-GCM) into a prebuilt JS bundle loaded into each runtime. Bridging cheerio to Dart's `html` package looks like a bad fit: per-call bridge crossings would be far too slow and the API surface too large to replicate faithfully.
-- Proposed: implement I/O host APIs **in Dart** and expose them to JS:
-  - `@libs/fetch`: `fetchApi(url, init)` returns a Response-like object; `fetchText(url, init, encoding?)` returns '' on error; `fetchProto(protoInit, url, init)` (gRPC-web framing, see reference). Apply LNReader's default headers and the user-configurable User-Agent. Share a cookie jar with the [in-app WebView](webview.md).
-  - `@libs/storage`: `storage` (per-plugin key-value with optional expiry: `set/get(key, raw?)/delete/clearAll/getAllKeys`), plus read-only `localStorage.get()` / `sessionStorage.get()` holding values captured from the site via the WebView screen (used by plugins with `webStorageUtilized`).
-  - Static modules: `@libs/novelStatus`, `@libs/filterInputs`, `@libs/defaultCover`, `@libs/isAbsoluteUrl`, `@libs/aes` (`gcm`), `@libs/utils` (`utf8ToBytes`, `bytesToUtf8`).
-- Provide **browser globals** plugins assume: `fetch`, `Headers`, `Response`, `FormData`, `URL`, `URLSearchParams`, `FileReader`, `TextDecoder`/`TextEncoder`, `atob`/`btoa`, `setTimeout`, `console`.
-- Plugin load mirrors LNReader: `Function('require','module', 'const exports = module.exports = {}; <code>; return exports.default')`.
-- Logged-in sources: sessions can live in cookies, `localStorage`/`sessionStorage`, or bearer tokens (Wuxia World uses tokens in `localStorage`; see [priority plugins](../priority-plugins.md#wuxia-world-why-login-doesnt-work-in-lnreader)). Persist all of them per plugin.
-- Concurrency: plugin work is mostly awaiting HTTP, so async within one runtime usually suffices. If parsing becomes a bottleneck, run a small pool of runtimes in separate isolates.
-- Proposed: keep the host behind a Dart interface (`PluginRuntime`) so the engine can be swapped.
+- Run published LNReader plugin builds unchanged, with the module surface they `require` (see [plugin contract](#plugin-contract)).
+- All I/O happens in Dart: network (shared cookie jar, [session mirroring](../priority-plugins.md#proposal-session-mirroring), user agent, rate limits), plugin storage, captured web storage. Plugins get no other capabilities.
+- Never block the UI isolate. Survive misbehaving plugins: runaway loops, memory blow-ups, hung requests, malformed output.
+- The engine can be swapped by rewriting one small adapter.
+- Testable without the network or a device.
+
+## Layers
+
+```
+ app (UI, library, downloads, updates…)
+        │  typed Dart API: PluginHost
+ ┌──────▼───────────────────────────────────────────────┐
+ │ PluginHost         lifecycle, routing, timeouts,      │  main isolate
+ │                    output validation → Dart models    │
+ │ HostServices       HttpClient, PluginStorage,         │
+ │                    WebStorageStore (interfaces)       │
+ └──────┬───────────────────────────────────────────────┘
+        │  isolate messages (JSON + bytes)
+ ┌──────▼───────────────────────────────────────────────┐
+ │ Plugin worker      one per isolate; one JS runtime    │  plugin isolate
+ │                    per loaded plugin                  │
+ │ JS side            libs bundle (cheerio, htmlparser2, │
+ │                    dayjs, protobufjs, noble AES…),    │
+ │                    host prelude (@libs/*, fetch,      │
+ │                    URL, TextDecoder…), plugin code    │
+ │ JsEngine ◄──────── JsfEngine adapter (only file that  │
+ │                    imports jsf)                       │
+ └───────────────────────────────────────────────────────┘
+```
+
+### 1. `JsEngine`: the swap point
+
+A deliberately narrow interface. Only strings and bytes cross it, never general JS values, so any QuickJS binding can implement it in a few hundred lines.
+
+```dart
+abstract interface class JsEngine {
+  /// Runs a script (libs bundle, prelude, plugin code).
+  void evaluate(String source, {required String name});
+
+  /// Evaluates an expression that may return a Promise and resolves with
+  /// the result serialized by JSON.stringify inside JS.
+  Future<String> evaluateJson(String expression);
+
+  void dispose();
+}
+
+/// The only way JS reaches Dart: `__host(op, json, bytes)` returns a Promise.
+typedef HostCall = Future<HostReply> Function(
+    String op, String jsonArgs, Uint8List? bytes);
+
+final class JsEngineOptions {
+  final int memoryLimitBytes;  // default 128 MB
+  final Duration syncTimeout;  // max uninterrupted JS execution, default 10 s
+  final HostCall onHostCall;
+  final void Function(String level, String message) onConsole;
+}
+```
+
+`JsfEngine` implements it with jsf. A later engine change replaces only that file. The spike showed `ArrayBuffer` crosses as bytes cheaply in jsf, and that typed arrays should be avoided.
+
+### 2. JS side
+
+- **Libs bundle:** the real cheerio 1.0.0-rc.12, htmlparser2, dayjs, urlencode, protobufjs and @noble/ciphers, at the versions LNReader ships, bundled with esbuild into one file. The source and lockfile live in the package. The generated bundle is committed, so app builds don't need Node, and a CI check verifies it's up to date.
+- **Host prelude:** JS implementations of `@libs/*` and the browser globals plugins assume (`fetch`, `Headers`, `Response`, `FormData`, `URL`, `TextDecoder`, `atob`, `setTimeout` and so on). Each I/O call goes through `__host(op, …)`. It mirrors LNReader's behaviour, including default headers, `fetchText` returning `''` on error, and gRPC-web framing in `fetchProto`.
+- **Plugin loading:** the same `Function('require','module', …)` wrapper LNReader uses, so plugin code runs exactly as it does there.
+
+### 3. Plugin worker (plugin isolate)
+
+- Owns one JS runtime per loaded plugin, created on first use and kept warm (start-up is about 150 ms). Idle runtimes are evicted after a few minutes or under memory pressure.
+- Plugin calls are async, so many calls interleave in one isolate while they await HTTP. If parsing becomes a bottleneck, add a small pool of worker isolates, with each plugin pinned to one. That needs no interface change.
+- Host ops (`fetch`, `storage.*`, `webStorage.get`) are forwarded to the main isolate as messages. Network and storage state then has a single owner, shared with the WebView and the rest of the app.
+
+### 4. `HostServices` (main isolate)
+
+Interfaces, injected so tests can use fakes and fixtures:
+
+- `PluginHttpClient`: one request at a time with method, headers and bytes; returns status, headers, final URL and bytes. The production implementation applies the user agent and default headers, the shared cookie jar, session mirroring (credentials scoped to the plugin's site domain), per-site concurrency and rate limits, and Cloudflare detection, which tells the UI to open the WebView.
+- `PluginStorage`: per-plugin key-value with expiry, persisted in the app database.
+- `WebStorageStore`: per-plugin `localStorage`/`sessionStorage` captured by the WebView.
+
+### 5. `PluginHost`: the app-facing API
+
+```dart
+abstract interface class PluginHost {
+  Future<LoadedPlugin> load(PluginSource source);   // code + repo metadata
+  Future<void> unload(String pluginId);
+
+  Future<List<NovelItem>> popularNovels(String pluginId, int page,
+      {bool showLatest = false, FilterValues? filters});
+  Future<List<NovelItem>> searchNovels(String pluginId, String term, int page);
+  Future<SourceNovel> parseNovel(String pluginId, String novelPath);
+  Future<SourcePage> parsePage(String pluginId, String novelPath, String page);
+  Future<String> parseChapter(String pluginId, String chapterPath);
+  Future<String> resolveUrl(String pluginId, String path, {required bool isNovel});
+}
+```
+
+- `LoadedPlugin` exposes metadata, filters and settings definitions, `imageRequestInit` and `webStorageUtilized` as Dart types.
+- **Output validation:** plugin results are parsed into immutable Dart models. Missing or wrong fields are normalised where LNReader tolerates them (e.g. a missing cover becomes the default cover) and rejected otherwise. A broken plugin then can't corrupt the database.
+- **Errors:** one sealed `PluginException` hierarchy (`PluginLoadError`, `PluginScriptError` with the JS stack, `PluginTimeout`, `PluginNetworkError`, `PluginOutputError`), each carrying `pluginId` and the method name.
+- **Timeouts:** the engine interrupts synchronous runaways, and `PluginHost` adds a wall-clock limit per call (default 60 s), so hung requests can't stall a caller forever.
+- **Cancellation:** callers can abandon a call; the result is discarded. Network-level cancellation can come later.
+
+## Package layout
+
+A pub workspace (one repo, several packages):
+
+```
+packages/
+  plugin_host/         this design (Flutter package: jsf needs Flutter)
+    lib/src/engine/    JsEngine + JsfEngine (only place importing jsf)
+    lib/src/worker/    plugin isolate, runtime cache
+    lib/src/host/      PluginHost, HostServices interfaces, models, errors
+    js/                libs bundle + prelude sources, package.json, lockfile
+    assets/            generated libs.js + prelude.js (committed)
+    test/              unit tests (fake engine/services), compat suite
+app/                   the Flutter app, later
+```
+
+## Testing
+
+- **Unit tests** with a fake `HostServices` and small hand-written HTML fixtures, committed. These cover the prelude (`fetchText` error handling, `fetchProto` framing, storage expiry, `require` surface), output validation, timeouts and error mapping.
+- **Compatibility suite:** real published plugin builds, starting with AllNovelFull and Wuxia World, run with record/replay HTTP. Recordings stay out of git because they contain site content. They live in a local cache and are re-recorded on demand with polite, rate-limited requests. A scheduled live check can come later.
+- **Platforms:** CI on Linux. The user tests Android, Windows and macOS on their own machines.
 
 ## Plugin contract
 
@@ -26,7 +139,8 @@ This part is not a choice: it's what existing plugins expect. From `src/plugins/
 - Optional: `parsePage(path, page)`, `resolveUrl(path, isNovel)`, `filters`, `pluginSettings`, `imageRequestInit` (headers for cover images), `webStorageUtilized`, repo-provided `customJS`/`customCSS` (injected into the reader).
 - Filter types: `Text`, `Picker`, `Checkbox`, `Switch`, `XCheckbox` (include/exclude).
 - Setting types: `Text`, `Switch`, `Select`, `CheckboxGroup`.
+- Modules available to `require`: `cheerio`, `htmlparser2`, `dayjs`, `urlencode`, `@libs/fetch` (`fetchApi`, `fetchText`, `fetchProto`), `@libs/storage` (`storage`, `localStorage`, `sessionStorage`), `@libs/novelStatus`, `@libs/filterInputs`, `@libs/defaultCover`, `@libs/isAbsoluteUrl`, `@libs/aes` (`gcm`), `@libs/utils` (`utf8ToBytes`, `bytesToUtf8`).
 
 ## Compatibility test suite
 
-Start with the [priority plugins](../priority-plugins.md). Maintain a list of ~20 diverse real plugins (including ones using `fetchProto`, AES, plugin settings, `parsePage`, Cloudflare-protected sites, non-UTF-8 encodings) and an integration test that runs each method against them.
+Start with the [priority plugins](../priority-plugins.md). Grow to ~20 diverse real plugins, including ones using `fetchProto`, AES, plugin settings, `parsePage`, Cloudflare-protected sites and non-UTF-8 encodings.

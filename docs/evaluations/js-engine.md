@@ -1,8 +1,8 @@
 # JS engine evaluation
 
-> **Status: recommendation, awaiting user approval.** Evaluated Nov 9 2026. Recorded in [open decisions](../open-decisions.md).
+> **Status: decided.** The user approved `jsf` with our own adapter on Nov 9 2026. Recorded in [open decisions](../open-decisions.md#decided).
 
-**Recommendation: [`jsf`](https://pub.dev/packages/jsf) 1.2.1**, wrapped behind our own `PluginRuntime` interface so it can be replaced.
+**Choice: [`jsf`](https://pub.dev/packages/jsf) 1.2.1**, wrapped behind our own narrow `JsEngine` interface (see [plugin host](../architecture/plugin-host.md)) so it can be replaced.
 
 ## What the engine has to do
 

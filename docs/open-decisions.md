@@ -1,11 +1,16 @@
 # Open decisions
 
-Nothing below has been decided. Ask the user before committing to any of these, and record the outcome here once decided.
+Ask the user before committing to any open item, and record the outcome under **Decided** once settled.
 
-## Technology
+## Decided
 
-- JS engine for plugins: QuickJS (and which binding: `flutter_js`, `flutter_qjs`, other) or something else (see [plugin host](architecture/plugin-host.md)).
-  - **Recommendation: `jsf`**, awaiting approval. See the [JS engine evaluation](evaluations/js-engine.md).
+- **JS engine: [`jsf`](https://pub.dev/packages/jsf)**, used only through our own narrow `JsEngine` adapter so it can be replaced (user, Nov 9 2026). Reasoning: [JS engine evaluation](evaluations/js-engine.md). Fallbacks: a flutter_qjs fork or our own QuickJS-NG binding.
+
+## Open
+
+### Technology
+
+- Plugin host design: interfaces, isolate model, package layout (see [plugin host](architecture/plugin-host.md)). Proposal awaiting review.
 - Bundling cheerio/htmlparser2 into the JS runtime vs other HTML-parsing approaches.
 - Local database: drift/SQLite or something else (see [local data](architecture/local-data.md)).
 - Sync backend: Supabase vs Auth0 + custom API, or something else (see [sync](architecture/sync.md)).
@@ -15,7 +20,7 @@ Nothing below has been decided. Ask the user before committing to any of these, 
 - Logged-in sources: session mirroring (see [priority plugins](priority-plugins.md#proposal-session-mirroring)) vs per-plugin fixes.
 - State management (Riverpod suggested) and navigation package.
 
-## Scope
+### Scope
 
 - Feature phasing in the [roadmap](roadmap.md).
 - Whether to import LNReader backups.

@@ -9,15 +9,15 @@ A ground-up Flutter rewrite of LNReader that stays compatible with existing LNRe
 ## Contents
 
 - [Project overview](docs/overview.md): goals, motivation, target platforms, LNReader reference source
-- Architecture (proposals; nothing decided yet)
-  - [Plugin host](docs/architecture/plugin-host.md): JS engine, host APIs, plugin contract, compatibility suite
+- Architecture (mostly proposals; decisions are listed in [open decisions](docs/open-decisions.md#decided))
+  - [Plugin host](docs/architecture/plugin-host.md): layers, `JsEngine`/`PluginHost` interfaces, isolates, package layout, testing, plugin contract
   - [Local data](docs/architecture/local-data.md): database choice, write batching, concurrency, data model
   - [Accounts and sync](docs/architecture/sync.md): backend, sync scope, conflict rules
   - [Reader](docs/architecture/reader.md): rendering approach
   - [In-app WebView](docs/architecture/webview.md): Cloudflare, cookies, web storage capture
 - [Priority plugins](docs/priority-plugins.md): AllNovelFull and Wuxia World must work; the Wuxia World login problem and session mirroring
 - Evaluations
-  - [JS engine](docs/evaluations/js-engine.md): candidates, hands-on results, recommendation (`jsf`, awaiting approval)
+  - [JS engine](docs/evaluations/js-engine.md): candidates, hands-on results; decided: `jsf` behind our own adapter
 - [Roadmap](docs/roadmap.md): feature inventory by phase (MVP, phase 2, phase 3, deferred)
-- [Open decisions](docs/open-decisions.md): everything still to be decided
+- [Open decisions](docs/open-decisions.md): what's decided and what's still open
 - [Working conventions](docs/conventions.md): role, decision-making, development and testing rules
