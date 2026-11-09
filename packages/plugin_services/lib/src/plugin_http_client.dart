@@ -60,6 +60,7 @@ class PluginHttpClient {
     HostLimiter? limiter,
     HttpClient? client,
     this.connectTimeout = const Duration(seconds: 20),
+    this.firstByteTimeout = const Duration(seconds: 20),
     this.responseTimeout = const Duration(seconds: 60),
     this.maxRedirects = 8,
     this.onChallenge,
@@ -78,6 +79,13 @@ class PluginHttpClient {
   final String Function() userAgent;
   final HostLimiter limiter;
   final Duration connectTimeout;
+
+  /// How long to wait for the response to start. A request sent on a
+  /// silently dropped connection hangs; past this it's treated as a lost
+  /// connection (retried once on a fresh one for safe requests).
+  final Duration firstByteTimeout;
+
+  /// Total time allowed for the response body.
   final Duration responseTimeout;
   final int maxRedirects;
   final void Function(CloudflareChallenge)? onChallenge;
@@ -191,7 +199,12 @@ class PluginHttpClient {
         req.contentLength = body.length;
         req.add(body);
       }
-      final res = await req.close().timeout(responseTimeout);
+      final HttpClientResponse res;
+      try {
+        res = await req.close().timeout(firstByteTimeout);
+      } on TimeoutException {
+        throw _ConnectionLost('No response from ${url.host} within ${firstByteTimeout.inSeconds} s');
+      }
       final bytes = await res
           .fold<BytesBuilder>(BytesBuilder(copy: false), (b, chunk) => b..add(chunk))
           .timeout(responseTimeout);

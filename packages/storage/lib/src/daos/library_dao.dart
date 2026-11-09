@@ -200,12 +200,26 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
         ..where((s) => s.novelId.equals(novelId) & s.chapterPath.equals(path)))
       .getSingleOrNull();
 
-  /// "Continue reading": the most recently read chapter of the novel.
-  Future<ChapterStateRow?> continueReading(String novelId) => (select(chapterState)
-        ..where((s) => s.novelId.equals(novelId) & s.lastReadAt.isNotNull() & s.orphaned.equals(false))
-        ..orderBy([(s) => OrderingTerm.desc(s.lastReadAt)])
-        ..limit(1))
-      .getSingleOrNull();
+  /// "Continue reading": the furthest chapter (in source order) the user has
+  /// opened, with its saved position (user decision, Nov 9 2026). Re-reading
+  /// an earlier chapter doesn't move it back. Chapters missing from the cached
+  /// list fall back to the most recently read one.
+  Future<ChapterStateRow?> continueReading(String novelId) async {
+    final rows = await customSelect(
+      'SELECT s.* FROM chapter_state s '
+      'JOIN chapter c ON c.novel_id = s.novel_id AND c.path = s.chapter_path '
+      'WHERE s.novel_id = ? AND s.last_read_at IS NOT NULL AND s.orphaned = 0 '
+      'ORDER BY CAST(c.page AS INTEGER) DESC, c.position DESC LIMIT 1',
+      variables: [Variable.withString(novelId)],
+      readsFrom: {chapterState, chapter},
+    ).get();
+    if (rows.isNotEmpty) return chapterState.map(rows.single.data);
+    return (select(chapterState)
+          ..where((s) => s.novelId.equals(novelId) & s.lastReadAt.isNotNull() & s.orphaned.equals(false))
+          ..orderBy([(s) => OrderingTerm.desc(s.lastReadAt)])
+          ..limit(1))
+        .getSingleOrNull();
+  }
 
   /// Latest chapter read per novel, most recent first.
   Stream<List<HistoryEntry>> watchHistory({int limit = 200}) => customSelect(

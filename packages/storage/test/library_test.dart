@@ -75,12 +75,21 @@ void main() {
       expect(s.lastReadAt, DateTime.utc(2026, 11, 9, 12, 5));
     });
 
-    test('continue reading is the most recently read chapter', () async {
+    test('continue reading is the furthest chapter opened, not the most recent', () async {
       expect(await lib.continueReading(id), isNull);
       await lib.savePosition(id, '/c/3', anchor);
       env.advance(const Duration(minutes: 1));
-      await lib.savePosition(id, '/c/1', anchor);
-      expect((await lib.continueReading(id))!.chapterPath, '/c/1');
+      await lib.savePosition(id, '/c/1', anchor); // peeked back at an earlier chapter
+      expect((await lib.continueReading(id))!.chapterPath, '/c/3');
+      await lib.savePosition(id, '/c/4', anchor);
+      expect((await lib.continueReading(id))!.chapterPath, '/c/4');
+    });
+
+    test('continue reading falls back to the most recent when chapters are not cached', () async {
+      await lib.savePosition(id, '/gone/1', anchor);
+      env.advance(const Duration(minutes: 1));
+      await lib.savePosition(id, '/gone/0', anchor);
+      expect((await lib.continueReading(id))!.chapterPath, '/gone/0');
     });
 
     test('time spent accumulates', () async {

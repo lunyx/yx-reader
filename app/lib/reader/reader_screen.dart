@@ -30,9 +30,7 @@ class ReaderScreen extends ConsumerStatefulWidget {
 
 class _Loaded {
   ChapterContent? content;
-  String? html;
   Object? error;
-  bool savedAsRead = false;
 }
 
 typedef _BlockId = (int chapter, int block);
@@ -124,8 +122,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       _spent.start();
       if (mounted) setState(() {});
       unawaited(_onBecameCurrent(_start));
-      unawaited(_ensure(_start + 1));
-      unawaited(_ensure(_start - 1));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _restoreWithinBlock();
         _updateAfterLayout(); // progress and current chapter right away
@@ -140,11 +136,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     if (index < 0 || index >= _chapters.length || _loaded.containsKey(index)) return;
     final slot = _loaded[index] = _Loaded();
     try {
-      final html = await _services.novels.chapterHtml(_novel!, _chapters[index].chapter.path);
-      slot
-        ..html = html
-        ..content = cleanChapter(html)
-        ..savedAsRead = _chapters[index].downloaded;
+      // Every fetched chapter (current or preloaded) is saved by the novel
+      // service when "Save chapters as you read" is on: one place.
+      final html = await _services.novels.chapterHtml(_novel!, _chapters[index].chapter.path, saveAsRead: _settings.saveChaptersAsRead);
+      slot.content = cleanChapter(html);
       _services.log.debug(LogSource.reader,
           'Loaded ${_chapters[index].chapter.path}: ${slot.content!.blocks.length} blocks, ${slot.content!.length} chars${_chapters[index].downloaded ? ' (downloaded)' : ''}');
     } catch (e, st) {
@@ -250,14 +245,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   }
 
   Future<void> _onBecameCurrent(int index) async {
-    unawaited(_ensure(index + 1));
-    unawaited(_ensure(index - 1));
-    final slot = _loaded[index];
-    if (slot != null && !slot.savedAsRead && slot.html != null && _settings.saveChaptersAsRead) {
-      slot.savedAsRead = true;
-      await _services.novels.saveChapter(widget.novelId, _chapters[index].chapter.path, slot.html!, DownloadOrigin.read);
-    }
     _save();
+    // Preload one at a time so they never queue ahead of a chapter being read.
+    await _ensure(index + 1);
+    await _ensure(index - 1);
   }
 
   void _markRead(List<int> indices) {
@@ -516,7 +507,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
           height: 240,
           child: slot.error != null
               ? ErrorRetry(error: slot.error!, onRetry: () => setState(() => _retry(index)))
-              : const Center(child: CircularProgressIndicator()),
+              : _LoadingPlaceholder(
+                  key: ValueKey(slot),
+                  color: style.color!,
+                  onRetry: () {
+                    _services.log.warn(LogSource.reader, 'Retrying ${_chapters[index].chapter.path} after a slow load');
+                    setState(() => _retry(index));
+                  },
+                ),
         )),
       );
     }
@@ -746,4 +744,42 @@ class _ProgressFooter extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Spinner that offers a retry if loading takes unusually long.
+class _LoadingPlaceholder extends StatefulWidget {
+  const _LoadingPlaceholder({super.key, required this.color, required this.onRetry});
+  final Color color;
+  final VoidCallback onRetry;
+  @override
+  State<_LoadingPlaceholder> createState() => _LoadingPlaceholderState();
+}
+
+class _LoadingPlaceholderState extends State<_LoadingPlaceholder> {
+  Timer? _timer;
+  var _slow = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(seconds: 10), () => mounted ? setState(() => _slow = true) : null);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          CircularProgressIndicator(color: widget.color.withValues(alpha: 0.6)),
+          if (_slow) ...[
+            const SizedBox(height: 16),
+            Text('Still loading…', style: TextStyle(color: widget.color.withValues(alpha: 0.7))),
+            TextButton(onPressed: widget.onRetry, child: const Text('Retry')),
+          ],
+        ]),
+      );
 }

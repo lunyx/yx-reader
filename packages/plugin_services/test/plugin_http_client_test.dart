@@ -154,4 +154,21 @@ void main() {
         throwsA(isA<NetworkFailure>()));
     expect(hits, 1);
   });
+
+  test('a request with no response within the first-byte timeout is retried on a fresh connection', () async {
+    var hits = 0;
+    server.routes['/hang-once'] = (r) async {
+      hits++;
+      if (hits == 1) await Future<void>.delayed(const Duration(seconds: 2)); // hangs past the timeout
+      r.response.write('ok');
+    };
+    final logs = <HttpLogEntry>[];
+    final c = PluginHttpClient(
+        cookies: MemoryCookieStore(), userAgent: () => 'UA', firstByteTimeout: const Duration(milliseconds: 500), onLog: logs.add);
+    addTearDown(c.close);
+    final res = await c.send(get(server.url('/hang-once')));
+    expect(utf8.decode(res.body), 'ok');
+    expect(hits, 2);
+    expect(logs.first.error, allOf(contains('No response'), contains('retrying')));
+  });
 }

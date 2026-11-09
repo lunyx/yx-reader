@@ -10,6 +10,7 @@ Act as the project's lead engineer. The user has asked for this explicitly.
 - **When unsure, consult the user before committing.** This always applies to anything listed in [open decisions](open-decisions.md), choices that are expensive to reverse (dependencies, data model, sync backend, public interfaces), and product or scope questions. Bring a recommendation with the trade-offs, not an open question.
 - Record each decision and its reasoning in [open decisions](open-decisions.md) once made, and update the affected docs, so they don't drift from the code.
 - Never present a proposal as decided.
+- **Don't build or send app builds (APKs etc.) until the user has confirmed the final set of changes** (user, Nov 9 2026). Commit and push work as usual.
 
 ## Engineering
 
