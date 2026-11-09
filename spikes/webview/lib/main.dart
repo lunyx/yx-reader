@@ -139,6 +139,35 @@ class _SpikeHomeState extends State<SpikeHome> {
 
   // --- tests ---
 
+  /// Runs the checks that don't need a restart and prints a ✅/❌ summary.
+  Future<void> runAll() async {
+    _note('━━ Run all checks ━━');
+    final wuxia = Uri.parse('https://www.wuxiaworld.com/');
+    final wuxiaCookies = await cookies.getCookies(domain: wuxia).catchError((_) => <WebViewCookie>[]);
+    _note('${wuxiaCookies.isNotEmpty ? '✅' : '❌'} Cookies readable for wuxiaworld.com: ${wuxiaCookies.length}');
+    final auths = captured.where((c) => c.name == 'authorization' && c.host.endsWith('wuxiaworld.com')).toList();
+    _note('${auths.isNotEmpty ? '✅' : '❌'} Captured Wuxia World Authorization headers: ${auths.length}'
+        '${auths.isEmpty ? ' (log in with the site\'s own Login button, then open a novel)' : ''}');
+    if (currentUrl.contains('wuxiaworld.com')) {
+      final oidc = await _js(controller, 'localStorage.getItem(${jsonEncode(wuxiaOidcKey)})').catchError((_) => null);
+      _note('${oidc != null ? '✅' : '❌'} Wuxia login token in localStorage${oidc == null ? ' (not logged in, or not on wuxiaworld.com)' : ''}');
+    } else {
+      _note('ℹ️ Open Wuxia World in the Browser tab to check its localStorage');
+    }
+    if (auths.isNotEmpty) await testWuxiaToken();
+    final cf = Uri.parse('https://nowsecure.nl/');
+    final cfCookies = await cookies.getCookies(domain: cf).catchError((_) => <WebViewCookie>[]);
+    final hasClearance = cfCookies.any((c) => c.name == 'cf_clearance');
+    _note('${hasClearance ? '✅' : 'ℹ️'} cf_clearance for nowsecure.nl ${hasClearance ? 'present' : 'not present yet (open Cloudflare test and wait for it to pass)'}');
+    if (hasClearance) {
+      final saved = currentUrl;
+      currentUrl = 'https://nowsecure.nl/';
+      await testDartHttp();
+      currentUrl = saved;
+    }
+    _note('━━ done ━━');
+  }
+
   Future<void> testCookies() async {
     final uri = Uri.parse(currentUrl.isEmpty ? urlField.text : currentUrl);
     try {
@@ -183,7 +212,7 @@ class _SpikeHomeState extends State<SpikeHome> {
           ((res.statusCode == 403 || res.statusCode == 503) &&
               (body.contains('challenge-platform') || body.contains('Just a moment')));
       _note('Dart HTTP GET ${uri.host}${uri.path} with ${list.length} cookies → ${res.statusCode}'
-          '${challenged ? ' — CLOUDFLARE CHALLENGE (clearance not accepted)' : ' — OK, page served'}');
+          '${challenged ? ' — ❌ CLOUDFLARE CHALLENGE (clearance not accepted)' : ' — ✅ page served'}');
     } catch (e) {
       _note('FAIL Dart HTTP: $e');
     } finally {
@@ -208,9 +237,9 @@ class _SpikeHomeState extends State<SpikeHome> {
       final body = await res.transform(utf8.decoder).join();
       if (res.statusCode == 200) {
         final keys = (jsonDecode(body) as Map<String, dynamic>).keys.join(', ');
-        _note('OK captured token works from Dart: userinfo 200 (fields: $keys)');
+        _note('✅ Captured token works from Dart: userinfo 200 (fields: $keys)');
       } else {
-        _note('FAIL userinfo with captured token → ${res.statusCode}');
+        _note('❌ Captured token rejected by userinfo → ${res.statusCode}');
       }
     } catch (e) {
       _note('FAIL userinfo: $e');
@@ -244,8 +273,8 @@ class _SpikeHomeState extends State<SpikeHome> {
           ? 'no OIDC user in offscreen localStorage'
           : 'expires ${DateTime.fromMillisecondsSinceEpoch((((jsonDecode(oidc) as Map)['expires_at'] as num?) ?? 0).toInt() * 1000)}';
       _note(got.isEmpty
-          ? 'FAIL offscreen session captured no Authorization header in 30 s ($exp)'
-          : 'OK offscreen session captured a token ${mask(got.last.value)} ($exp)');
+          ? '❌ Offscreen session captured no Authorization header in 30 s ($exp)'
+          : '✅ Offscreen session captured a token ${mask(got.last.value)} ($exp)');
     } catch (e) {
       _note('FAIL offscreen: $e');
     } finally {
@@ -295,7 +324,6 @@ class _SpikeHomeState extends State<SpikeHome> {
                 child: Row(children: [
                   for (final (label, url) in [
                     ('Wuxia World', 'https://www.wuxiaworld.com/'),
-                    ('Wuxia login', 'https://identity.wuxiaworld.com/account/login'),
                     ('Cloudflare test', 'https://nowsecure.nl/'),
                     ('AllNovelFull', 'https://novgo.net/'),
                   ])
@@ -310,6 +338,7 @@ class _SpikeHomeState extends State<SpikeHome> {
             ]),
             ListView(padding: const EdgeInsets.all(12), children: [
               Wrap(spacing: 8, runSpacing: 8, children: [
+                FilledButton.tonal(onPressed: runAll, child: const Text('▶ Run all checks')),
                 FilledButton(onPressed: testCookies, child: const Text('1. Read cookies')),
                 FilledButton(onPressed: testLocalStorage, child: const Text('2. Read localStorage')),
                 FilledButton(onPressed: testDartHttp, child: const Text('3. Dart HTTP with cookies')),

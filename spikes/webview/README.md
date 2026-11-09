@@ -16,8 +16,8 @@ Desktop (later): `flutter run -d windows` / `-d macos` / `-d linux`. On Linux, i
 
 ## Test steps
 
-1. **Wuxia World login (Browser tab).** Tap *Wuxia login* and sign in. Then tap *Wuxia World* and open a novel or two, so the site makes some logged-in requests. Lines like `Captured authorization for api2.wuxiaworld.com` should appear in the log (Tests tab).
-2. **Tests tab:** tap
+1. **Wuxia World login (Browser tab).** Tap *Wuxia World*, then use **the site's own Login button** and sign in. Don't open the login page directly: the site's OpenID Connect flow only completes when the site itself starts it. Then open a novel or two, so the site makes some logged-in requests. Lines like `Captured authorization for api2.wuxiaworld.com` should appear in the log (Tests tab).
+2. **Tests tab:** tap **▶ Run all checks** for a ✅/❌ summary, or the individual checks:
    - **1. Read cookies**: shows which cookies the app can read for the current page.
    - **2. Read localStorage**: should list the Wuxia OIDC user (token present, expiry time).
    - **4. Use captured Wuxia token**: calls Wuxia's user-info endpoint from Dart with the captured header. `OK … userinfo 200` means session mirroring works.
