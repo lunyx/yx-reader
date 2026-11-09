@@ -119,4 +119,39 @@ void main() {
     expect((c.name, c.value, c.domain, c.path, c.maxAge, c.secure), ('cf_clearance', 'abc.def-123', '.example.com', '/', 3600, true));
     expect(SetCookie.parse('novalue'), isNull);
   });
+
+  test('a connection dropped before the response is retried once on a fresh connection', () async {
+    var hits = 0;
+    server.routes['/flaky'] = (r) async {
+      hits++;
+      if (hits == 1) {
+        // Simulate a dead keep-alive connection: close without any response.
+        final socket = await r.response.detachSocket(writeHeaders: false);
+        socket.destroy();
+        return;
+      }
+      r.response.write('second try');
+    };
+    final logs = <HttpLogEntry>[];
+    final c = PluginHttpClient(cookies: MemoryCookieStore(), userAgent: () => 'UA', onLog: logs.add);
+    addTearDown(c.close);
+    final res = await c.send(get(server.url('/flaky')));
+    expect(utf8.decode(res.body), 'second try');
+    expect(hits, 2);
+    expect(logs.first.error, contains('retrying'));
+    expect(logs.last.status, 200);
+  });
+
+  test('POSTs are not retried after a dropped connection', () async {
+    var hits = 0;
+    server.routes['/flaky-post'] = (r) async {
+      hits++;
+      final socket = await r.response.detachSocket(writeHeaders: false);
+      socket.destroy();
+    };
+    await expectLater(
+        client.send(BridgeRequest(url: server.url('/flaky-post'), method: 'POST', headers: const {}, body: Uint8List.fromList([1]))),
+        throwsA(isA<NetworkFailure>()));
+    expect(hits, 1);
+  });
 }

@@ -1,7 +1,7 @@
 name: yx_reader
 description: A light novel reader compatible with LNReader plugins.
 publish_to: none
-version: 0.1.2+3
+version: 0.1.3+4
 
 environment:
   sdk: ^3.11.0

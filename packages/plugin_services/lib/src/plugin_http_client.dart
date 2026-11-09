@@ -35,6 +35,14 @@ class HttpLogEntry {
   final String? error;
 }
 
+/// The connection died before a response arrived (retryable for safe requests).
+class _ConnectionLost implements Exception {
+  _ConnectionLost(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
 /// A response that looks like a Cloudflare challenge page.
 class CloudflareChallenge {
   const CloudflareChallenge(this.pluginId, this.url);
@@ -59,7 +67,10 @@ class PluginHttpClient {
   })  : limiter = limiter ?? HostLimiter(),
         _client = (client ?? HttpClient())
           ..autoUncompress = true
-          ..connectionTimeout = connectTimeout;
+          ..connectionTimeout = connectTimeout
+          // Mobile networks silently drop idle connections; reusing one hangs
+          // until it fails. Keep reuse to short idle periods.
+          ..idleTimeout = const Duration(seconds: 5);
 
   final CookieStore cookies;
 
@@ -94,9 +105,25 @@ class PluginHttpClient {
       final hopHeaders = headers;
       final hopUrl = url, hopMethod = method;
       final sw = Stopwatch()..start();
-      final BridgeResponse response;
+      BridgeResponse response;
       try {
         response = await limiter.run(url.host, () => _once(url, method, hopHeaders, body, extraHeadersFor));
+      } on _ConnectionLost catch (e) {
+        // A reused connection had died (common on mobile networks). Safe
+        // requests are retried once on a fresh connection, as browsers do.
+        onLog?.call(HttpLogEntry(pluginId: pluginId, method: hopMethod, url: hopUrl, duration: sw.elapsed, error: '${e.message} (retrying)'));
+        if (!_idempotent.contains(hopMethod)) {
+          throw NetworkFailure(e.message);
+        }
+        sw
+          ..reset()
+          ..start();
+        try {
+          response = await limiter.run(url.host, () => _once(url, method, hopHeaders, body, extraHeadersFor, fresh: true));
+        } catch (e) {
+          onLog?.call(HttpLogEntry(pluginId: pluginId, method: hopMethod, url: hopUrl, duration: sw.elapsed, error: '$e'));
+          throw e is _ConnectionLost ? NetworkFailure(e.message) : e;
+        }
       } catch (e) {
         onLog?.call(HttpLogEntry(pluginId: pluginId, method: hopMethod, url: hopUrl, duration: sw.elapsed, error: '$e'));
         rethrow;
@@ -134,11 +161,15 @@ class PluginHttpClient {
     }
   }
 
+  static const _idempotent = {'GET', 'HEAD', 'OPTIONS'};
+
   Future<BridgeResponse> _once(Uri url, String method, Map<String, String> pluginHeaders, Uint8List? body,
-      Future<Map<String, String>> Function(Uri url)? extraHeadersFor) async {
+      Future<Map<String, String>> Function(Uri url)? extraHeadersFor, {bool fresh = false}) async {
     try {
       final req = await _client.openUrl(method, url).timeout(connectTimeout);
       req.followRedirects = false;
+      // A retry must not land on another pooled connection.
+      if (fresh) req.persistentConnection = false;
       req.headers.removeAll(HttpHeaders.userAgentHeader);
       final headers = <String, String>{};
       pluginHeaders.forEach((k, v) {
@@ -176,14 +207,24 @@ class PluginHttpClient {
         body: bytes.takeBytes(),
       );
     } on SocketException catch (e) {
+      final m = '${e.message} ${e.osError?.message ?? ''}'.toLowerCase();
+      if (m.contains('reset') || m.contains('broken pipe') || m.contains('connection closed')) {
+        throw _ConnectionLost('Connection to ${url.host} was dropped (${e.osError?.message ?? e.message})');
+      }
       throw NetworkFailure('Network error for ${url.host}: ${e.message}${e.osError == null ? '' : ' (${e.osError!.message})'}');
     } on HandshakeException catch (e) {
       throw NetworkFailure('TLS error for ${url.host}: ${e.message}');
     } on TimeoutException {
       throw NetworkFailure('Timed out talking to ${url.host}');
     } on HttpException catch (e) {
+      final m = e.message.toLowerCase();
+      if (m.contains('connection closed') || m.contains('connection reset') || m.contains('broken pipe')) {
+        throw _ConnectionLost('Connection to ${url.host} was closed before a response (${e.message})');
+      }
       throw NetworkFailure('HTTP error for ${url.host}: ${e.message}');
     } on NetworkFailure {
+      rethrow;
+    } on _ConnectionLost {
       rethrow;
     } catch (e) {
       // Anything else (e.g. a malformed header) is reported with its real cause
