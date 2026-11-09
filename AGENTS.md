@@ -12,6 +12,7 @@ A ground-up Flutter rewrite of LNReader that stays compatible with existing LNRe
 - Architecture (mostly proposals; decisions are listed in [open decisions](docs/open-decisions.md#decided))
   - [Plugin host](docs/architecture/plugin-host.md): layers, `JsEngine`/`PluginHost` interfaces, isolates, package layout, testing, plugin contract
   - [Local data](docs/architecture/local-data.md): database choice, write batching, concurrency, data model
+  - [Database schema](docs/architecture/schema.md): v1 tables (proposal for review)
   - [Accounts and sync](docs/architecture/sync.md): backend, sync scope, conflict rules
   - [Reader](docs/architecture/reader.md): rendering approach
   - [In-app WebView](docs/architecture/webview.md): Cloudflare, cookies, web storage capture

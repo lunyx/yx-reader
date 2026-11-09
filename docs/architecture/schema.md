@@ -1,0 +1,176 @@
+# Database schema (v1 proposal)
+
+> **Status: proposal for review** (Nov 9 2026). Implements the model in [local data](local-data.md). Written as SQLite DDL for review; the code will define it with drift.
+
+Conventions:
+- Times are `INTEGER` Unix milliseconds, UTC. Booleans are `INTEGER` 0/1.
+- **Synced** tables get `updated_at`. Tables whose rows can be removed also get `deleted_at`: a removed row is kept as a tombstone so the deletion can sync. Synced rows use UUID or natural keys, never autoincrement ids.
+- **Local** tables are device-only: caches, files, credentials.
+- Out of v1, added when their features come: `update_log` (Updates tab), `annotation`, sync bookkeeping, local EPUB novels.
+
+## Library (synced)
+
+```sql
+-- A novel you've opened or added, bound to its current source.
+CREATE TABLE novel (
+  id            TEXT PRIMARY KEY,          -- UUID
+  plugin_id     TEXT NOT NULL,             -- current source binding…
+  path          TEXT NOT NULL,             -- …(changes on migration)
+  name          TEXT NOT NULL,             -- from the source
+  cover         TEXT,
+  summary       TEXT,
+  author        TEXT,
+  artist        TEXT,
+  status        TEXT NOT NULL DEFAULT 'Unknown',
+  genres        TEXT,                      -- JSON array of strings
+  custom_name   TEXT,                      -- user overrides
+  custom_cover  TEXT,
+  in_library    INTEGER NOT NULL DEFAULT 0,
+  added_at      INTEGER,                   -- when added to the library
+  total_pages   INTEGER,                   -- chapter-list pages (parsePage plugins)
+  fetched_at    INTEGER,                   -- last metadata/chapter refresh
+  settings      TEXT,                      -- JSON: per-novel sort/filter/reader overrides
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL,
+  deleted_at    INTEGER
+);
+CREATE UNIQUE INDEX novel_source ON novel(plugin_id, path) WHERE deleted_at IS NULL;
+CREATE INDEX novel_library ON novel(in_library) WHERE deleted_at IS NULL;
+
+-- What you did per chapter. Keyed by path so chapter-list refreshes can't touch it.
+-- "Continue reading" = this novel's row with the latest last_read_at.
+CREATE TABLE chapter_state (
+  novel_id      TEXT NOT NULL REFERENCES novel(id) ON DELETE CASCADE,
+  chapter_path  TEXT NOT NULL,
+  read          INTEGER NOT NULL DEFAULT 0,   -- sticky in sync merges
+  bookmark      INTEGER NOT NULL DEFAULT 0,
+  pos_offset    INTEGER,                      -- text anchor (see local-data.md)
+  pos_length    INTEGER,
+  pos_prefix    TEXT,
+  pos_suffix    TEXT,
+  pos_version   INTEGER,
+  last_read_at  INTEGER,
+  time_spent_ms INTEGER NOT NULL DEFAULT 0,
+  orphaned      INTEGER NOT NULL DEFAULT 0,   -- no match after a migration; kept, hidden
+  updated_at    INTEGER NOT NULL,
+  PRIMARY KEY (novel_id, chapter_path)
+);
+CREATE INDEX chapter_state_recent ON chapter_state(novel_id, last_read_at);
+CREATE INDEX chapter_state_history ON chapter_state(last_read_at) WHERE last_read_at IS NOT NULL;
+
+CREATE TABLE category (
+  id            TEXT PRIMARY KEY,          -- UUID; novels in no category show under "Default"
+  name          TEXT NOT NULL,
+  sort          INTEGER NOT NULL,
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL,
+  deleted_at    INTEGER
+);
+CREATE UNIQUE INDEX category_name ON category(name) WHERE deleted_at IS NULL;
+
+CREATE TABLE novel_category (
+  novel_id      TEXT NOT NULL REFERENCES novel(id) ON DELETE CASCADE,
+  category_id   TEXT NOT NULL REFERENCES category(id) ON DELETE CASCADE,
+  updated_at    INTEGER NOT NULL,
+  deleted_at    INTEGER,
+  PRIMARY KEY (novel_id, category_id)
+);
+```
+
+## Sources and settings (synced, except plugin code)
+
+```sql
+CREATE TABLE repository (
+  url           TEXT PRIMARY KEY,          -- plugins.min.json URL
+  enabled       INTEGER NOT NULL DEFAULT 1,
+  added_at      INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL,
+  deleted_at    INTEGER
+);
+
+CREATE TABLE installed_plugin (
+  plugin_id     TEXT PRIMARY KEY,
+  repository_url TEXT,                     -- where it was installed from
+  name          TEXT NOT NULL,
+  version       TEXT NOT NULL,
+  lang          TEXT,
+  site          TEXT,
+  icon_url      TEXT,
+  code          TEXT NOT NULL,             -- plugin JS (~10–50 KB); device-local, not synced
+  custom_js     TEXT,                      -- repo-provided reader snippets
+  custom_css    TEXT,
+  installed_at  INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL,
+  deleted_at    INTEGER
+);
+
+-- App settings (theme, reader defaults, user agent…), JSON values.
+CREATE TABLE setting (
+  key           TEXT PRIMARY KEY,
+  value         TEXT NOT NULL,             -- JSON
+  updated_at    INTEGER NOT NULL
+);
+```
+
+## Device-local
+
+```sql
+-- The source's chapter list: a cache, replaced in one transaction on refresh.
+CREATE TABLE chapter (
+  id            INTEGER PRIMARY KEY,
+  novel_id      TEXT NOT NULL REFERENCES novel(id) ON DELETE CASCADE,
+  path          TEXT NOT NULL,
+  name          TEXT NOT NULL,
+  number        REAL,                      -- plugin's chapterNumber, or parsed from the name
+  page          TEXT NOT NULL DEFAULT '1',
+  position      INTEGER NOT NULL,          -- order in the source's list
+  release_time  TEXT,                      -- as given by the plugin
+  scanlator     TEXT,
+  UNIQUE (novel_id, path)
+);
+CREATE INDEX chapter_order ON chapter(novel_id, page, position);
+
+-- Downloaded chapter content lives in files; this indexes them.
+CREATE TABLE download (
+  novel_id      TEXT NOT NULL REFERENCES novel(id) ON DELETE CASCADE,
+  chapter_path  TEXT NOT NULL,
+  file_path     TEXT NOT NULL,             -- relative to the app's downloads directory
+  size_bytes    INTEGER NOT NULL,
+  downloaded_at INTEGER NOT NULL,
+  PRIMARY KEY (novel_id, chapter_path)
+);
+
+-- Plugins' @libs/storage items (LNReader's item JSON: {created, value, expires?}).
+CREATE TABLE plugin_storage (
+  plugin_id     TEXT NOT NULL,
+  key           TEXT NOT NULL,
+  item          TEXT NOT NULL,
+  PRIMARY KEY (plugin_id, key)
+);
+
+-- localStorage/sessionStorage captured by the WebView, for webStorageUtilized plugins.
+CREATE TABLE plugin_web_storage (
+  plugin_id       TEXT PRIMARY KEY,
+  local_storage   TEXT,                    -- JSON object
+  session_storage TEXT,                    -- JSON object
+  captured_at     INTEGER NOT NULL
+);
+
+-- Session mirroring: auth headers captured from a site's own requests in the WebView.
+CREATE TABLE site_session (
+  plugin_id     TEXT NOT NULL,
+  host          TEXT NOT NULL,             -- e.g. api2.wuxiaworld.com (must be under the plugin's site domain)
+  header        TEXT NOT NULL,             -- e.g. authorization
+  value         TEXT NOT NULL,
+  captured_at   INTEGER NOT NULL,
+  expires_at    INTEGER,                   -- from the JWT, when it is one
+  PRIMARY KEY (plugin_id, host, header)
+);
+```
+
+## Notes
+
+- **Cookies** aren't stored here. The WebView already persists them; the HTTP client reads them from the WebView's cookie store.
+- **Credentials** (`site_session`, `plugin_web_storage`) are kept in the app's private data, like the WebView's own cookie database, and are never synced or included in exports. Moving them to the OS keychain/keystore is an option if we want them encrypted at rest.
+- **Counts** (unread, downloaded, total chapters) come from indexed queries, not stored counters.
+- **Removing a novel from the library** sets `in_library = 0`: its reading state stays, as in LNReader. Deleting it entirely is an explicit action (tombstone, then cleanup).
