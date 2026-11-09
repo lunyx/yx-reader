@@ -47,6 +47,9 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         DownloadService.onCancel = null
+        // Leaving the app ends the Flutter engine and with it the downloads (they run
+        // in Dart), so don't leave a frozen notification behind.
+        if (isFinishing) DownloadService.stop(applicationContext)
         super.onDestroy()
     }
 }

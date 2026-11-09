@@ -40,13 +40,22 @@ typedef ChapterDownloader = Future<bool> Function(NovelRow novel, String chapter
 /// novel (site down, Cloudflare check, offline), its remaining chapters are
 /// dropped instead of failing one by one.
 class DownloadQueue extends ChangeNotifier {
-  DownloadQueue({required ChapterDownloader download, required AppLog log, this.maxConsecutiveFailures = 3})
+  DownloadQueue({
+    required ChapterDownloader download,
+    required AppLog log,
+    this.maxConsecutiveFailures = 3,
+    this.chapterTimeout = const Duration(minutes: 2),
+  })
       : _download = download,
         _log = log;
 
   final ChapterDownloader _download;
   final AppLog _log;
   final int maxConsecutiveFailures;
+
+  /// Backstop so one chapter that never finishes (e.g. a plugin promise that
+  /// never settles) can't block the queue; it counts as a failure.
+  final Duration chapterTimeout;
 
   final _pending = Queue<(NovelRow, String)>();
   final _queued = <String, Set<String>>{}; // novel id -> pending paths
@@ -117,7 +126,11 @@ class DownloadQueue extends ChangeNotifier {
         notifyListeners();
         Object? error;
         try {
-          await _download(novel, path);
+          final watch = Stopwatch()..start();
+          final fetched = await _download(novel, path).timeout(chapterTimeout,
+              onTimeout: () => throw TimeoutException('Chapter download took over ${chapterTimeout.inSeconds} s'));
+          _log.debug(LogSource.app,
+              fetched ? 'Downloaded $path in ${watch.elapsedMilliseconds} ms' : 'Already downloaded: $path');
           _failStreak.remove(novel.id);
         } catch (e) {
           error = e;

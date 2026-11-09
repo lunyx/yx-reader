@@ -88,6 +88,22 @@ void main() {
     expect(calls.where((c) => c.startsWith('c')), ['c/1']);
   });
 
+  test('a chapter that never finishes times out instead of blocking the queue', () async {
+    final q = DownloadQueue(
+      log: AppLog(),
+      chapterTimeout: const Duration(milliseconds: 50),
+      download: (n, path) => path == '/1' ? Completer<bool>().future : Future.value(true),
+    );
+    addTearDown(q.dispose);
+    final finished = <DownloadsFinished>[];
+    q.events.listen(finished.add);
+    q.enqueue(novel('a'), ['/1', '/2']);
+    while (finished.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect((finished.single.done, finished.single.failed), (1, 1));
+  });
+
   test('notification runs while anything is queued; its Cancel cancels everything', () async {
     final keepAlive = _FakeKeepAlive();
     final gate = Completer<void>();

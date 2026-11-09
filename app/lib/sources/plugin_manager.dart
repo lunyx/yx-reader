@@ -89,6 +89,9 @@ class PluginManager {
       if (row == null) throw StateError('Plugin $pluginId is not installed');
       return host.load(PluginSource(id: pluginId, code: row.code));
     }()
-        .whenComplete(() => _loading.remove(pluginId));
+        .whenComplete(() {
+      // Block body: returning the removed future would make it await itself.
+      _loading.remove(pluginId);
+    });
   }
 }
