@@ -1,15 +1,33 @@
 # Reader
 
-> **Status:** the reading model below (continuous scroll, tap paging, read rule) was **decided by the user** (Nov 9 2026). The rendering approach (WebView) is still a proposal.
+> **Status:** the reading model (continuous scroll, tap paging, read rule) and native rendering of cleaned content were **decided by the user** (Nov 9 2026). Two-page spreads are a proposal.
 
-## Rendering
+## Rendering: native Flutter, from cleaned content
 
-- **Why a WebView rather than a native Flutter text renderer:** chapters are arbitrary HTML (images, tables, styling, links), and repositories inject custom JS/CSS into the reader. A WebView renders all of that, and provides text selection, find-in-page and CSS columns for free. A native renderer would mean converting HTML to Flutter widgets, dropping plugin custom JS, and building selection, search and multi-column pagination ourselves.
-  - The trade-off: scroll compensation when chapters are added above the viewport has to be written in JS. Natively, Flutter's scroll views solve it with a center sliver.
-  - Neither approach makes multi-column layout scroll freely; that's a property of how text flows between columns.
-- Proposed for phase 1: a **WebView-based reader**, porting the behavior of `assets/reader/js` from the [reference source](../overview.md#reference-source): in-chapter search, text removal/replace. Reuse that JS directly where licensing (MIT) and structure allow.
-- A native Flutter text renderer is a possible later improvement, not a v1 goal (chapters are arbitrary HTML).
-- Sanitize chapter HTML before rendering.
+Decided by the user (Nov 9 2026). The reader never shows a site's HTML as-is: the point is a clean, customizable reading experience.
+
+1. **Clean.** The plugin's chapter HTML is reduced, in Dart, to a simple block list:
+   - paragraphs with inline bold, italic, underline, strikethrough, superscript, subscript and links
+   - headings, scene breaks (`<hr>`, or lines like `***`), block quotes and lists
+   - footnote markers
+   - images, which are rare in web novels: occasional illustrations or translator notes. Off by default, shown as a tap-to-load placeholder.
+
+   Site styles, classes, fonts, colors, scripts, iframes and ads are dropped. Junk-text rules (find/replace/remove) apply here.
+2. **Render natively.** Each block is a Flutter text widget in a lazily built scrolling list. The user's font, size, line height, text color, background, margins and alignment apply directly, the same on every platform. Bundled fonts look identical everywhere.
+
+Why native rather than a WebView:
+- Infinite cross-chapter scrolling uses Flutter's center-sliver scrolling, so there's no JS scroll compensation and no browser-engine differences between platforms.
+- Exact line metrics, for line-snapped tap paging.
+- Positions map directly to block index + offset (the text anchor).
+- No JS bridge on every scroll event.
+- Widget-testable.
+
+A WebView's remaining advantage, plugin custom reader JS, doesn't matter in practice: 0 of 327 plugins in the official repository use custom JS, and 2 use custom CSS, which the user's styles override anyway.
+
+Costs:
+- Two-page spreads need our own pagination (measuring text and splitting paragraphs across columns), possibly after v1.
+- Tables render as a simple scrollable grid. Ruby annotations render as "base (reading)".
+- Text selection across paragraphs uses Flutter's `SelectionArea` and needs testing on each platform.
 
 ## Reading model: one continuous column across chapters
 
@@ -17,23 +35,18 @@ Unlike LNReader, which shows one chapter at a time with a separate page mode:
 
 - **Infinite vertical scrolling.** Chapters are laid out one after another in a single scrolling column, with a chapter-title divider between them. You scroll from the end of one chapter straight into the next, or back into the previous one.
 - **Tap paging always works.** Tapping the right side of the screen advances one screenful; tapping the left side goes back one. The center toggles the reader UI.
-  - A screenful is the viewport height minus a small overlap, **snapped to a line boundary** (measured with DOM `Range` rects), so no line is ever cut in half or skipped.
+  - A screenful is the viewport height minus a small overlap, **snapped to a line boundary** (from Flutter's line metrics), so no line is ever cut in half or skipped.
   - Tap zones are configurable (e.g. both sides advance, for one-handed reading).
 - **Setting: disable scrolling.** Swipe scrolling is turned off and only taps move the text. That gives page-turn behavior on the same continuous column, with no separate page mode to maintain.
 - **Preloading:** the current chapter plus the **previous and next** chapters are kept loaded, giving the illusion of one endless text.
   - When the reader moves into the next chapter, the one after it starts loading and the chapter two behind is dropped.
-  - **Keeping the text still when chapters are added or removed above the viewport.** Prepending the previous chapter, or dropping one far above, changes the height of everything above what you're reading. Without a correction the text you're looking at would jump. Chromium-based WebViews (Android, Windows) correct this automatically with CSS scroll anchoring. WebKit (macOS, iOS, Linux) historically doesn't, so the reader does it itself on every platform:
-    1. Note the top visible text anchor and its on-screen offset.
-    2. Change the DOM.
-    3. Restore that same offset in the same frame.
-
-    To avoid fighting a fling or momentum scroll, chapters above the viewport are only added or removed when scrolling is idle, or while they're well off-screen.
+  - Adding the previous chapter above the viewport, or dropping one far above, must not move the text you're reading. Flutter's scroll views handle this with a center sliver: the current chapter is the scroll origin, so content added above grows upward.
   - Preloaded chapters come from downloads when available, otherwise from the plugin. A chapter counts as opened, and is saved through the download mechanism if "Save chapters as you read" is on, only once it becomes the current chapter.
 - **Current chapter** = the chapter containing the top of the viewport. When it changes:
   - the header title updates
   - that chapter's `last_read_at` is stamped, so it becomes "continue reading"
   - its position anchor starts being saved
-- **Read rule:** a chapter is marked read **as soon as any text of the next chapter is visible** (an `IntersectionObserver` on the next chapter's first text block). A chapter you scroll back up into is never unmarked.
+- **Read rule:** a chapter is marked read **as soon as any text of the next chapter is visible** (the next chapter's first block becoming visible). A chapter you scroll back up into is never unmarked.
 - **End of the list:** after the last available chapter, an end marker with "check for new chapters".
 - **Positions** are per-chapter text anchors (offset into that chapter's normalized text plus a quote, see [local data](local-data.md#positions-in-the-text-reading-progress-bookmarks-highlights-notes)). Each chapter's text is normalized on its own, so loading or dropping neighbours never changes an anchor.
 

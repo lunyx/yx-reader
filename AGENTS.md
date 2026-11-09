@@ -14,13 +14,15 @@ A ground-up Flutter rewrite of LNReader that stays compatible with existing LNRe
   - [Local data](docs/architecture/local-data.md): database choice, write batching, concurrency, data model
   - [Database schema](docs/architecture/schema.md): v1 tables (implemented in `packages/storage`)
   - [Accounts and sync](docs/architecture/sync.md): backend, sync scope, conflict rules
-  - [Reader](docs/architecture/reader.md): continuous cross-chapter scrolling, tap paging, read rule; rendering approach
+  - [Reader](docs/architecture/reader.md): native rendering of cleaned content, continuous cross-chapter scrolling, tap paging, read rule
   - [In-app WebView](docs/architecture/webview.md): Cloudflare, cookies, web storage capture
 - [Priority plugins](docs/priority-plugins.md): AllNovelFull and Wuxia World must work; the Wuxia World login problem and session mirroring
 - Evaluations
   - [JS engine](docs/evaluations/js-engine.md): candidates, hands-on results; decided: `jsf` behind our own adapter
   - [WebView](docs/evaluations/webview.md): decided: `webview_all` (all checks passed on Android)
   - [Database](docs/evaluations/database.md): decided: drift
+- Guides
+  - [Writing a plugin](docs/guides/writing-a-plugin.md): how plugins work, a single-novel skeleton, distributing your own
 - Ideas
   - [Reading companion](docs/ideas/reading-companion.md): remembering characters across thousands of chapters (not planned)
 - [Roadmap](docs/roadmap.md): feature inventory by phase (MVP, phase 2, phase 3, deferred)

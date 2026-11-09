@@ -12,6 +12,7 @@ Ask the user before committing to any open item, and record the outcome under **
 - **WebView: webview_all**, behind our own interface (user, Nov 9 2026). On Android, cookie reading, session mirroring (Wuxia World), offscreen renewal and Cloudflare clearance reuse all passed. Desktop gets verified on first desktop run. See the [WebView evaluation](evaluations/webview.md).
 - **App state and navigation: Riverpod and go_router** (user, Nov 9 2026).
 - **Reader: one continuous vertically scrolling column across chapters**, with tap paging that's always on, a setting to disable swipe scrolling, the previous and next chapters preloaded, and a chapter marked read once the next chapter's text is visible (user, Nov 9 2026). See [reader](architecture/reader.md).
+- **Reader renders natively in Flutter from cleaned content** (chapter HTML reduced to a block list; the user's typography and colors applied), not a WebView (user, Nov 9 2026). See [reader](architecture/reader.md#rendering-native-flutter-from-cleaned-content).
 
 ## Open
 
@@ -21,7 +22,6 @@ Ask the user before committing to any open item, and record the outcome under **
 - Bundling cheerio/htmlparser2 into the JS runtime vs other HTML-parsing approaches.
 - Sync backend: Supabase vs Auth0 + custom API, or something else (see [sync](architecture/sync.md)).
 - Sync conflict rules and scope.
-- Reader: WebView-based vs native renderer for v1 (see [reader](architecture/reader.md)).
 - HTTP client for plugin requests. **Recommendation:** Dart's own `HttpClient` behind our interface, since it passed the Cloudflare test on Android; switch per platform to native stacks (`cronet_http`, `cupertino_http`) only if a site rejects it.
 - Logged-in sources: session mirroring (see [priority plugins](priority-plugins.md#proposal-session-mirroring)) vs per-plugin fixes.
 
