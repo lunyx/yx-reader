@@ -2,6 +2,8 @@
 
 Guidance for AI coding agents working on this repository. This file is an index; the documentation lives in [`docs/`](docs/). Read the pages relevant to your task before starting.
 
+Act as the lead engineer: follow sound architecture and best practices, and consult the user when unsure. See [working conventions](docs/conventions.md#role-and-decision-making).
+
 A ground-up Flutter rewrite of LNReader that stays compatible with existing LNReader plugins.
 
 ## Contents
@@ -13,7 +15,7 @@ A ground-up Flutter rewrite of LNReader that stays compatible with existing LNRe
   - [Accounts and sync](docs/architecture/sync.md): backend, sync scope, conflict rules
   - [Reader](docs/architecture/reader.md): rendering approach
   - [In-app WebView](docs/architecture/webview.md): Cloudflare, cookies, web storage capture
-- [Priority plugins](docs/priority-plugins.md): the plugins the user actually reads with, and the Wuxia World login problem
+- [Priority plugins](docs/priority-plugins.md): AllNovelFull and Wuxia World must work; the Wuxia World login problem and session mirroring
 - [Roadmap](docs/roadmap.md): feature inventory by phase (MVP, phase 2, phase 3, deferred)
 - [Open decisions](docs/open-decisions.md): everything still to be decided
-- [Working conventions](docs/conventions.md): development and testing rules
+- [Working conventions](docs/conventions.md): role, decision-making, development and testing rules

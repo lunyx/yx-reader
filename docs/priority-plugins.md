@@ -2,14 +2,16 @@
 
 The plugins the user reads with day to day. Get these working first and put them at the top of the compatibility suite. Sources checked against `lnreader-plugins` at commit `a38db6d` (Nov 7 2026).
 
+Must work:
+
 | Plugin (as installed) | Version | Source in `lnreader-plugins` | What it needs from the host |
 |---|---|---|---|
 | **AllNovelFull** (most used) | 2.2.2 | `plugins/multisrc/readnovelfull/template.ts`, id `anf.net`, site `https://novgo.net/` | `fetchApi`, `cheerio`, `htmlparser2` (`Parser`), `@libs/novelStatus`, `@libs/filterInputs`, filters |
-| **Novel Bin** | 2.2.2 | `plugins/english/novelbin.ts` | `fetchApi`, `cheerio`, `@libs/defaultCover`, `@libs/novelStatus`, filters |
-| **LightNovelPub** | 2.2.0 | Probably `plugins/multisrc/webnovelworld/template.ts` (the `LightNovelPub Vip` entry), but that source is marked `down` there, and no plugin is named exactly "LightNovelPub". Confirm which repository it was installed from. | `fetchApi`, `cheerio`, `dayjs`, filters |
 | **Wuxia World** | 0.5.1 | `plugins/english/wuxiaworld.ts` | `fetchApi`, `fetchProto` (protobufjs, gRPC-web), `cheerio`, **a logged-in session** (see below) |
 
-The first three are plain HTML scrapers. Wuxia World is the hard one.
+Also installed but not a priority (may be outdated): **Novel Bin** 2.2.2 (`plugins/english/novelbin.ts`) and **LightNovelPub** 2.2.0 (likely `plugins/multisrc/webnovelworld`, whose sources are marked `down`). They're still useful as extra compatibility cases.
+
+AllNovelFull is a plain HTML scraper. Wuxia World is the hard one.
 
 ## Wuxia World: why login doesn't work in LNReader
 
