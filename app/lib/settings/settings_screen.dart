@@ -35,6 +35,13 @@ class SettingsScreen extends ConsumerWidget {
         ReaderDisplaySettings(settings: reader, onChanged: save),
         const _Section('Reader: behavior'),
         ReaderBehaviorSettings(settings: reader, onChanged: save),
+        const _Section('Downloads'),
+        SwitchListTile(
+          title: const Text('Save chapters as you read'),
+          subtitle: const Text('Keeps opened chapters for offline reading'),
+          value: reader.saveChaptersAsRead,
+          onChanged: (v) => save(reader.copyWith(saveChaptersAsRead: v)),
+        ),
         // Debugging always stays last.
         const _Section('Debugging'),
         ListenableBuilder(
@@ -124,6 +131,7 @@ class ReaderDisplaySettings extends StatelessWidget {
       _Slider('Line height', s.lineHeight, 1.1, 2.4, (v) => onChanged(s.copyWith(lineHeight: v)), divisions: 13),
       _Slider('Paragraph spacing', s.paragraphSpacing, 0, 2, (v) => onChanged(s.copyWith(paragraphSpacing: v)), divisions: 8),
       _Slider('Side margins', s.horizontalPadding, 0, 64, (v) => onChanged(s.copyWith(horizontalPadding: v)), divisions: 16),
+      _Slider('Top and bottom margins', s.verticalPadding, 0, 96, (v) => onChanged(s.copyWith(verticalPadding: v)), divisions: 12),
       SwitchListTile(title: const Text('Serif font'), value: s.serif, onChanged: (v) => onChanged(s.copyWith(serif: v))),
       SwitchListTile(title: const Text('Justify text'), value: s.justify, onChanged: (v) => onChanged(s.copyWith(justify: v))),
       SwitchListTile(
@@ -141,7 +149,7 @@ class ReaderDisplaySettings extends StatelessWidget {
   }
 }
 
-/// How the reader behaves: scrolling, paging, saving.
+/// How the reader behaves: scrolling and paging.
 class ReaderBehaviorSettings extends StatelessWidget {
   const ReaderBehaviorSettings({super.key, required this.settings, required this.onChanged});
   final ReaderSettings settings;
@@ -156,12 +164,6 @@ class ReaderBehaviorSettings extends StatelessWidget {
         subtitle: const Text('Only tapping the sides moves the text'),
         value: s.disableScrolling,
         onChanged: (v) => onChanged(s.copyWith(disableScrolling: v)),
-      ),
-      SwitchListTile(
-        title: const Text('Save chapters as you read'),
-        subtitle: const Text('Keeps opened chapters for offline reading'),
-        value: s.saveChaptersAsRead,
-        onChanged: (v) => onChanged(s.copyWith(saveChaptersAsRead: v)),
       ),
     ]);
   }

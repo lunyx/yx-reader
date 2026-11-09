@@ -450,7 +450,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                 }
                 return false;
               },
-              child: SizedBox.expand(
+              // Top/bottom margins shrink the window the text scrolls in; paging and
+              // the position logic measure this box, so they follow.
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: settings.verticalPadding),
+                child: SizedBox.expand(
                 key: _viewportKey,
                 child: ScrollConfiguration(
                   behavior: ScrollConfiguration.of(context).copyWith(
@@ -474,6 +478,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                     ],
                   ),
                 ),
+              ),
               ),
             ),
           ),

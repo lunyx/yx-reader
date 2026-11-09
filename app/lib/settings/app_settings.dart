@@ -12,6 +12,7 @@ class ReaderSettings {
     this.lineHeight = 1.6,
     this.paragraphSpacing = 0.8,
     this.horizontalPadding = 20,
+    this.verticalPadding = 0,
     this.maxLineChars = 70,
     this.serif = false,
     this.justify = false,
@@ -29,6 +30,9 @@ class ReaderSettings {
   /// Space between paragraphs, in em.
   final double paragraphSpacing;
   final double horizontalPadding;
+
+  /// Space kept clear at the top and bottom of the screen; text scrolls between.
+  final double verticalPadding;
 
   /// Column width cap, in characters, on wide screens.
   final int maxLineChars;
@@ -53,6 +57,7 @@ class ReaderSettings {
     double? lineHeight,
     double? paragraphSpacing,
     double? horizontalPadding,
+    double? verticalPadding,
     int? maxLineChars,
     bool? serif,
     bool? justify,
@@ -68,6 +73,7 @@ class ReaderSettings {
         lineHeight: lineHeight ?? this.lineHeight,
         paragraphSpacing: paragraphSpacing ?? this.paragraphSpacing,
         horizontalPadding: horizontalPadding ?? this.horizontalPadding,
+        verticalPadding: verticalPadding ?? this.verticalPadding,
         maxLineChars: maxLineChars ?? this.maxLineChars,
         serif: serif ?? this.serif,
         justify: justify ?? this.justify,
@@ -88,6 +94,7 @@ class ReaderSettings {
         'lineHeight': lineHeight,
         'paragraphSpacing': paragraphSpacing,
         'horizontalPadding': horizontalPadding,
+        'verticalPadding': verticalPadding,
         'maxLineChars': maxLineChars,
         'serif': serif,
         'justify': justify,
@@ -110,6 +117,7 @@ class ReaderSettings {
       lineHeight: (json['lineHeight'] as num?)?.toDouble() ?? d.lineHeight,
       paragraphSpacing: (json['paragraphSpacing'] as num?)?.toDouble() ?? d.paragraphSpacing,
       horizontalPadding: (json['horizontalPadding'] as num?)?.toDouble() ?? d.horizontalPadding,
+      verticalPadding: (json['verticalPadding'] as num?)?.toDouble() ?? d.verticalPadding,
       maxLineChars: (json['maxLineChars'] as num?)?.toInt() ?? d.maxLineChars,
       serif: read('serif', d.serif),
       justify: read('justify', d.justify),
@@ -144,11 +152,12 @@ double contrastRatio(Color a, Color b) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-const _readerKey = 'reader';
+/// Settings key for [ReaderSettings].
+const readerSettingsKey = 'reader';
 const _themeKey = 'app.theme';
 
 final readerSettingsProvider = StreamProvider<ReaderSettings>((ref) =>
-    ref.watch(servicesProvider).db.settingsDao.watchSetting(_readerKey).map(ReaderSettings.fromJson));
+    ref.watch(servicesProvider).db.settingsDao.watchSetting(readerSettingsKey).map(ReaderSettings.fromJson));
 
 final appThemeModeProvider = StreamProvider<AppThemeMode>((ref) => ref
     .watch(servicesProvider)
@@ -158,7 +167,7 @@ final appThemeModeProvider = StreamProvider<AppThemeMode>((ref) => ref
     .map((v) => AppThemeMode.values.firstWhere((m) => m.name == v, orElse: () => AppThemeMode.system)));
 
 Future<void> saveReaderSettings(WidgetRef ref, ReaderSettings s) =>
-    ref.read(servicesProvider).db.settingsDao.setSetting(_readerKey, s.toJson());
+    ref.read(servicesProvider).db.settingsDao.setSetting(readerSettingsKey, s.toJson());
 
 Future<void> saveThemeMode(WidgetRef ref, AppThemeMode m) =>
     ref.read(servicesProvider).db.settingsDao.setSetting(_themeKey, m.name);

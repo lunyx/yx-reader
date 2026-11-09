@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/core/services.dart';
 import 'package:yx_reader/reader/reader_screen.dart';
+import 'package:yx_reader/settings/app_settings.dart';
 
 String chapterHtml(int n) => [
       for (var p = 0; p < 40; p++)
@@ -102,6 +103,24 @@ void main() {
     final resume = await tester.runAsync(() => services.db.libraryDao.continueReading(novelId));
     expect(resume?.chapterPath, '/c/1');
     expect(resume?.posOffset, isNotNull);
+    await tearDownServices(tester);
+  });
+
+  testWidgets('top and bottom margins keep text clear of the screen edges, also after paging', (tester) async {
+    await setUpServices(tester);
+    const margin = 60.0;
+    await tester.runAsync(() => services.db.settingsDao
+        .setSetting(readerSettingsKey, const ReaderSettings(verticalPadding: margin, showProgress: false).toJson()));
+    await pumpReader(tester, '/c/0');
+    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+    final view = tester.getRect(find.byType(CustomScrollView));
+    expect(view.top, margin);
+    expect(screen.height - view.bottom, margin);
+
+    await tester.tapAt(Offset(screen.width * 0.9, screen.height / 2));
+    await settle(tester);
+    // Nothing is painted outside the window: the scroll view clips to it.
+    expect(find.textContaining('Chapter 1 paragraph 0.', findRichText: true).hitTestable(), findsNothing);
     await tearDownServices(tester);
   });
 
