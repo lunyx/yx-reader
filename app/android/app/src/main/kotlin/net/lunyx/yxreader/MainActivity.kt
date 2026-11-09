@@ -1,4 +1,4 @@
-package dev.yxreader.yx_reader
+package net.lunyx.yxreader
 
 import io.flutter.embedding.android.FlutterActivity
 

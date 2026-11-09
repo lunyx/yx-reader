@@ -8,7 +8,7 @@
 PRODUCT_NAME = yx_reader
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = dev.yxreader.yxReader
+PRODUCT_BUNDLE_IDENTIFIER = net.lunyx.yxreader
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 dev.yxreader. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 lunyx.net. All rights reserved.

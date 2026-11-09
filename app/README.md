@@ -17,4 +17,4 @@ flutter build apk --release --split-per-abi   # Android APKs
 tool/test.sh                                  # tests (builds the JS engine's native lib for flutter test)
 ```
 
-Status: first runnable build, Android first. The application ID is still a placeholder (`dev.yxreader.yx_reader`) until it's decided.
+Status: first runnable build, Android first. The application ID is `net.lunyx.yxreader`.
