@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:storage/storage.dart';
@@ -29,6 +30,52 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
   Object? _error;
   var _refreshing = false;
   var _descending = false;
+  final _scroll = ScrollController();
+  final _listKey = GlobalKey(debugLabel: 'chapter-list');
+  String? _highlight;
+
+  static const _rowExtent = 60.0;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// Finds a chapter by number ("1234") or title text and scrolls to it.
+  Future<void> _jumpTo(List<ChapterWithState> ordered) async {
+    final controller = TextEditingController();
+    final query = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Jump to chapter'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Chapter number or title'),
+          textInputAction: TextInputAction.go,
+          onSubmitted: (v) => Navigator.pop(c, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, controller.text), child: const Text('Go')),
+        ],
+      ),
+    );
+    final q = query?.trim() ?? '';
+    if (q.isEmpty) return;
+    final index = findChapter(ordered, q);
+    if (index < 0) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No chapter matches "$q"')));
+      return;
+    }
+    final sliver = _listKey.currentContext?.findRenderObject() as RenderSliver?;
+    if (sliver == null || !_scroll.hasClients) return;
+    final target = sliver.constraints.precedingScrollExtent + index * _rowExtent - _rowExtent;
+    _scroll.jumpTo(target.clamp(0.0, _scroll.position.maxScrollExtent));
+    setState(() => _highlight = ordered[index].chapter.path);
+    Future<void>.delayed(const Duration(seconds: 2), () => mounted ? setState(() => _highlight = null) : null);
+  }
 
   @override
   void initState() {
@@ -90,11 +137,16 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     return Scaffold(
       body: RefreshIndicator(
         onRefresh: _refresh,
-        child: CustomScrollView(slivers: [
+        child: Scrollbar(
+          controller: _scroll,
+          interactive: true,
+          thumbVisibility: chapters.length > 100,
+          child: CustomScrollView(controller: _scroll, slivers: [
           SliverAppBar(
             pinned: true,
             title: Text(novel.customName ?? novel.name, overflow: TextOverflow.ellipsis),
             actions: [
+              IconButton(icon: const Icon(Icons.manage_search), tooltip: 'Jump to chapter', onPressed: () => _jumpTo(ordered)),
               if (_refreshing) const Padding(padding: EdgeInsets.all(16), child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))),
               IconButton(
                 icon: const Icon(Icons.public),
@@ -133,15 +185,21 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
               ),
             ),
           ),
-          SliverList.builder(
+          SliverFixedExtentList.builder(
+            key: _listKey,
+            itemExtent: _rowExtent,
             itemCount: ordered.length,
             itemBuilder: (_, i) {
               final c = ordered[i];
               final muted = c.read ? Theme.of(context).disabledColor : null;
               return ListTile(
                 dense: true,
-                title: Text(c.chapter.name, style: TextStyle(color: muted)),
-                subtitle: c.chapter.releaseTime == null ? null : Text(c.chapter.releaseTime!, style: TextStyle(color: muted)),
+                selected: c.chapter.path == _highlight,
+                selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
+                title: Text(c.chapter.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: muted)),
+                subtitle: c.chapter.releaseTime == null
+                    ? null
+                    : Text(c.chapter.releaseTime!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: muted)),
                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                   if (c.bookmarked) const Icon(Icons.bookmark, size: 18),
                   if (c.downloaded) const Icon(Icons.download_done, size: 18),
@@ -153,6 +211,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
             },
           ),
         ]),
+        ),
       ),
     );
   }
@@ -253,4 +312,20 @@ class _ContinueButton extends ConsumerWidget {
       },
     );
   }
+}
+
+/// Index of the chapter matching [query]: an exact chapter number (from the
+/// plugin or the title, e.g. "Chapter 4439: Dao Bone"), else the first title
+/// containing the text. -1 if none.
+int findChapter(List<ChapterWithState> chapters, String query) {
+  final q = query.trim().toLowerCase();
+  final n = num.tryParse(q);
+  if (n != null) {
+    final byNumber = chapters.indexWhere((c) => c.chapter.number == n);
+    if (byNumber >= 0) return byNumber;
+    final word = RegExp('(^|[^0-9.])${RegExp.escape(q)}(\$|[^0-9])');
+    final byTitle = chapters.indexWhere((c) => word.hasMatch(c.chapter.name.toLowerCase()));
+    if (byTitle >= 0) return byTitle;
+  }
+  return chapters.indexWhere((c) => c.chapter.name.toLowerCase().contains(q));
 }

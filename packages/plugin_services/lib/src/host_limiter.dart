@@ -5,7 +5,7 @@ import 'dart:collection';
 /// minimum gap between request starts to the same host. Polite to sources and
 /// keeps library updates and global search from flooding the network.
 class HostLimiter {
-  HostLimiter({this.maxConcurrent = 8, this.maxPerHost = 2, this.minGapPerHost = Duration.zero});
+  HostLimiter({this.maxConcurrent = 8, this.maxPerHost = 4, this.minGapPerHost = Duration.zero});
 
   final int maxConcurrent;
   final int maxPerHost;

@@ -60,7 +60,7 @@ class PluginHttpClient {
     HostLimiter? limiter,
     HttpClient? client,
     this.connectTimeout = const Duration(seconds: 20),
-    this.firstByteTimeout = const Duration(seconds: 20),
+    this.firstByteTimeout = const Duration(seconds: 10),
     this.responseTimeout = const Duration(seconds: 60),
     this.maxRedirects = 8,
     this.onChallenge,
@@ -69,9 +69,10 @@ class PluginHttpClient {
         _client = (client ?? HttpClient())
           ..autoUncompress = true
           ..connectionTimeout = connectTimeout
-          // Mobile networks silently drop idle connections; reusing one hangs
-          // until it fails. Keep reuse to short idle periods.
-          ..idleTimeout = const Duration(seconds: 5);
+          // Mobile networks silently drop idle connections, and a dropped one
+          // can't be detected before use (it just never answers). Reuse only
+          // within a burst of requests; after a pause, connect fresh.
+          ..idleTimeout = const Duration(seconds: 2);
 
   final CookieStore cookies;
 
