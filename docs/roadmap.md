@@ -40,6 +40,8 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 
 - [Reading companion](ideas/reading-companion.md): spoiler-safe "who is this?" cards, re-introduction hints and in-novel search from a local mention index, with optional AI Q&A and recaps grounded in already-read chapters.
 
+- [Web recipes and translation](ideas/web-recipes-and-translation.md): no-code sources that drive a hidden browser (click language buttons, extract text), plus paragraph-aligned translation with a per-novel proper-noun glossary.
+
 ## Deferred / probably cut
 
 Kitsu and MangaUpdates trackers, AniList/MAL discover pages, Google Drive and self-hosted backup (replaced by sync), crash-log sharing, in-app update checker (until there is a release channel).
