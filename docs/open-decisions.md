@@ -7,12 +7,12 @@ Ask the user before committing to any open item, and record the outcome under **
 - **JS engine: [`jsf`](https://pub.dev/packages/jsf)**, used only through our own narrow `JsEngine` adapter so it can be replaced (user, Nov 9 2026). Reasoning: [JS engine evaluation](evaluations/js-engine.md). Fallbacks: a flutter_qjs fork or our own QuickJS-NG binding.
 - **Built JS bundle is committed**; rebuilt with a script when `js/` changes (user, Nov 9 2026). See [plugin host](architecture/plugin-host.md#2-js-side).
 - **Monorepo:** one repository as a pub workspace; `packages/plugin_host` first, `app/` later (user, Nov 9 2026).
+- **Compatibility recordings are committed, redacted** (prose replaced with placeholders, credentials dropped) so CI can run them and the repo can go public later (user, Nov 9 2026). See [plugin host](architecture/plugin-host.md#testing).
 
 ## Open
 
 ### Technology
 
-- Whether compatibility-suite site recordings are committed (depends on repo visibility; see [plugin host](architecture/plugin-host.md#testing)).
 - Plugin host design: interfaces, isolate model (see [plugin host](architecture/plugin-host.md)). Proposal awaiting review.
 - Bundling cheerio/htmlparser2 into the JS runtime vs other HTML-parsing approaches.
 - Local database: drift/SQLite or something else (see [local data](architecture/local-data.md)).

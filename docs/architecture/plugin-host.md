@@ -138,11 +138,20 @@ app/                   the Flutter app, later
 ## Testing
 
 - **Unit tests** with a fake `HostServices` and small hand-written HTML fixtures, committed. These cover the prelude (`fetchText` error handling, `fetchProto` framing, storage expiry, `require` surface), output validation, timeouts and error mapping.
-- **Compatibility suite:** real published plugin builds, starting with AllNovelFull and Wuxia World, with HTTP recorded once and replayed. Recordings stay in a local cache, out of git, because they contain site content. Explicit modes:
-  - `replay` (default): never touches the network. If a test's recording is missing, the test is **skipped** with a message naming the command to record it. It doesn't fail, so a fresh checkout or an offline CI run stays green on what it can check.
-  - `record` (opt-in flag): fetches live, slowly and politely, and saves only complete successful responses. Connection failures, timeouts, Cloudflare challenges and 5xx responses fail the run and save nothing, so a bad network can't poison the cache.
-  - `live` (later, scheduled): runs against the real sites to catch site changes. Failures there mean "a site changed", not "our code broke", and are reported separately.
-- **Platforms:** CI on Linux. The user tests Android, Windows and macOS on their own machines.
+- **Compatibility suite:** real published plugin builds, starting with AllNovelFull and Wuxia World, with HTTP recorded once and replayed. **Recordings are redacted at record time and committed** (user, Nov 9 2026), so the suite runs anywhere, including CI, and the repo can go public later without holding site content or secrets.
+  - **What redaction keeps:** everything plugins parse with. That means HTML structure, tag names, attributes (`class`, `id`, `href`, `src`, `data-*`), URLs, JSON keys, numbers, dates, status codes and the response headers plugins read.
+  - **What it replaces:**
+    - **Prose** (text nodes in HTML, long string values in JSON) becomes deterministic placeholder text of the same length, keeping whitespace and punctuation, so length-sensitive parsing still behaves. Short metadata such as novel titles, author names, genre labels and chapter titles is kept, since tests assert on it and it's not substantive content.
+    - **Protobuf bodies** (Wuxia World) are decoded with the plugin's own `.proto` schema, their prose fields are redacted, and they're re-encoded. This is a small per-plugin redaction hook in the test tooling.
+    - **Non-UTF-8 pages** are decoded with their charset, redacted and re-encoded in the same charset.
+  - **What it drops entirely:** `Cookie`, `Set-Cookie`, `Authorization` and any captured token headers. Images and other binary assets aren't recorded.
+  - **Safety check:** a test scans committed recordings and fails if it finds credential headers, or a long run of natural-language text that slipped past redaction.
+  - **Assertions** check structure and counts (novels found, chapter list length, non-empty chapter HTML, titles), not prose.
+  - **Modes:**
+    - `replay` (default): never touches the network. A missing recording **skips** the test with the command to record it.
+    - `record` (opt-in flag): fetches live, slowly and politely, redacts, and saves only complete successful responses. Connection failures, timeouts, Cloudflare challenges and 5xx responses fail the run and save nothing.
+    - `live` (later, scheduled): runs against the real sites to catch site changes, reported separately from code failures.
+- **Platforms:** CI runs on GitHub Actions Linux runners. The user tests Android, Windows and macOS on their own machines. On a private repo the GitHub Free plan includes $12/month of runner time (about 2,000 Linux minutes, 1,200 Windows or 190 macOS); public repos and self-hosted runners are free. That's enough for Linux tests on every push and occasional Windows or Android build jobs. macOS CI is best kept manual, or deferred until the repo is public.
 
 ## Plugin contract
 
