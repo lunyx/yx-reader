@@ -48,18 +48,17 @@ Principle: **keep what the source says separate from what the user did.** Source
 | `plugin_storage` | Plugins' `@libs/storage` items and captured web storage (credentials stay on the device) |
 | `update_log` | New chapters found by library updates (the Updates tab) |
 
+**No separate key-value store.** LNReader keeps "continue reading" and per-novel settings in MMKV, a key-value store. That was a React Native convenience for synchronous reads, not a speed requirement: these are single-row lookups that SQLite answers in microseconds. Here everything lives in the database (`reading_position`, `novel_settings`, and app settings in a `setting` table), which gives one backup, one sync path and one place to migrate.
+
 **History** stays derived (latest `read_at` per novel), as in LNReader. A separate reading-session table can be added later for stats.
 
 **Unread/downloaded counts** come from queries with indexes, not stored counters that can drift out of sync.
 
 ### Reading progress
 
-Each chapter stores two things:
+**One source of truth per chapter: the `anchor`**, meaning where you are **in the text**, not on the screen. It's the index of the block element (paragraph) at the top of the viewport plus a character offset within it, computed by the reader's JS. Restoring scrolls to that paragraph, so the position survives font-size changes, rotation, page vs scroll mode, and moving between devices through sync. Anchors are ordered (paragraph, then offset), so "furthest wins" merging compares anchors directly.
 
-- `progress`: a 0–1 fraction for display and the "read" threshold. It only increases, as in LNReader, and is marked read near the end.
-- `anchor`: where you are **in the text**, not on the screen. It's the index of the block element (paragraph) at the top of the viewport plus a character offset within it, computed by the reader's JS. Restoring scrolls to that paragraph, so the position survives font-size changes, rotation, page vs scroll mode, and **moving between a phone and a desktop through sync**.
-
-LNReader backups import their percentage as `progress`. With no anchor, the reader falls back to the fraction.
+Alongside it, the reader stores `progress`, a fraction **derived from the anchor at save time** (block index / total blocks). It's never set on its own. It exists so the chapter list can show "45 %" and apply the "read" threshold without loading the chapter's text. LNReader backups only have a percentage: those import as `progress` with no anchor, and the reader falls back to the fraction until the chapter is next opened.
 
 **Live layout changes** (folding or unfolding a foldable, rotating, resizing a desktop window, changing font size) use the same anchor:
 
@@ -78,7 +77,13 @@ Migration **re-binds** the library entry to the new source instead of deleting i
    1. Same (volume, number), using the plugin's `chapterNumber` or a parsed one. Volume matters because numbering often restarts per volume.
    2. Normalized title similarity.
    3. Relative order, only within a gap bounded by matched chapters.
-3. **Show a preview:** how many chapters matched, where "continue reading" lands, and which read chapters have no match. The user confirms.
+3. **Summarize, don't list.** Novels can have thousands of chapters, so the confirmation screen shows counts and exceptions only:
+   - matched chapters, e.g. "2,166 of 2,170 matched"
+   - where "continue reading" lands, with the chapters just around it on both sides, the place that matters most
+   - read or bookmarked chapters with no match, collapsed, expand to see them
+   - chapters that exist only in the new source
+
+   **If the match is clean** (every read or bookmarked chapter matched, and "continue reading" maps to the same chapter number), it shows a one-line summary with *Migrate*, and no review is needed.
 4. In one transaction, re-key `chapter_state` and `reading_position` to the new paths. **Unmatched state is kept**, marked as orphaned, rather than deleted, and the previous binding is recorded so the migration can be undone. Downloads can optionally be re-fetched from the new source.
 
 ## LNReader-compatible columns (for backup import)
