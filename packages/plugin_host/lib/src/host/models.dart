@@ -43,7 +43,7 @@ final class NovelItem {
     final m = readMap(json);
     final path = readNonEmpty(m?['path']);
     if (m == null || path == null) return null;
-    return NovelItem(name: readNonEmpty(m['name']) ?? path, path: path, cover: readNonEmpty(m['cover']));
+    return NovelItem(name: readInline(m['name']) ?? path, path: path, cover: readNonEmpty(m['cover']));
   }
 
   @override
@@ -80,12 +80,12 @@ final class ChapterItem {
     if (m == null || path == null) return null;
     final scanlator = m['scanlator'];
     return ChapterItem(
-      name: readNonEmpty(m['name']) ?? path,
+      name: readInline(m['name']) ?? path,
       path: path,
       chapterNumber: readNum(m['chapterNumber']),
       releaseTime: readNonEmpty(m['releaseTime']),
       page: readNonEmpty(m['page']),
-      scanlator: scanlator is List ? readStringList(scanlator).join(', ') : readNonEmpty(scanlator),
+      scanlator: scanlator is List ? readStringList(scanlator).map(tidyInline).whereType<String>().join(', ') : readInline(scanlator),
     );
   }
 }
@@ -134,5 +134,5 @@ final class SourcePage {
 /// Splits LNReader's comma-separated genres.
 List<String> parseGenres(Object? v) {
   final parts = v is List ? readStringList(v) : (readString(v)?.split(',') ?? const <String>[]);
-  return parts.map((g) => g.trim()).where((g) => g.isNotEmpty).toList();
+  return parts.map(tidyInline).whereType<String>().toList();
 }

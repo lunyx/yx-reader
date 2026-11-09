@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:plugin_host/plugin_host.dart' show tidyInline;
 import 'package:storage/storage.dart';
 
 import '../core/app_log.dart';
@@ -329,14 +330,17 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
   }
 }
 
-class _Header extends StatefulWidget {
+final _pluginNameProvider = FutureProvider.family<String?, String>(
+    (ref, id) async => (await ref.watch(servicesProvider).db.sourcesDao.installedPluginById(id))?.name);
+
+class _Header extends ConsumerStatefulWidget {
   const _Header({required this.novel});
   final NovelRow novel;
   @override
-  State<_Header> createState() => _HeaderState();
+  ConsumerState<_Header> createState() => _HeaderState();
 }
 
-class _HeaderState extends State<_Header> {
+class _HeaderState extends ConsumerState<_Header> {
   var _expanded = false;
   @override
   Widget build(BuildContext context) {
@@ -354,10 +358,17 @@ class _HeaderState extends State<_Header> {
           const SizedBox(width: 16),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(n.customName ?? n.name, style: text.titleLarge),
-              if (n.author != null) Text(n.author!, style: text.bodyMedium),
-              const SizedBox(height: 4),
-              Text('${n.status} · ${n.pluginId}', style: text.bodySmall),
+              Text(tidyInline(n.customName ?? n.name) ?? n.name, style: text.titleLarge),
+              // Tidied here too: novels stored before plugin output was cleaned up.
+              if (n.author != null) Text(tidyInline(n.author!) ?? '', style: text.bodyMedium),
+              if (n.artist != null && n.artist != n.author) Text(tidyInline(n.artist!) ?? '', style: text.bodySmall),
+              const SizedBox(height: 8),
+              _InfoLine(icon: _statusIcon(n.status), label: n.status),
+              _InfoLine(
+                icon: Icons.public,
+                label: ref.watch(_pluginNameProvider(n.pluginId)).value ?? n.pluginId,
+                onTap: () => context.push(sourceLocation(n.pluginId)),
+              ),
             ]),
           ),
         ]),
@@ -373,6 +384,39 @@ class _HeaderState extends State<_Header> {
           Wrap(spacing: 6, runSpacing: 6, children: [for (final g in n.genres) Chip(label: Text(g), visualDensity: VisualDensity.compact)]),
         ],
       ]),
+    );
+  }
+}
+
+IconData _statusIcon(String status) => switch (status.toLowerCase()) {
+      'ongoing' => Icons.schedule,
+      'completed' || 'publishing finished' => Icons.done_all,
+      'on hiatus' => Icons.pause_circle_outline,
+      'cancelled' => Icons.block,
+      _ => Icons.help_outline,
+    };
+
+/// Icon and text, optionally tappable (status, source).
+class _InfoLine extends StatelessWidget {
+  const _InfoLine({required this.icon, required this.label, this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodyMedium;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(4),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 16, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(width: 6),
+          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
+        ]),
+      ),
     );
   }
 }

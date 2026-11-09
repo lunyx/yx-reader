@@ -6,6 +6,7 @@ library;
 export 'src/engine/js_engine.dart';
 export 'src/host/errors.dart';
 export 'src/host/host_services.dart';
+export 'src/host/json_read.dart' show tidyInline;
 export 'src/host/models.dart';
 export 'src/host/plugin_host.dart';
 export 'src/host/plugin_metadata.dart';

@@ -150,15 +150,15 @@ final class PluginHost {
     _require(pluginId, 'parseNovel');
     final m = readMap(await _call(pluginId, 'parseNovel', [novelPath]));
     if (m == null) throw PluginOutputError(pluginId, 'parseNovel', 'Expected a novel object');
-    final name = readNonEmpty(m['name']);
+    final name = readInline(m['name']);
     if (name == null) throw PluginOutputError(pluginId, 'parseNovel', 'Novel has no name');
     return SourceNovel(
       path: readNonEmpty(m['path']) ?? novelPath,
       name: name,
       cover: readNonEmpty(m['cover']),
       summary: readNonEmpty(m['summary']),
-      author: readNonEmpty(m['author']),
-      artist: readNonEmpty(m['artist']),
+      author: readInline(m['author']),
+      artist: readInline(m['artist']),
       genres: parseGenres(m['genres']),
       status: NovelStatus.parse(m['status']),
       chapters: _chapters(pluginId, 'parseNovel', m['chapters']),

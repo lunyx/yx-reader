@@ -59,6 +59,9 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
 /// Locations with their query parameters encoded.
 String novelLocation(String pluginId, String path) =>
     Uri(path: '/novel', queryParameters: {'plugin': pluginId, 'path': path}).toString();
+/// A source's popular list.
+String sourceLocation(String pluginId) => '/source/${Uri.encodeComponent(pluginId)}';
+
 String readerLocation(String novelId, String chapterPath) =>
     Uri(path: '/reader/$novelId', queryParameters: {'chapter': chapterPath}).toString();
 String webViewLocation(String url, {String? pluginId}) =>

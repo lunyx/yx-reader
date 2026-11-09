@@ -101,6 +101,19 @@ void main() {
       expect((c.name, c.path, c.chapterNumber, c.releaseTime, c.scanlator, c.page), ('Ch 1', '/c/1', 1, '2026-01-02', 'A, B', '1'));
     });
 
+    test('single-line fields are tidied: scraped newlines and padding collapse, no space before punctuation', () async {
+      // AllNovelFull's author for Emperor's Domination, as scraped.
+      await host.load(plugin(r'''parseNovel: async (path) => ({
+          name: '  Emperor’s\n   Domination ', author: 'Yan Bi Xiao Sheng\n          ,\n        厌笔萧生',
+          summary: 'Para one.\n\nPara two.',
+          chapters: [{ name: 'Chapter 1 :\n  Start ( part 1 )', path: '/c/1' }] }),'''));
+      final n = await host.parseNovel('demo', '/n/1');
+      expect(n.name, 'Emperor’s Domination');
+      expect(n.author, 'Yan Bi Xiao Sheng, 厌笔萧生');
+      expect(n.summary, 'Para one.\n\nPara two.', reason: 'multi-line text keeps its paragraphs');
+      expect(n.chapters.single.name, 'Chapter 1: Start (part 1)');
+    });
+
     test('a novel without a name and a non-string chapter are output errors', () async {
       await host.load(plugin('parseNovel: async () => ({ chapters: [] }), parseChapter: async () => null,'));
       await expectLater(host.parseNovel('demo', '/n'), throwsA(isA<PluginOutputError>()));

@@ -13,6 +13,24 @@ String? readNonEmpty(Object? v) {
   return (s == null || s.isEmpty) ? null : s;
 }
 
+/// Single-line text (names, authors, chapter titles): whitespace runs,
+/// including newlines from scraped HTML, become one space, and spaces before
+/// punctuation are dropped ("A⏎   ,⏎ B" -> "A, B"). Null if empty.
+String? readInline(Object? v) {
+  final s = readString(v);
+  return s == null ? null : tidyInline(s);
+}
+
+/// See [readInline].
+String? tidyInline(String s) {
+  final t = s
+      .replaceAll(RegExp(r'[\s\u00a0\u3000]+'), ' ')
+      .replaceAllMapped(RegExp(r' ([,.;:!?)\]、，。；：！？）])'), (m) => m[1]!)
+      .replaceAllMapped(RegExp(r'([(\[（]) '), (m) => m[1]!)
+      .trim();
+  return t.isEmpty ? null : t;
+}
+
 num? readNum(Object? v) => v is num ? v : (v is String ? num.tryParse(v.trim()) : null);
 
 int? readInt(Object? v) => readNum(v)?.toInt();
