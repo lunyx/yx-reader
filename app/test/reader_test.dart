@@ -124,6 +124,23 @@ void main() {
     await tearDownServices(tester);
   });
 
+  testWidgets('reader controls sit directly above the navigation bar, with no gap (fullscreen, footer on)', (tester) async {
+    await setUpServices(tester);
+    const navBar = 48.0; // logical px
+    tester.view.padding = const FakeViewPadding(bottom: navBar * 2.5);
+    tester.view.viewPadding = const FakeViewPadding(bottom: navBar * 2.5);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    await pumpReader(tester, '/c/0');
+    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+
+    await tester.tapAt(Offset(screen.width / 2, screen.height / 2)); // centre: show controls
+    await settle(tester, 3);
+    final next = tester.getRect(find.byTooltip('Next chapter'));
+    expect(screen.height - next.bottom, closeTo(navBar, 8), reason: 'only the navigation bar (plus button padding) is below the buttons');
+    await tearDownServices(tester);
+  });
+
   testWidgets('restores the saved position inside a chapter', (tester) async {
     await setUpServices(tester);
     final text = List.generate(40, (p) => 'Chapter 2 paragraph $p. The young master looked at the ancient sect and smiled as the elders trembled.').join('\n');

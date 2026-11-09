@@ -398,17 +398,41 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       backgroundColor: theme.background,
       body: AnnotatedRegion<SystemUiOverlayStyle>(
         value: _systemBarStyle(settings.background),
-        child: SafeArea(
-          top: !settings.fullscreen,
-          bottom: !settings.fullscreen,
-          left: !settings.fullscreen,
-          right: !settings.fullscreen,
-          child: Column(children: [
-            Expanded(child: _readerBody(settings, theme, style, before, after, title)),
-            if (settings.showProgress)
-              _ProgressFooter(title: title, progress: _progress, color: settings.text, background: settings.background),
-          ]),
-        ),
+        // The controls overlay the whole screen (footer included), so their own
+        // safe-area padding lines up with the real system bars.
+        child: Stack(children: [
+          SafeArea(
+            top: !settings.fullscreen,
+            bottom: !settings.fullscreen,
+            left: !settings.fullscreen,
+            right: !settings.fullscreen,
+            child: Column(children: [
+              Expanded(child: _readerBody(settings, theme, style, before, after, title)),
+              if (settings.showProgress)
+                _ProgressFooter(title: title, progress: _progress, color: settings.text, background: settings.background),
+            ]),
+          ),
+          if (_chrome)
+            _Chrome(
+              title: title,
+              onBack: () => Navigator.of(context).maybePop(),
+              onPrevious: _current > 0 ? () => _jumpToChapter(_current - 1) : null,
+              onNext: _current < _chapters.length - 1 ? () => _jumpToChapter(_current + 1) : null,
+              onSettings: () => showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => Consumer(builder: (context, ref, _) {
+                  final s = ref.watch(readerSettingsProvider).value ?? const ReaderSettings();
+                  return SafeArea(
+                    child: SizedBox(
+                      height: MediaQuery.sizeOf(context).height * 0.6,
+                      child: ReaderSettingsTabs(settings: s, onChanged: (v) => saveReaderSettings(ref, v)),
+                    ),
+                  );
+                }),
+              ),
+            ),
+        ]),
       ),
     );
   }
@@ -480,25 +504,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                 ),
               ),
               ),
-            ),
-          ),
-          if (_chrome) _Chrome(
-            title: title,
-            onBack: () => Navigator.of(context).maybePop(),
-            onPrevious: _current > 0 ? () => _jumpToChapter(_current - 1) : null,
-            onNext: _current < _chapters.length - 1 ? () => _jumpToChapter(_current + 1) : null,
-            onSettings: () => showModalBottomSheet<void>(
-              context: context,
-              isScrollControlled: true,
-              builder: (_) => Consumer(builder: (context, ref, _) {
-                final s = ref.watch(readerSettingsProvider).value ?? const ReaderSettings();
-                return SafeArea(
-                  child: SizedBox(
-                    height: MediaQuery.sizeOf(context).height * 0.6,
-                    child: ReaderSettingsTabs(settings: s, onChanged: (v) => saveReaderSettings(ref, v)),
-                  ),
-                );
-              }),
             ),
           ),
         ]);
