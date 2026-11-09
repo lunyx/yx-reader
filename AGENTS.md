@@ -18,7 +18,7 @@ A ground-up Flutter rewrite of LNReader that stays compatible with existing LNRe
 - [Priority plugins](docs/priority-plugins.md): AllNovelFull and Wuxia World must work; the Wuxia World login problem and session mirroring
 - Evaluations
   - [JS engine](docs/evaluations/js-engine.md): candidates, hands-on results; decided: `jsf` behind our own adapter
-  - [WebView](docs/evaluations/webview.md): `webview_all` provisionally, pending device test (`spikes/webview`)
+  - [WebView](docs/evaluations/webview.md): decided: `webview_all` (all checks passed on Android)
   - [Database](docs/evaluations/database.md): decided: drift
 - [Roadmap](docs/roadmap.md): feature inventory by phase (MVP, phase 2, phase 3, deferred)
 - [Open decisions](docs/open-decisions.md): what's decided and what's still open

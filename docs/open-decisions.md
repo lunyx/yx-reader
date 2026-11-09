@@ -9,6 +9,7 @@ Ask the user before committing to any open item, and record the outcome under **
 - **Monorepo:** one repository as a pub workspace; `packages/plugin_host` first, `app/` later (user, Nov 9 2026).
 - **Compatibility recordings are committed, redacted** (prose replaced with placeholders, credentials dropped) so CI can run them and the repo can go public later (user, Nov 9 2026). See [plugin host](architecture/plugin-host.md#testing).
 - **Local database: drift on SQLite** (user, Nov 9 2026). See the [database evaluation](evaluations/database.md). Local tables are built sync-ready; the sync mechanism is decided in phase 2 ([sync](architecture/sync.md)).
+- **WebView: webview_all**, behind our own interface (user, Nov 9 2026). On Android, cookie reading, session mirroring (Wuxia World), offscreen renewal and Cloudflare clearance reuse all passed. Desktop gets verified on first desktop run. See the [WebView evaluation](evaluations/webview.md).
 
 ## Open
 
@@ -19,9 +20,7 @@ Ask the user before committing to any open item, and record the outcome under **
 - Sync backend: Supabase vs Auth0 + custom API, or something else (see [sync](architecture/sync.md)).
 - Sync conflict rules and scope.
 - Reader: WebView-based vs native renderer for v1 (see [reader](architecture/reader.md)).
-- WebView package for Android + desktop (see [in-app WebView](architecture/webview.md)).
-  - **Provisionally webview_all** (user, Nov 9 2026), pending the device test (`spikes/webview`, Android first). See the [WebView evaluation](evaluations/webview.md).
-- HTTP client for plugin requests: Dart's own, or native stacks (`cronet_http` on Android, `cupertino_http` on Apple) for browser-like TLS behind Cloudflare. Depends on the WebView device test.
+- HTTP client for plugin requests. **Recommendation:** Dart's own `HttpClient` behind our interface, since it passed the Cloudflare test on Android; switch per platform to native stacks (`cronet_http`, `cupertino_http`) only if a site rejects it.
 - Logged-in sources: session mirroring (see [priority plugins](priority-plugins.md#proposal-session-mirroring)) vs per-plugin fixes.
 - State management (Riverpod suggested) and navigation package.
 

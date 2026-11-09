@@ -1,6 +1,6 @@
 # WebView evaluation
 
-> **Status: provisionally chosen by the user (Nov 9 2026), pending the device test app in `spikes/webview` (Android first).** Researched Nov 9 2026 from pub.dev, package sources and docs. **Not yet run on devices:** this cloud container has no display or desktop GUI libraries. Validation is a small test app the user runs on Android, Windows, macOS and Linux (see the end).
+> **Status: chosen (user, Nov 9 2026); every check passed on Android.** Desktop platforms are verified when the user first runs a desktop build. Researched Nov 9 2026 from pub.dev, package sources and docs. **Not yet run on devices:** this cloud container has no display or desktop GUI libraries. Validation is a small test app the user runs on Android, Windows, macOS and Linux (see the end).
 
 **Recommendation: [`webview_all`](https://pub.dev/packages/webview_all)**, behind our own small interface (as with the JS engine), with [`flutter_inappwebview`](https://pub.dev/packages/flutter_inappwebview) as the fallback.
 
@@ -50,7 +50,7 @@ Similar apps typically combine several packages per platform (for example Kazumi
 | Capture the `Authorization` header the site's own code sends | ✅ captured on every logged-in request to `api2.wuxiaworld.com` |
 | Use the captured token from Dart (OIDC `userinfo`) | ✅ 200, so **session mirroring works** |
 | Offscreen session after an app restart picks up the login | ✅ fresh token captured in ~1 s. The access token is valid for 30 days, so renewal is rarely needed. |
-| Cloudflare clearance reused by Dart's HTTP client | pending (nowsecure.nl no longer challenges; retesting on freewebnovel.com, which does) |
+| Cloudflare clearance reused by Dart's HTTP client | ✅ freewebnovel.com: after passing the challenge in the WebView, `cf_clearance` was readable, and Dart's `HttpClient` with the same UA and cookies got the page (200) instead of a challenge |
 
 Lesson: Wuxia World's login must be started from the site's own Login button. Opening its identity login page directly signs you in there but never hands the token back to the site, because the OpenID Connect flow is started by the site.
 
