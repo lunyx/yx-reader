@@ -25,6 +25,10 @@ The app is offline-first: every user action writes to the local database immedia
   - a bulk download skips chapters that are already downloaded, so re-requesting "download unread" resumes where it stopped
   - updates and refreshes simply check again
 
+  Chapter downloads (implemented in `app/lib/novel/download_queue.dart`): one chapter at a time; already-queued and already-downloaded chapters are skipped (a chapter saved as read is marked manual, not refetched); after 3 failures in a row a novel's remaining chapters are dropped, with a notice. "Next N" starts at the furthest chapter reached and takes unread, not-downloaded chapters.
+
+  On Android, a foreground service (`DownloadService.kt`, type `dataSync`) runs while anything is queued, with a progress notification and Cancel, so the system doesn't kill the app mid-batch (user decision, Nov 9 2026: our own small service rather than a package). It stops with the app's task (swiping the app away stops downloads), asks for the notification permission on Android 13+ the first time, and stops itself at Android 15's daily data-sync limit. Desktop platforms don't need it; iOS has no equivalent.
+
   Persisting the queue can be added later if large batches (e.g. downloading thousands of chapters under a rate limit) being interrupted turns out to be annoying in practice.
 - **Reading offline:** downloaded chapters, including those saved as you read, are available. Others show as unavailable until the connection returns.
 

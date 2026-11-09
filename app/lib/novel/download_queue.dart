@@ -61,6 +61,9 @@ class DownloadQueue extends ChangeNotifier {
 
   NovelDownloadProgress? progressOf(String novelId) => _progress[novelId];
 
+  /// Progress of every novel with queued downloads.
+  List<NovelDownloadProgress> get allProgress => _progress.values.toList();
+
   ChapterDownloadStatus statusOf(String novelId, String chapterPath) {
     if (_current == (novelId, chapterPath)) return ChapterDownloadStatus.downloading;
     return (_queued[novelId]?.contains(chapterPath) ?? false) ? ChapterDownloadStatus.queued : ChapterDownloadStatus.none;
@@ -94,6 +97,13 @@ class DownloadQueue extends ChangeNotifier {
     _log.info(LogSource.app, 'Cancelled $dropped queued chapter downloads');
     if (_current?.$1 != novelId) _finish(novelId);
     notifyListeners();
+  }
+
+  /// Drops every novel's queued chapters.
+  void cancelAll() {
+    for (final id in _queued.keys.toList()) {
+      cancel(id);
+    }
   }
 
   Future<void> _run() async {

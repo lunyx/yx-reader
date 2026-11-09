@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/core/app_log.dart';
+import 'package:yx_reader/core/keep_alive.dart';
+import 'package:yx_reader/novel/download_notification.dart';
 import 'package:yx_reader/novel/download_queue.dart';
 
 NovelRow novel(String id) => NovelRow(
@@ -85,4 +87,46 @@ void main() {
     expect(finished[2].done, 1);
     expect(calls.where((c) => c.startsWith('c')), ['c/1']);
   });
+
+  test('notification runs while anything is queued; its Cancel cancels everything', () async {
+    final keepAlive = _FakeKeepAlive();
+    final gate = Completer<void>();
+    final q = DownloadQueue(log: AppLog(), download: (n, p) async {
+      await gate.future;
+      return true;
+    });
+    final notification = DownloadNotification(q, keepAlive, AppLog());
+    addTearDown(() {
+      notification.dispose();
+      q.dispose();
+    });
+
+    q.enqueue(novel('a'), ['/1', '/2', '/3']);
+    expect(keepAlive.shown.last, ('Downloading Novel a', '1 of 3'));
+    q.enqueue(novel('b'), ['/1']);
+    expect(keepAlive.shown.last, ('Downloading 2 novels', '1 of 4'));
+
+    keepAlive.cancel.add(null);
+    await Future<void>.delayed(Duration.zero);
+    expect(q.progressOf('b'), isNull);
+    expect(q.progressOf('a')!.total, 1, reason: 'only the chapter in progress remains');
+    gate.complete();
+    while (keepAlive.stops == 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    expect(q.allProgress, isEmpty);
+  });
+}
+
+class _FakeKeepAlive implements BackgroundKeepAlive {
+  final shown = <(String, String)>[];
+  var stops = 0;
+  final cancel = StreamController<void>.broadcast();
+  @override
+  Stream<void> get cancelRequests => cancel.stream;
+  @override
+  Future<void> show({required String title, required String text, required int done, required int total}) async =>
+      shown.add((title, text));
+  @override
+  Future<void> stop() async => stops++;
 }

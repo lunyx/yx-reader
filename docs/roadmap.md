@@ -10,6 +10,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 - Library: categories, filters, sort, grid/list display.
 - Reader: WebView reader with one continuous scrolling column across chapters (previous and next preloaded), tap paging, "disable scrolling" setting, read-when-next-chapter-visible, themes, font/size/line height/align/padding, progress saving.
 - Downloads: queue, download/delete chapters, offline reading. Chapters you open are saved through the same mechanism ("Save chapters as you read", on by default), compressed.
+  - Done (0.1.4, user request): novel screen menu (next chapter / next 5 / next 10 / custom / unread / all / delete downloads), per-chapter download and delete, progress with cancel, and an Android foreground-service notification so batches keep running in the background. See [sync: offline](architecture/sync.md#offline-for-long-periods).
 - History.
 
 - Debug log (done in 0.1.2): session-only debug logging (resets on restart), warnings and errors always kept, secrets masked, viewer with filters and search, copy / share as file / save as on desktop.
@@ -20,7 +21,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 - Global search with concurrency limit.
 - Library update: background/scheduled, smart skip rules (completed, unstarted, has unread), category include/exclude, update on launch, auto-download new chapters, refresh metadata. Updates tab.
 - Reader extras: swipe gestures, tap to scroll, volume buttons (Android), auto-scroll, fullscreen, keep screen on, battery/time, custom reader themes, find/replace/remove text rules, remove extra paragraph spacing.
-- Novel screen extras: multi-select, bulk download (next N / unread / all), jump to chapter, edit info, custom cover, scanlator filter, continue reading.
+- Novel screen extras: multi-select, jump to chapter (done in 0.1.4), bulk download (done in 0.1.4), edit info, custom cover, scanlator filter, continue reading.
 - Library extras: badges, novels per row, multi-select actions, incognito mode, downloaded-only mode.
 - Local export/import, download cooldown, user agent setting, data management (clear cache, delete read chapters, clear updates).
 - App theming (Material You on Android, dark/AMOLED), i18n scaffolding.

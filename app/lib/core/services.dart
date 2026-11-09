@@ -7,10 +7,12 @@ import 'package:plugin_host/plugin_host.dart';
 import 'package:plugin_services/plugin_services.dart';
 import 'package:storage/storage.dart';
 
+import '../novel/download_notification.dart';
 import '../novel/download_queue.dart';
 import '../novel/novel_service.dart';
 import 'app_log.dart';
 import 'cover_cache.dart';
+import 'keep_alive.dart';
 import '../sources/plugin_manager.dart';
 import 'user_agent.dart';
 import 'webview_cookie_store.dart';
@@ -19,7 +21,7 @@ export 'package:plugin_services/plugin_services.dart' show CookieStore, MemoryCo
 
 /// Everything long-lived, created once at startup.
 class AppServices {
-  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads);
+  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this._downloadNotification);
 
   final AppDatabase db;
   final PluginHost host;
@@ -40,6 +42,7 @@ class AppServices {
 
   /// Manual chapter downloads (in-memory queue).
   final DownloadQueue downloads;
+  final DownloadNotification _downloadNotification;
 
   String get userAgent => defaultUserAgent();
 
@@ -59,6 +62,7 @@ class AppServices {
     required CookieStore cookies,
     bool scheduleCleanup = true,
     AppLog? log,
+    BackgroundKeepAlive? keepAlive,
   }) async {
     final appLog = log ?? AppLog();
     final challenges = StreamController<CloudflareChallenge>.broadcast();
@@ -97,6 +101,7 @@ class AppServices {
     final plugins = PluginManager(db: db, host: host, http: http);
     final novels = NovelService(db: db, plugins: plugins, downloadsDir: Directory('${dataDir.path}/downloads'));
     final downloads = DownloadQueue(download: novels.downloadChapter, log: appLog);
+    final downloadNotification = DownloadNotification(downloads, keepAlive ?? BackgroundKeepAlive.forPlatform(), appLog);
     final covers = CoverCache(dir: Directory('${dataDir.path}/covers'), http: http);
     await covers.warm();
     if ((await db.sourcesDao.watchRepositories().first).isEmpty) {
@@ -110,10 +115,11 @@ class AppServices {
       });
     }
     appLog.info(LogSource.app, 'Started');
-    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads);
+    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, downloadNotification);
   }
 
   Future<void> dispose() async {
+    _downloadNotification.dispose();
     downloads.dispose();
     await host.dispose();
     await hostServices.dispose();
