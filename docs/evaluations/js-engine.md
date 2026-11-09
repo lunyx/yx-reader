@@ -78,6 +78,16 @@ Things learned that the host design needs:
 - **Only tested on Linux so far.** The user tests Android, Windows and macOS on their own machines once there's a runnable app build. iOS and macOS use Swift Package Manager; jsf 1.2.1 fixed an archive issue there, so check it early.
 - **QuickJS is not a security sandbox against hostile code.** True of every candidate. The host limits what plugins can reach (no file system, network only through our fetch, credentials scoped per domain), and runs them with time and memory limits.
 
+## iOS App Store and the engine choice
+
+Checked Nov 9 2026 against the [App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) (last updated Oct 16 2026) and the Apple Developer Program License Agreement.
+
+- **The engine doesn't matter to Apple.** License Agreement 3.3.1(B) allows downloaded *interpreted* code on any engine, as long as it doesn't change the app's advertised purpose, doesn't bypass OS security, and doesn't create an app store. Older wording that singled out WebKit/JavaScriptCore is gone. Guideline 2.5.6 requires WebKit only for apps that browse the web, which applies to our in-app WebView, not plugin execution.
+- **Guideline 4.7** explicitly allows "JavaScript … plug-ins" not embedded in the binary, with conditions: filter and report objectionable content (4.7.1), expose no native APIs to plugins without Apple's permission (4.7.2), share no data or permissions with a plugin without consent each time (4.7.3), publish an index of offered plugins with universal links (4.7.4), and age-restrict plugins above the app's rating (4.7.5). Users adding arbitrary third-party repositories fits poorly with 4.7.4 and 4.7.5.
+- **The real obstacle is content, not code.** Guideline 5.2.2 requires permission under each site's terms to display its content, and 5.2.1 bars copyrighted works used without permission. Scraper plugins for unlicensed aggregator sites (e.g. AllNovelFull's site) would very likely be rejected under this. Similar reader apps are generally distributed outside the App Store for this reason.
+
+Conclusion: JavaScriptCore on iOS would not help with App Store approval. jsf everywhere stays the recommendation. iOS distribution (sideloading, TestFlight, EU alternative marketplaces) is a separate [open decision](../open-decisions.md).
+
 ## If approved
 
 Build the plugin host package on jsf: `PluginRuntime` interface, a plugin isolate with a runtime per installed plugin (or a pool), the full `@libs/*` surface in Dart, and a fixture-based compatibility suite, starting with the spike's two plugins.

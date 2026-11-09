@@ -19,3 +19,4 @@ Nothing below has been decided. Ask the user before committing to any of these, 
 
 - Feature phasing in the [roadmap](roadmap.md).
 - Whether to import LNReader backups.
+- iOS distribution channel, if iOS is pursued. The App Store is unlikely because of content rules (Guideline 5.2.2), not the JS engine; see the [JS engine evaluation](evaluations/js-engine.md#ios-app-store-and-the-engine-choice).
