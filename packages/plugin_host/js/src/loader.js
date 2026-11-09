@@ -2,7 +2,7 @@
 import { load } from 'cheerio';
 import { Parser } from 'htmlparser2';
 import dayjs from 'dayjs';
-import { encode, decode } from './libs/urlencode.js';
+import { encode, decode } from 'urlencode';
 import { gcm } from '@noble/ciphers/aes.js';
 import { utf8ToBytes, bytesToUtf8 } from '@noble/ciphers/utils.js';
 import { fetchApi, fetchText, fetchProto } from './libs/fetch.js';

@@ -33,6 +33,7 @@ const result = await build({
   platform: 'neutral',
   target: 'es2020',
   mainFields: ['browser', 'module', 'main'],
+  inject: [join(jsDir, 'src/buffer_shim.js')],
   define: { 'process.env.NODE_ENV': '"production"' },
   minify: true,
   legalComments: 'eof',

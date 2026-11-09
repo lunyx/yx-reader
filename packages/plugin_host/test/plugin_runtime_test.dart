@@ -71,7 +71,7 @@ void main() {
     });
 
     test('plugins cannot reach the raw host bridge', () async {
-      expect(await run("return [typeof __yx_host, typeof Buffer];"), ['undefined', 'undefined']);
+      expect(await run("return [typeof __yx_host, typeof Buffer];"), ['undefined', 'undefined'], reason: 'Buffer is bundled for urlencode but not exposed');
     });
 
     test('unknown or missing methods fail clearly', () async {
@@ -258,9 +258,10 @@ void main() {
         const { encode, decode } = require('urlencode');
         return { onHiatus: NovelStatus.OnHiatus, xcb: FilterTypes.ExcludableCheckboxGroup,
           abs: ['https://a.com/x', '//a.com', '/x', 'a.com'].map(isUrlAbsolute),
-          cover: defaultCover.includes('coverNotAvailable'), enc: encode('a b/é'), dec: decode('%C3%A9') };''');
+          cover: defaultCover.includes('coverNotAvailable'), enc: encode('a b/é'), dec: decode('%C3%A9'),
+          gbk: encode('中文', 'gbk'), gbkBack: decode('%D6%D0%CE%C4', 'gbk') };''');
       expect(r, {'onHiatus': 'On Hiatus', 'xcb': 'XCheckbox', 'abs': [true, true, false, false],
-          'cover': true, 'enc': 'a%20b%2F%C3%A9', 'dec': 'é'});
+          'cover': true, 'enc': 'a%20b%2F%C3%A9', 'dec': 'é', 'gbk': '%D6%D0%CE%C4', 'gbkBack': '中文'});
     });
 
     test('cheerio, dayjs and AES-GCM work', () async {
