@@ -138,7 +138,10 @@ app/                   the Flutter app, later
 ## Testing
 
 - **Unit tests** with a fake `HostServices` and small hand-written HTML fixtures, committed. These cover the prelude (`fetchText` error handling, `fetchProto` framing, storage expiry, `require` surface), output validation, timeouts and error mapping.
-- **Compatibility suite:** real published plugin builds, starting with AllNovelFull and Wuxia World, run with record/replay HTTP. Recordings stay out of git because they contain site content. They live in a local cache and are re-recorded on demand with polite, rate-limited requests. A scheduled live check can come later.
+- **Compatibility suite:** real published plugin builds, starting with AllNovelFull and Wuxia World, with HTTP recorded once and replayed. Recordings stay in a local cache, out of git, because they contain site content. Explicit modes:
+  - `replay` (default): never touches the network. If a test's recording is missing, the test is **skipped** with a message naming the command to record it. It doesn't fail, so a fresh checkout or an offline CI run stays green on what it can check.
+  - `record` (opt-in flag): fetches live, slowly and politely, and saves only complete successful responses. Connection failures, timeouts, Cloudflare challenges and 5xx responses fail the run and save nothing, so a bad network can't poison the cache.
+  - `live` (later, scheduled): runs against the real sites to catch site changes. Failures there mean "a site changed", not "our code broke", and are reported separately.
 - **Platforms:** CI on Linux. The user tests Android, Windows and macOS on their own machines.
 
 ## Plugin contract
