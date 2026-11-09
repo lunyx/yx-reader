@@ -101,7 +101,7 @@ Checked Nov 9 2026 from each project's `pubspec.yaml` (stars rounded):
 Takeaways:
 - There is no well-maintained, widely shared package. The most common pattern is to **fork ekibun's `flutter_qjs` and maintain it in-house** (163 stars, one maintainer). Its pub release is from 2022, but its GitHub repo has an unreleased 0.4.0 (pushed Oct 2026) with QuickJS-NG, automatic event loop and interrupt timeouts.
 - Every option is effectively maintained by one person or a small team: jsf (22 stars), flutter_qjs (163), flutter_js (542, slow), fjs (114, org-owned).
-- So the deciding factor is less "which package is popular" and more "which one we'd be comfortable owning". Keep the engine behind `PluginRuntime` and plan to fork or vendor whichever we pick.
+- So the deciding factor is less "which package is popular" and more "which one we'd be comfortable owning". Keep the engine behind our `JsEngine` interface and plan to fork or vendor whichever we pick.
 
 **fjs was not run.** Building it compiles Rust git dependencies, and this session's permission policy blocked that. The comparison above is from its source, docs and dependency list.
 
@@ -114,7 +114,7 @@ Takeaways:
 
 ## Risks and mitigations
 
-- **Bus factor:** one main maintainer, small community. Mitigation: only the `PluginRuntime` implementation touches jsf. The package is MIT, about 13k lines of Dart plus upstream QuickJS, so it's forkable. Fallbacks are fjs or our own quickjs-ng binding, behind the same interface.
+- **Bus factor:** one main maintainer, small community. Mitigation: only the `JsfEngine` adapter touches jsf. The package is MIT, about 13k lines of Dart plus upstream QuickJS, so it's forkable. Fallbacks are fjs or our own quickjs-ng binding, behind the same interface.
 - **Only tested on Linux so far.** The user tests Android, Windows and macOS on their own machines once there's a runnable app build. iOS and macOS use Swift Package Manager; jsf 1.2.1 fixed an archive issue there, so check it early.
 - **QuickJS is not a security sandbox against hostile code.** True of every candidate. The host limits what plugins can reach (no file system, network only through our fetch, credentials scoped per domain), and runs them with time and memory limits.
 
@@ -130,4 +130,4 @@ Conclusion: JavaScriptCore on iOS would not help with App Store approval. jsf ev
 
 ## If approved
 
-Build the plugin host package on jsf: `PluginRuntime` interface, a plugin isolate with a runtime per installed plugin (or a pool), the full `@libs/*` surface in Dart, and a fixture-based compatibility suite, starting with the spike's two plugins.
+Build the plugin host package on jsf (see [plugin host](../architecture/plugin-host.md)): `JsEngine` adapter, a plugin isolate with a runtime per installed plugin (or a pool), the full `@libs/*` surface in Dart, and a fixture-based compatibility suite, starting with the spike's two plugins.
