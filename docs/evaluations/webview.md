@@ -1,6 +1,6 @@
 # WebView evaluation
 
-> **Status: recommendation, awaiting user approval.** Researched Nov 9 2026 from pub.dev, package sources and docs. **Not yet run on devices:** this cloud container has no display or desktop GUI libraries. Validation is a small test app the user runs on Android, Windows, macOS and Linux (see the end).
+> **Status: provisionally chosen by the user (Nov 9 2026), pending the device test app in `spikes/webview` (Android first).** Researched Nov 9 2026 from pub.dev, package sources and docs. **Not yet run on devices:** this cloud container has no display or desktop GUI libraries. Validation is a small test app the user runs on Android, Windows, macOS and Linux (see the end).
 
 **Recommendation: [`webview_all`](https://pub.dev/packages/webview_all)**, behind our own small interface (as with the JS engine), with [`flutter_inappwebview`](https://pub.dev/packages/flutter_inappwebview) as the fallback.
 

@@ -1,6 +1,6 @@
 # Local database evaluation
 
-> **Status: recommendation, awaiting user approval.** Researched Nov 9 2026.
+> **Status: decided.** The user approved drift on Nov 9 2026.
 
 **Recommendation: [`drift`](https://pub.dev/packages/drift) on SQLite**, as already proposed in [local data](../architecture/local-data.md).
 
