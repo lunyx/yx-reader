@@ -12,7 +12,7 @@ Runs LNReader-compatible JavaScript plugins and exposes them to the app as a Dar
 | Plugin worker isolate (runtime per plugin, recycling, idle eviction, respawn) | done |
 | `PluginHost` typed API: models, validation, errors, timeouts, filters, settings | done |
 | Production `HostServices` (HTTP, cookies, charset decoding, storage) | next |
-| Compatibility suite with redacted recordings | next |
+| Compatibility suite: AllNovelFull 2.3.5, Wuxia World 0.5.1, redacted recordings | done |
 
 ## Usage
 
@@ -46,6 +46,17 @@ tool/test.sh                 # Linux/macOS: needs Flutter, CMake and a C compile
 ```
 
 `flutter test` alone doesn't build FFI plugins, so `tool/test.sh` compiles jsf's native library into `.dart_tool/` once and points jsf at it.
+
+## Compatibility suite
+
+`test/compat/` runs real published plugin builds (`plugins/`, MIT, from lnreader-plugins) against committed, redacted site recordings (`recordings/`). It runs offline as part of `tool/test.sh`.
+
+```sh
+dart run tool/fetch_compat_plugins.dart   # update plugin builds to the published versions
+tool/record_compat.sh [plugin id]         # re-record from the live sites (polite, redacted)
+```
+
+To add a plugin, list it in `test/compat/plugins/plugins.json`, fetch, then record.
 
 ## Changing the JS bundle
 

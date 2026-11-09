@@ -1,6 +1,6 @@
 # Plugin host
 
-> **Status:** the JS engine is **decided: [`jsf`](https://pub.dev/packages/jsf)**, behind our own adapter (user, Nov 9 2026; see the [evaluation](../evaluations/js-engine.md)). The design below is **implemented in `packages/plugin_host`** except the production host services and the compatibility suite (see its README).
+> **Status:** the JS engine is **decided: [`jsf`](https://pub.dev/packages/jsf)**, behind our own adapter (user, Nov 9 2026; see the [evaluation](../evaluations/js-engine.md)). The design below is **implemented in `packages/plugin_host`** except the production host services (see its README).
 
 Runs LNReader's JavaScript plugins unchanged and exposes them to the rest of the app as a typed Dart API. The rest of the app never touches JS.
 
@@ -164,11 +164,12 @@ app/                   the Flutter app, later
 - **Compatibility suite:** real published plugin builds, starting with AllNovelFull and Wuxia World, with HTTP recorded once and replayed. **Recordings are redacted at record time and committed** (user, Nov 9 2026), so the suite runs anywhere, including CI, and the repo can go public later without holding site content or secrets.
   - **What redaction keeps:** everything plugins parse with. That means HTML structure, tag names, attributes (`class`, `id`, `href`, `src`, `data-*`), URLs, JSON keys, numbers, dates, status codes and the response headers plugins read.
   - **What it replaces:**
-    - **Prose** (text nodes in HTML, long string values in JSON) becomes deterministic placeholder text of the same length, keeping whitespace and punctuation, so length-sensitive parsing still behaves. Short metadata such as novel titles, author names, genre labels and chapter titles is kept, since tests assert on it and it's not substantive content.
-    - **Protobuf bodies** (Wuxia World) are decoded with the plugin's own `.proto` schema, their prose fields are redacted, and they're re-encoded. This is a small per-plugin redaction hook in the test tooling.
-    - **Non-UTF-8 pages** are decoded with their charset, redacted and re-encoded in the same charset.
+    - **Prose** has every letter replaced by `x`/`X`, keeping digits, punctuation and whitespace, so length- and number-sensitive parsing still behaves. Prose means HTML text, prose attributes (`content`, `title`, `alt`…), string literals in inline scripts and JSON string values that have at least 5 words, at least 30 letters across several words, or at least 15 CJK characters. Text without spaces (URLs, slugs, ids) is never prose. Short metadata such as novel names and labels is kept.
+    - **Protobuf bodies** (Wuxia World's gRPC-web) are walked without a schema. Printable UTF-8 prose fields are scrambled in place, keeping their byte length so every length prefix stays valid, and other fields are tried as nested messages. No per-plugin hook is needed.
+    - **Non-UTF-8 pages** aren't supported yet: recording refuses them rather than saving unredacted content. That gets added when a non-UTF-8 plugin joins the suite.
   - **What it drops entirely:** `Cookie`, `Set-Cookie`, `Authorization` and any captured token headers. Images and other binary assets aren't recorded.
-  - **Safety check:** a test scans committed recordings and fails if it finds credential headers, or a long run of natural-language text that slipped past redaction.
+  - **Safety check:** redaction is idempotent, so a test re-redacts every committed recording and fails if anything would still change, or if credential headers are present.
+  - **Record mode feeds the plugin the redacted responses**, so a recording is only saved if the plugin works on exactly what gets committed. This caught a redaction rule that scrambled chapter URLs.
   - **Assertions** check structure and counts (novels found, chapter list length, non-empty chapter HTML, titles), not prose.
   - **Modes:**
     - `replay` (default): never touches the network. A missing recording **skips** the test with the command to record it.
