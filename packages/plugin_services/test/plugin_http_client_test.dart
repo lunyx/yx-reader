@@ -1,0 +1,103 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:plugin_host/plugin_host.dart';
+import 'package:plugin_services/plugin_services.dart';
+
+import 'support/test_server.dart';
+
+void main() {
+  late TestServer server;
+  late PluginHttpClient client;
+  late List<CloudflareChallenge> challenges;
+
+  setUp(() async {
+    server = await TestServer.start();
+    challenges = [];
+    client = PluginHttpClient(
+      cookies: MemoryCookieStore(),
+      userAgent: () => 'YxReader-Test/1.0',
+      limiter: HostLimiter(maxPerHost: 2),
+      onChallenge: challenges.add,
+    );
+    addTearDown(() async {
+      client.close();
+      await server.close();
+    });
+  });
+
+  BridgeRequest get(String url, {Map<String, String> headers = const {}, bool follow = true}) =>
+      BridgeRequest(url: url, method: 'GET', headers: headers, followRedirects: follow);
+
+  test('applies the app UA unless the plugin sets one; owns accept-encoding; decodes gzip', () async {
+    server.routes['/gz'] = (r) async {
+      r.response.headers.set('content-encoding', 'gzip');
+      r.response.add(gzip.encode(utf8.encode('compressed text')));
+    };
+    final res = await client.send(get(server.url('/gz'), headers: {'accept-encoding': 'br', 'referer': 'https://x/'}));
+    expect(utf8.decode(res.body), 'compressed text');
+    await client.send(get(server.url('/gz'), headers: {'User-Agent': 'PluginUA'}));
+    final [first, second] = server.requests;
+    expect(first.headers['user-agent'], 'YxReader-Test/1.0');
+    expect(first.headers['accept-encoding'], 'gzip, deflate');
+    expect(first.headers['referer'], 'https://x/');
+    expect(second.headers['user-agent'], 'PluginUA');
+  });
+
+  test('cookies are kept per host and sent back', () async {
+    server.routes['/login'] = (r) async => r.response.cookies.add(Cookie('sid', 'abc')..path = '/');
+    server.routes['/me'] = (r) async => r.response.write('ok');
+    await client.send(get(server.url('/login')));
+    await client.send(get(server.url('/me')));
+    await client.send(get(server.url('/me', host: '127.0.0.1')));
+    expect(server.requests[1].headers['cookie'], 'sid=abc');
+    expect(server.requests[2].headers['cookie'], isNull, reason: 'other host');
+  });
+
+  test('redirects: final URL, cookies per hop, 303 becomes GET, manual mode, credentials dropped across hosts', () async {
+    server.routes['/a'] = (r) async {
+      r.response.cookies.add(Cookie('step', '1')..path = '/');
+      r.response.redirect(Uri.parse('/b'), status: 302);
+    };
+    server.routes['/b'] = (r) async => r.response.write('landed');
+    final res = await client.send(get(server.url('/a')));
+    expect((utf8.decode(res.body), res.url, res.redirected), ('landed', server.url('/b'), true));
+    expect(server.requests.last.headers['cookie'], 'step=1');
+
+    server.routes['/post'] = (r) async => r.response.redirect(Uri.parse('/b'), status: 303);
+    await client.send(BridgeRequest(url: server.url('/post'), method: 'POST', headers: const {}, body: Uint8List.fromList([1])));
+    expect(server.requests.last.method, 'GET');
+
+    final manual = await client.send(get(server.url('/a'), follow: false));
+    expect(manual.status, 302);
+
+    server.routes['/cross'] = (r) async => r.response.redirect(Uri.parse(server.url('/b', host: '127.0.0.1')), status: 302);
+    await client.send(get(server.url('/cross'), headers: {'authorization': 'Bearer secret'}));
+    expect(server.requests.last.host, '127.0.0.1');
+    expect(server.requests.last.headers['authorization'], isNull);
+  });
+
+  test('per-host concurrency is limited', () async {
+    server.routes['/slow'] = (r) async => Future<void>.delayed(const Duration(milliseconds: 150));
+    await Future.wait([for (var i = 0; i < 6; i++) client.send(get(server.url('/slow')))]);
+    expect(server.maxActive, 2);
+  });
+
+  test('Cloudflare challenges are reported; network failures throw', () async {
+    server.routes['/cf'] = (r) async {
+      r.response.statusCode = 403;
+      r.response.headers.set('cf-mitigated', 'challenge');
+      r.response.write('<title>Just a moment...</title>');
+    };
+    final res = await client.send(get(server.url('/cf')), pluginId: 'p');
+    expect(res.status, 403, reason: 'the plugin still gets the response');
+    expect(challenges.single.pluginId, 'p');
+
+    final closed = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = closed.port;
+    await closed.close();
+    await expectLater(client.send(get('http://127.0.0.1:$port/')), throwsA(isA<NetworkFailure>()));
+  });
+}

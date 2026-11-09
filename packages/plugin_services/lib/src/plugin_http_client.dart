@@ -1,0 +1,167 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:plugin_host/plugin_host.dart';
+
+import 'cookie_store.dart';
+import 'host_limiter.dart';
+
+/// A request failed at the network level (DNS, connection, TLS, timeout).
+class NetworkFailure implements Exception {
+  NetworkFailure(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// A response that looks like a Cloudflare challenge page.
+class CloudflareChallenge {
+  const CloudflareChallenge(this.pluginId, this.url);
+  final String? pluginId;
+  final Uri url;
+}
+
+/// HTTP for plugin requests: shared cookies, the app's user agent, session
+/// headers, per-host limits, manual redirects (so cookies and session headers
+/// are re-evaluated per host), timeouts and Cloudflare detection.
+class PluginHttpClient {
+  PluginHttpClient({
+    required this.cookies,
+    required this.userAgent,
+    HostLimiter? limiter,
+    HttpClient? client,
+    this.connectTimeout = const Duration(seconds: 20),
+    this.responseTimeout = const Duration(seconds: 60),
+    this.maxRedirects = 8,
+    this.onChallenge,
+  })  : limiter = limiter ?? HostLimiter(),
+        _client = (client ?? HttpClient())
+          ..autoUncompress = true
+          ..connectionTimeout = connectTimeout;
+
+  final CookieStore cookies;
+
+  /// The app-wide user agent (also used by the WebView, which Cloudflare requires).
+  final String Function() userAgent;
+  final HostLimiter limiter;
+  final Duration connectTimeout;
+  final Duration responseTimeout;
+  final int maxRedirects;
+  final void Function(CloudflareChallenge)? onChallenge;
+  final HttpClient _client;
+
+  /// Headers the client owns; plugin values are ignored.
+  static const _ownedHeaders = {'host', 'connection', 'content-length', 'accept-encoding', 'transfer-encoding', 'keep-alive', 'te', 'upgrade'};
+
+  /// Sends [request]. [extraHeadersFor] supplies headers per hop (session
+  /// mirroring) and never overrides headers the plugin set.
+  Future<BridgeResponse> send(
+    BridgeRequest request, {
+    String? pluginId,
+    Future<Map<String, String>> Function(Uri url)? extraHeadersFor,
+  }) async {
+    var url = Uri.parse(request.url);
+    var method = request.method.toUpperCase();
+    var body = request.body;
+    var redirected = false;
+    var headers = request.headers;
+    for (var hop = 0;; hop++) {
+      final hopHeaders = headers;
+      final response = await limiter.run(url.host, () => _once(url, method, hopHeaders, body, extraHeadersFor));
+      final location = response.headers['location'];
+      final isRedirect = const {301, 302, 303, 307, 308}.contains(response.status) && location != null;
+      if (!isRedirect || !request.followRedirects) {
+        _detectChallenge(pluginId, url, response);
+        return BridgeResponse(
+          status: response.status,
+          statusText: response.statusText,
+          url: url.toString(),
+          headers: response.headers,
+          redirected: redirected,
+          body: response.body,
+        );
+      }
+      if (hop >= maxRedirects) throw NetworkFailure('Too many redirects for ${request.url}');
+      final next = url.resolve(location);
+      if (next.host != url.host) {
+        // Like browsers: credentials the plugin set don't follow a cross-host redirect.
+        headers = {
+          for (final e in headers.entries)
+            if (e.key.toLowerCase() != 'authorization' && e.key.toLowerCase() != 'cookie') e.key: e.value,
+        };
+      }
+      url = next;
+      redirected = true;
+      if (response.status == 303 || ((response.status == 301 || response.status == 302) && method == 'POST')) {
+        method = 'GET';
+        body = null;
+      }
+    }
+  }
+
+  Future<BridgeResponse> _once(Uri url, String method, Map<String, String> pluginHeaders, Uint8List? body,
+      Future<Map<String, String>> Function(Uri url)? extraHeadersFor) async {
+    try {
+      final req = await _client.openUrl(method, url).timeout(connectTimeout);
+      req.followRedirects = false;
+      req.headers.removeAll(HttpHeaders.userAgentHeader);
+      final headers = <String, String>{};
+      pluginHeaders.forEach((k, v) {
+        final key = k.toLowerCase();
+        if (!_ownedHeaders.contains(key)) headers[key] = v;
+      });
+      headers.putIfAbsent('user-agent', userAgent);
+      for (final e in (await extraHeadersFor?.call(url) ?? const <String, String>{}).entries) {
+        headers.putIfAbsent(e.key.toLowerCase(), () => e.value);
+      }
+      final jar = await cookies.cookiesFor(url);
+      if (jar.isNotEmpty) {
+        final fromJar = jar.map((c) => '${c.name}=${c.value}').join('; ');
+        headers['cookie'] = headers.containsKey('cookie') ? '${headers['cookie']}; $fromJar' : fromJar;
+      }
+      headers.forEach(req.headers.set);
+      req.headers.set(HttpHeaders.acceptEncodingHeader, 'gzip, deflate');
+      if (body != null && body.isNotEmpty) {
+        req.contentLength = body.length;
+        req.add(body);
+      }
+      final res = await req.close().timeout(responseTimeout);
+      final bytes = await res
+          .fold<BytesBuilder>(BytesBuilder(copy: false), (b, chunk) => b..add(chunk))
+          .timeout(responseTimeout);
+      if (res.cookies.isNotEmpty) await cookies.save(url, res.cookies);
+      final responseHeaders = <String, String>{};
+      res.headers.forEach((k, v) => responseHeaders[k.toLowerCase()] = v.join(', '));
+      return BridgeResponse(
+        status: res.statusCode,
+        statusText: res.reasonPhrase,
+        url: url.toString(),
+        headers: responseHeaders,
+        body: bytes.takeBytes(),
+      );
+    } on SocketException catch (e) {
+      throw NetworkFailure('Network error for ${url.host}: ${e.message}${e.osError == null ? '' : ' (${e.osError!.message})'}');
+    } on HandshakeException catch (e) {
+      throw NetworkFailure('TLS error for ${url.host}: ${e.message}');
+    } on TimeoutException {
+      throw NetworkFailure('Timed out talking to ${url.host}');
+    } on HttpException catch (e) {
+      throw NetworkFailure('HTTP error for ${url.host}: ${e.message}');
+    }
+  }
+
+  void _detectChallenge(String? pluginId, Uri url, BridgeResponse r) {
+    if (onChallenge == null || (r.status != 403 && r.status != 503)) return;
+    final mitigated = r.headers['cf-mitigated']?.contains('challenge') ?? false;
+    final server = r.headers['server']?.toLowerCase().contains('cloudflare') ?? false;
+    if (mitigated || (server && _looksLikeChallenge(r.body))) onChallenge!(CloudflareChallenge(pluginId, url));
+  }
+
+  static bool _looksLikeChallenge(Uint8List body) {
+    final head = String.fromCharCodes(body.take(4096));
+    return head.contains('Just a moment') || head.contains('challenge-platform');
+  }
+
+  void close() => _client.close(force: true);
+}

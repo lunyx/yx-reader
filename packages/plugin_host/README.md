@@ -11,7 +11,7 @@ Runs LNReader-compatible JavaScript plugins and exposes them to the app as a Dar
 | `PluginRuntime` (one plugin in one engine) + `PluginBridge` host protocol | done |
 | Plugin worker isolate (runtime per plugin, recycling, idle eviction, respawn) | done |
 | `PluginHost` typed API: models, validation, errors, timeouts, filters, settings | done |
-| Production `HostServices` (HTTP, cookies, charset decoding, storage) | next |
+| Production `HostServices` (HTTP, cookies, session mirroring, charset decoding, storage) | done, in `packages/plugin_services` |
 | Compatibility suite: AllNovelFull 2.3.5, Wuxia World 0.5.1, redacted recordings | done |
 
 ## Usage
@@ -36,7 +36,7 @@ lib/src/host/       PluginHost, HostServices, models, plugin metadata, errors
 js/src/             JS sources of the runtime bundle
 js/build.mjs        bundles js/src with esbuild into runtime_bundle.g.dart
 tool/build_js.sh    rebuilds the bundle (needs Node; run only after changing js/)
-tool/test.sh        runs the tests (builds jsf's native library once)
+tool/test.sh        runs the tests (via the repo-root tool/flutter_test_with_jsf.sh)
 ```
 
 ## Tests

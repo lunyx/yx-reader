@@ -40,3 +40,20 @@ jobs:
       - name: Generated code is up to date
         run: dart run build_runner build && git diff --exit-code -- lib
       - run: dart test
+
+  plugin_services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: packages/plugin_services
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.9
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: tool/test.sh

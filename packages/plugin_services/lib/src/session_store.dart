@@ -1,0 +1,79 @@
+import 'dart:convert';
+
+import 'package:storage/storage.dart';
+
+/// Session mirroring: auth headers captured from a site's own requests in the
+/// WebView, replayed on that plugin's requests to the same host.
+///
+/// Safety rules:
+/// - a header is only captured for hosts under the plugin's site domain;
+/// - it is only replayed to the exact host it was captured for;
+/// - it never overrides a header the plugin set itself;
+/// - expired tokens (JWT `exp`) are not replayed.
+class SessionStore {
+  SessionStore(this._dao, {DateTime Function()? clock}) : _now = clock ?? DateTime.now;
+
+  final PluginDataDao _dao;
+  final DateTime Function() _now;
+  final _cache = <String, List<SiteSessionRow>>{};
+
+  /// Whether [host] is the plugin's site host or a subdomain of it
+  /// (`api2.wuxiaworld.com` for `https://www.wuxiaworld.com/`).
+  static bool isUnderSite(String host, String siteUrl) {
+    final siteHost = Uri.tryParse(siteUrl)?.host.toLowerCase();
+    if (siteHost == null || siteHost.isEmpty) return false;
+    final base = siteHost.startsWith('www.') ? siteHost.substring(4) : siteHost;
+    final h = host.toLowerCase();
+    return h == base || h.endsWith('.$base');
+  }
+
+  /// Records a header the site's own code sent. Returns false if rejected.
+  Future<bool> capture({
+    required String pluginId,
+    required String siteUrl,
+    required Uri requestUrl,
+    required String header,
+    required String value,
+  }) async {
+    if (!isUnderSite(requestUrl.host, siteUrl)) return false;
+    await _dao.saveSession(
+      pluginId: pluginId,
+      host: requestUrl.host.toLowerCase(),
+      header: header,
+      value: value,
+      expiresAt: jwtExpiry(value),
+    );
+    _cache.remove(pluginId);
+    return true;
+  }
+
+  /// Headers to add to a plugin request to [url].
+  Future<Map<String, String>> headersFor(String pluginId, Uri url) async {
+    final rows = _cache[pluginId] ??= await _dao.sessionsOf(pluginId);
+    final now = _now();
+    final host = url.host.toLowerCase();
+    return {
+      for (final r in rows)
+        if (r.host == host && (r.expiresAt == null || r.expiresAt!.isAfter(now))) r.header: r.value,
+    };
+  }
+
+  Future<void> clear(String pluginId) async {
+    await _dao.clearSessions(pluginId);
+    _cache.remove(pluginId);
+  }
+
+  /// Expiry of a `Bearer <JWT>` (or bare JWT) value, or null.
+  static DateTime? jwtExpiry(String value) {
+    final token = value.replaceFirst(RegExp(r'^Bearer\s+', caseSensitive: false), '');
+    final parts = token.split('.');
+    if (parts.length != 3) return null;
+    try {
+      final payload = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+      final exp = payload is Map ? payload['exp'] : null;
+      return exp is num ? DateTime.fromMillisecondsSinceEpoch((exp * 1000).toInt(), isUtc: true) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+}

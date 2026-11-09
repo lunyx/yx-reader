@@ -1,0 +1,73 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:charset/charset.dart' as cs;
+import 'package:enough_convert/big5.dart' as big5;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:plugin_services/plugin_services.dart';
+import 'package:storage/storage.dart';
+
+String jwt(int exp) {
+  String part(Object o) => base64Url.encode(utf8.encode(jsonEncode(o))).replaceAll('=', '');
+  return 'Bearer ${part({'alg': 'none'})}.${part({'exp': exp, 'sub': 'u'})}.sig';
+}
+
+void main() {
+  group('session mirroring', () {
+    late AppDatabase db;
+    late SessionStore sessions;
+    var now = DateTime.utc(2026, 11, 9);
+    setUp(() {
+      db = AppDatabase.memory();
+      sessions = SessionStore(db.pluginDataDao, clock: () => now);
+      addTearDown(db.close);
+    });
+
+    test('site scoping', () {
+      const site = 'https://www.wuxiaworld.com/';
+      expect(SessionStore.isUnderSite('api2.wuxiaworld.com', site), isTrue);
+      expect(SessionStore.isUnderSite('wuxiaworld.com', site), isTrue);
+      expect(SessionStore.isUnderSite('evilwuxiaworld.com', site), isFalse);
+      expect(SessionStore.isUnderSite('wuxiaworld.com.evil.net', site), isFalse);
+    });
+
+    test('captured headers replay only to the exact host, and not after expiry', () async {
+      const site = 'https://www.wuxiaworld.com/';
+      final token = jwt(DateTime.utc(2026, 12, 9).millisecondsSinceEpoch ~/ 1000);
+      expect(await sessions.capture(pluginId: 'ww', siteUrl: site, requestUrl: Uri.parse('https://tracker.example/x'), header: 'Authorization', value: token), isFalse);
+      expect(await sessions.capture(pluginId: 'ww', siteUrl: site, requestUrl: Uri.parse('https://api2.wuxiaworld.com/x'), header: 'Authorization', value: token), isTrue);
+      expect(await sessions.headersFor('ww', Uri.parse('https://api2.wuxiaworld.com/Chapters')), {'authorization': token});
+      expect(await sessions.headersFor('ww', Uri.parse('https://www.wuxiaworld.com/')), isEmpty);
+      expect(await sessions.headersFor('other', Uri.parse('https://api2.wuxiaworld.com/')), isEmpty);
+      now = DateTime.utc(2026, 12, 10);
+      expect(await sessions.headersFor('ww', Uri.parse('https://api2.wuxiaworld.com/Chapters')), isEmpty);
+    });
+
+    test('JWT expiry parsing', () {
+      expect(SessionStore.jwtExpiry(jwt(1800000000)), DateTime.fromMillisecondsSinceEpoch(1800000000000, isUtc: true));
+      expect(SessionStore.jwtExpiry('Bearer opaque-token'), isNull);
+    });
+  });
+
+  // Expected bytes come from the encoding standards, not from the codecs under
+  // test (a round trip through one library can hide a broken table).
+  test('decodes Chinese, Japanese and Korean legacy encodings (known bytes)', () {
+    String d(String label, List<int> bytes) => decodeText(Uint8List.fromList(bytes), label);
+    expect(d('gbk', [0xD6, 0xD0, 0xCE, 0xC4]), '中文');
+    expect(d('GB2312', [0xB5, 0xDA, 0xD2, 0xBB, 0xD5, 0xC2]), '第一章');
+    expect(d('gb18030', [0xB5, 0xDA, 0xD2, 0xBB, 0xD5, 0xC2]), '第一章');
+    expect(d('big5', [0xA4, 0xA4, 0xA4, 0xE5]), '中文');
+    expect(d('Shift_JIS', [0x93, 0xFA, 0x96, 0x7B, 0x82, 0xD0, 0x82, 0xE7]), '日本ひら');
+    expect(d('euc-jp', [0xC6, 0xFC, 0xCB, 0xDC]), '日本');
+    expect(d('euc-kr', [0xC7, 0xD1, 0xB1, 0xB9, 0xBE, 0xEE, 0x20, 0xC1, 0xA6, 0x31, 0xC0, 0xE5]), '한국어 제1장');
+    expect(d('euc-kr', [0xC7, 0x41 - 1]), '\uFFFD@', reason: 'invalid pair: replacement, ASCII kept');
+    expect(d('windows-1252', [0x63, 0x61, 0x66, 0xE9, 0x80]), 'café€');
+    expect(() => d('klingon', [1]), throwsUnsupportedError);
+  });
+
+  test('round trip through the encoders too', () {
+    expect(decodeText(Uint8List.fromList(cs.gbk.encode('第一章 天才')), 'gbk'), '第一章 天才');
+    expect(decodeText(Uint8List.fromList(const big5.Big5Codec().encode('第一章 繁體')), 'big5'), '第一章 繁體');
+    expect(decodeText(Uint8List.fromList(cs.shiftJis.encode('第一章 ひらがな')), 'Shift_JIS'), '第一章 ひらがな');
+  });
+}

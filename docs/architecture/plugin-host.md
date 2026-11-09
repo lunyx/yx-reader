@@ -1,6 +1,6 @@
 # Plugin host
 
-> **Status:** the JS engine is **decided: [`jsf`](https://pub.dev/packages/jsf)**, behind our own adapter (user, Nov 9 2026; see the [evaluation](../evaluations/js-engine.md)). The design below is **implemented in `packages/plugin_host`** except the production host services (see its README).
+> **Status:** the JS engine is **decided: [`jsf`](https://pub.dev/packages/jsf)**, behind our own adapter (user, Nov 9 2026; see the [evaluation](../evaluations/js-engine.md)). The design below is **implemented**: `packages/plugin_host`, plus production host services in `packages/plugin_services`. The WebView-backed cookie store comes with the app.
 
 Runs LNReader's JavaScript plugins unchanged and exposes them to the rest of the app as a typed Dart API. The rest of the app never touches JS.
 
@@ -104,7 +104,7 @@ abstract interface class HostServices {
 }
 ```
 
-The production implementation of `fetch` applies the user agent and default headers, the shared cookie jar, session mirroring (credentials scoped to the plugin's site domain), per-site concurrency and rate limits, and Cloudflare detection, which tells the UI to open the WebView. It also owns `Accept-Encoding` and decompression, since plugins send headers like `Accept-Encoding: gzip, deflate` that the client must not pass through blindly.
+**Implemented in `packages/plugin_services`** (`AppHostServices`). The production implementation of `fetch` applies the user agent and default headers, the shared cookie jar, session mirroring (credentials scoped to the plugin's site domain), per-site concurrency and rate limits, and Cloudflare detection, which tells the UI to open the WebView. It also owns `Accept-Encoding` and decompression, since plugins send headers like `Accept-Encoding: gzip, deflate` that the client must not pass through blindly.
 
 ### 5. `PluginHost`: the app-facing API
 

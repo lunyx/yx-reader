@@ -7,3 +7,4 @@ environment:
 workspace:
   - packages/plugin_host
   - packages/storage
+  - packages/plugin_services

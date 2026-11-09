@@ -20,7 +20,7 @@ One Flutter codebase and one UI for every platform. No separate phone and deskto
 
 Chinese (and other CJK) sources are likely, especially with [web recipes and translation](ideas/web-recipes-and-translation.md). Keep these working:
 
-- **Encodings:** non-UTF-8 pages (GBK/GB2312/GB18030, Big5, Shift-JIS, EUC-JP, EUC-KR) are decoded on the Dart side. `urlencode` is the real package, so legacy-charset search URLs work. The compatibility-test redactor still refuses non-UTF-8 recordings and needs charset support when the first such plugin joins.
+- **Encodings:** non-UTF-8 pages (GBK/GB2312/GB18030, Big5, Shift-JIS, EUC-JP, EUC-KR) are decoded on the Dart side (`plugin_services` `decodeText`, tested against bytes from the standards). `urlencode` is the real package, so legacy-charset search URLs work. The compatibility-test redactor still refuses non-UTF-8 recordings and needs charset support when the first such plugin joins.
 - **Text handling:** text anchors and redaction already treat CJK runs (no spaces) as prose. Flutter handles CJK line breaking.
 - **Fonts:** reader fonts need a CJK fallback; bundled Latin fonts fall back to system CJK fonts.
 - **Name detection** in the [reading companion](ideas/reading-companion.md) relies on capitalization, which Chinese doesn't have. For CJK, use the translation glossary, word segmentation or AI extraction instead.
