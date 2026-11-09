@@ -1,0 +1,10 @@
+targets:
+  $default:
+    builders:
+      drift_dev:
+        options:
+          # Generated code is committed; keep it stable and strict.
+          store_date_time_values_as_text: false
+          named_parameters: true
+          write_from_json_string_constructor: false
+          skip_verification_code: true

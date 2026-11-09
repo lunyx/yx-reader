@@ -1,0 +1,96 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+import 'package:sqlite3/sqlite3.dart';
+import 'package:uuid/uuid.dart';
+
+import 'converters.dart';
+import 'daos/categories_dao.dart';
+import 'daos/downloads_dao.dart';
+import 'daos/library_dao.dart';
+import 'daos/maintenance_dao.dart';
+import 'daos/plugin_data_dao.dart';
+import 'daos/settings_dao.dart';
+import 'daos/sources_dao.dart';
+import 'tables/library.dart';
+import 'tables/local.dart';
+import 'tables/sources.dart';
+
+export 'tables/local.dart' show DownloadOrigin;
+
+part 'database.g.dart';
+
+typedef Clock = DateTime Function();
+typedef IdGenerator = String Function();
+
+DateTime _utcNow() => DateTime.now().toUtc();
+const _uuid = Uuid();
+String _uuidV7() => _uuid.v7();
+
+/// The app's local database. All access goes through the DAOs.
+@DriftDatabase(
+  tables: [
+    Novel,
+    ChapterState,
+    NovelSetting,
+    Category,
+    NovelCategory,
+    Repository,
+    InstalledPlugin,
+    Setting,
+    Chapter,
+    Download,
+    PluginStorage,
+    PluginWebStorage,
+    SiteSession,
+  ],
+  daos: [
+    LibraryDao,
+    CategoriesDao,
+    SourcesDao,
+    SettingsDao,
+    DownloadsDao,
+    PluginDataDao,
+    MaintenanceDao,
+  ],
+)
+class AppDatabase extends _$AppDatabase {
+  AppDatabase(super.e, {Clock clock = _utcNow, this.newId = _uuidV7}) : now = clock;
+
+  /// Opens (or creates) the database file on a background isolate, so queries
+  /// and writes never block the UI isolate.
+  factory AppDatabase.open(File file, {Clock clock = _utcNow}) =>
+      AppDatabase(NativeDatabase.createInBackground(file, setup: _configure), clock: clock);
+
+  /// In-memory database for tests.
+  factory AppDatabase.memory({Clock clock = _utcNow, IdGenerator newId = _uuidV7}) =>
+      AppDatabase(NativeDatabase.memory(setup: _configure), clock: clock, newId: newId);
+
+  /// Current time (UTC). Injectable for tests.
+  final Clock now;
+
+  /// New UUIDs for synced rows (v7: time-ordered, good for index locality).
+  final IdGenerator newId;
+
+  @override
+  int get schemaVersion => 1;
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+        onCreate: (m) => m.createAll(),
+        // Future schema changes go here, one step per version.
+      );
+
+  static void _configure(Database db) {
+    db.execute('PRAGMA journal_mode = WAL');
+    db.execute('PRAGMA synchronous = NORMAL');
+    db.execute('PRAGMA foreign_keys = ON');
+    db.execute('PRAGMA busy_timeout = 5000');
+  }
+}
+
+/// Shared helper for DAOs.
+extension DbTime on AppDatabase {
+  int nowMs() => const EpochMs().toSql(now());
+}

@@ -1,0 +1,115 @@
+import 'package:storage/storage.dart';
+import 'package:test/test.dart';
+
+import 'support.dart';
+
+void main() {
+  late TestEnv env;
+  setUp(() => env = setUpDb());
+
+  test('categories: ordering, rename, reorder, delete tombstones memberships', () async {
+    final c = env.db.categoriesDao;
+    final a = await c.createCategory(' Reading ');
+    final b = await c.createCategory('Done');
+    await c.renameCategory(b, 'Finished');
+    await c.reorderCategories([b, a]);
+    expect((await c.watchCategories().first).map((x) => (x.name, x.sort)), [('Finished', 0), ('Reading', 1)]);
+
+    final novel = await env.db.libraryDao.upsertNovel(novelInput('/n'));
+    await c.setNovelCategories(novel, {a, b});
+    await c.setNovelCategories(novel, {a});
+    expect(await c.categoriesOf(novel), {a});
+    await c.setNovelCategories(novel, {a, b}); // revives the tombstoned link
+    expect(await c.categoriesOf(novel), {a, b});
+    await c.deleteCategory(b);
+    expect(await c.categoriesOf(novel), {a});
+    expect((await c.watchCategories().first).map((x) => x.name), ['Reading']);
+  });
+
+  test('repositories and plugins', () async {
+    final s = env.db.sourcesDao;
+    await s.addRepository('https://repo/plugins.min.json');
+    await s.removeRepository('https://repo/plugins.min.json');
+    expect(await s.watchRepositories().first, isEmpty);
+    await s.addRepository('https://repo/plugins.min.json');
+    expect((await s.watchRepositories().first).single.enabled, isTrue);
+
+    await s.savePlugin(pluginId: 'anf.net', name: 'AllNovelFull', version: '2.3.5', code: 'v1');
+    env.advance(const Duration(days: 1));
+    await s.savePlugin(pluginId: 'anf.net', name: 'AllNovelFull', version: '2.3.6', code: 'v2');
+    final p = (await s.installedPluginById('anf.net'))!;
+    expect((p.version, p.code, p.installedAt), ('2.3.6', 'v2', DateTime.utc(2026, 11, 9, 12)));
+    await s.uninstallPlugin('anf.net');
+    expect(await s.installedPluginById('anf.net'), isNull);
+  });
+
+  test('settings round-trip JSON; novel settings are per key', () async {
+    final s = env.db.settingsDao;
+    await s.setSetting('reader.fontSize', 18);
+    await s.setSetting('theme', {'mode': 'amoled'});
+    expect(await s.getSetting('reader.fontSize'), 18);
+    expect(await s.getSetting('theme'), {'mode': 'amoled'});
+    await s.setSetting('theme', null);
+    expect(await s.getSetting('theme'), isNull);
+
+    final novel = await env.db.libraryDao.upsertNovel(novelInput('/n'));
+    await s.setNovelSetting(novel, 'chapterSort', 'desc');
+    await s.setNovelSetting(novel, 'showDownloadedOnly', true);
+    expect(await s.novelSettings(novel), {'chapterSort': 'desc', 'showDownloadedOnly': true});
+  });
+
+  test('downloads: manual is never downgraded; eviction offers only saved-as-read, oldest first', () async {
+    final d = env.db.downloadsDao;
+    final novel = await env.db.libraryDao.upsertNovel(novelInput('/n'));
+    Future<void> rec(String path, DownloadOrigin o, int size) =>
+        d.recordDownload(novelId: novel, chapterPath: path, filePath: 'f$path', sizeBytes: size, origin: o);
+    await rec('/1', DownloadOrigin.read, 100);
+    env.advance(const Duration(minutes: 1));
+    await rec('/2', DownloadOrigin.manual, 200);
+    env.advance(const Duration(minutes: 1));
+    await rec('/3', DownloadOrigin.read, 300);
+    await rec('/2', DownloadOrigin.read, 250); // re-saved when read: stays manual
+    expect((await d.downloadOf(novel, '/2'))!.origin, DownloadOrigin.manual);
+    expect(await d.totalSize(), 650);
+    expect(await d.totalSize(origin: DownloadOrigin.read), 400);
+    expect((await d.oldestReadDownloads(10)).map((r) => r.chapterPath), ['/1', '/3']);
+  });
+
+  test('plugin storage, web storage and site sessions', () async {
+    final p = env.db.pluginDataDao;
+    await p.writeStorage('wuxiaworld', {'a': '{"value":1}', 'b': '{"value":2}'});
+    await p.writeStorage('wuxiaworld', {'a': null, 'c': '{"value":3}'});
+    expect(await p.readStorage('wuxiaworld'), {'b': '{"value":2}', 'c': '{"value":3}'});
+
+    await p.saveWebStorage('wuxiaworld', local: {'oidc.user:x': '{"access_token":"t"}'});
+    expect((await p.readWebStorage('wuxiaworld')).local, {'oidc.user:x': '{"access_token":"t"}'});
+
+    await p.saveSession(pluginId: 'wuxiaworld', host: 'api2.wuxiaworld.com', header: 'Authorization', value: 'Bearer a');
+    await p.saveSession(pluginId: 'wuxiaworld', host: 'api2.wuxiaworld.com', header: 'authorization', value: 'Bearer b');
+    final sessions = await p.sessionsOf('wuxiaworld');
+    expect(sessions.map((s) => (s.header, s.value)), [('authorization', 'Bearer b')]);
+  });
+
+  test('cleanup removes stale browse-only novels and stale chapter caches, keeps the rest', () async {
+    final lib = env.db.libraryDao;
+    final browseOnly = await lib.upsertNovel(novelInput('/browse'));
+    final withHistory = await lib.upsertNovel(novelInput('/history'));
+    final inLibrary = await lib.upsertNovel(novelInput('/library'));
+    final recent = await lib.upsertNovel(novelInput('/recent'));
+    for (final id in [browseOnly, withHistory, inLibrary, recent]) {
+      await lib.replaceChapters(id, chapters(3, prefix: '/$id'));
+    }
+    await lib.setInLibrary(inLibrary, true);
+    await lib.savePosition(withHistory, '/$withHistory/0', anchor);
+    env.advance(const Duration(days: 31));
+    await lib.upsertNovel(novelInput('/recent')); // touched recently
+
+    final result = await env.db.maintenanceDao.cleanUp();
+    expect(await lib.novelById(browseOnly), isNull);
+    expect(await lib.novelById(withHistory), isNotNull, reason: 'has reading state');
+    expect((await lib.watchChapters(withHistory).first), isEmpty, reason: 'stale chapter cache dropped');
+    expect((await lib.watchChapters(inLibrary).first), hasLength(3));
+    expect((await lib.watchChapters(recent).first), hasLength(3));
+    expect(result, (novelsDeleted: 1, chapterListsDropped: 3));
+  });
+}

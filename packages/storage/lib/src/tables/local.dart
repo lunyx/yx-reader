@@ -1,0 +1,75 @@
+import 'package:drift/drift.dart';
+
+import '../converters.dart';
+import 'library.dart';
+
+/// The source's chapter list: a cache, replaced in one transaction on refresh.
+@TableIndex(name: 'chapter_order', columns: {#novelId, #page, #position})
+@DataClassName('ChapterRow')
+class Chapter extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get novelId => text().references(Novel, #id, onDelete: KeyAction.cascade)();
+  TextColumn get path => text()();
+  TextColumn get name => text()();
+  RealColumn get number => real().nullable()();
+  TextColumn get page => text().withDefault(const Constant('1'))();
+  IntColumn get position => integer()();
+  TextColumn get releaseTime => text().nullable()();
+  TextColumn get scanlator => text().nullable()();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+        {novelId, path},
+      ];
+}
+
+enum DownloadOrigin { manual, read }
+
+/// Index of downloaded chapter files (gzip-compressed HTML).
+@DataClassName('DownloadRow')
+class Download extends Table {
+  TextColumn get novelId => text().references(Novel, #id, onDelete: KeyAction.cascade)();
+  TextColumn get chapterPath => text()();
+  TextColumn get filePath => text()();
+  IntColumn get sizeBytes => integer()();
+  TextColumn get origin => textEnum<DownloadOrigin>()();
+  IntColumn get downloadedAt => integer().map(const EpochMs())();
+
+  @override
+  Set<Column> get primaryKey => {novelId, chapterPath};
+}
+
+@DataClassName('PluginStorageRow')
+class PluginStorage extends Table {
+  TextColumn get pluginId => text()();
+  TextColumn get key => text()();
+  TextColumn get item => text()();
+
+  @override
+  Set<Column> get primaryKey => {pluginId, key};
+}
+
+@DataClassName('PluginWebStorageRow')
+class PluginWebStorage extends Table {
+  TextColumn get pluginId => text()();
+  TextColumn get localStorage => text().nullable()();
+  TextColumn get sessionStorage => text().nullable()();
+  IntColumn get capturedAt => integer().map(const EpochMs())();
+
+  @override
+  Set<Column> get primaryKey => {pluginId};
+}
+
+/// Auth headers captured from a site's own requests (session mirroring).
+@DataClassName('SiteSessionRow')
+class SiteSession extends Table {
+  TextColumn get pluginId => text()();
+  TextColumn get host => text()();
+  TextColumn get header => text()();
+  TextColumn get value => text()();
+  IntColumn get capturedAt => integer().map(const EpochMs())();
+  IntColumn get expiresAt => integer().map(const EpochMs()).nullable()();
+
+  @override
+  Set<Column> get primaryKey => {pluginId, host, header};
+}

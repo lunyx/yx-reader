@@ -2,7 +2,8 @@ name: yx_reader_workspace
 publish_to: none
 
 environment:
-  sdk: ^3.9.0
+  sdk: ^3.11.0
 
 workspace:
   - packages/plugin_host
+  - packages/storage

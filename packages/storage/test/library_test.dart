@@ -1,0 +1,144 @@
+import 'package:storage/storage.dart';
+import 'package:test/test.dart';
+
+import 'support.dart';
+
+void main() {
+  late TestEnv env;
+  late LibraryDao lib;
+  setUp(() {
+    env = setUpDb();
+    lib = env.db.libraryDao;
+  });
+
+  test('foreign keys are enforced', () async {
+    final rows = await env.db.customSelect('PRAGMA foreign_keys').get();
+    expect(rows.single.data.values.single, 1);
+  });
+
+  group('novels', () {
+    test('upsert inserts once per source and refreshes metadata without touching user fields', () async {
+      final id = await lib.upsertNovel(novelInput('/n/1', name: 'First'));
+      await lib.setInLibrary(id, true);
+      env.advance(const Duration(hours: 1));
+      final again = await lib.upsertNovel(novelInput('/n/1', name: 'Renamed'));
+      expect(again, id);
+      final n = (await lib.novelById(id))!;
+      expect((n.name, n.inLibrary), ('Renamed', true));
+      expect(n.genres, ['Action']);
+      expect(n.addedAt, DateTime.utc(2026, 11, 9, 12));
+      expect(n.fetchedAt, DateTime.utc(2026, 11, 9, 13));
+      expect(await lib.upsertNovel(novelInput('/n/1', plugin: 'other')), isNot(id));
+    });
+  });
+
+  group('chapters and state', () {
+    late String id;
+    setUp(() async {
+      id = await lib.upsertNovel(novelInput('/n/1'));
+      await lib.replaceChapters(id, chapters(5));
+    });
+
+    test('refreshing the chapter list keeps reading state, including for removed chapters', () async {
+      await lib.setRead(id, ['/c/0', '/c/4'], read: true);
+      await lib.replaceChapters(id, chapters(4)); // /c/4 dropped by the source
+      final list = await lib.watchChapters(id).first;
+      expect(list.map((c) => c.read), [true, false, false, false]);
+      expect((await lib.stateOf(id, '/c/4'))!.read, isTrue, reason: 'state survives removal');
+    });
+
+    test('chapters come back in numeric page order, then position', () async {
+      await lib.replaceChapters(id, chapters(25, perPage: 10)); // pages 1..3; '10' must sort after '2'
+      final pages = (await lib.watchChapters(id).first).map((c) => c.chapter.page).toList();
+      final sorted = List<String>.of(pages)..sort((a, b) => int.parse(a).compareTo(int.parse(b)));
+      expect(pages.first, '1');
+      expect(pages.last, '3');
+      expect(pages, sorted);
+    });
+
+    test('mark previous read, bookmarks', () async {
+      await lib.markPreviousRead(id, '/c/3');
+      await lib.setBookmark(id, '/c/1', bookmarked: true);
+      final list = await lib.watchChapters(id).first;
+      expect(list.map((c) => c.read), [true, true, true, false, false]);
+      expect(list.map((c) => c.bookmarked), [false, true, false, false, false]);
+    });
+
+    test('savePosition stores the anchor, stamps last read, and read is sticky', () async {
+      await lib.savePosition(id, '/c/2', anchor, read: true);
+      env.advance(const Duration(minutes: 5));
+      const earlier = TextAnchor(offset: 10, length: 4000, prefix: 'p', suffix: 's');
+      await lib.savePosition(id, '/c/2', earlier); // re-reading from the top
+      final s = (await lib.stateOf(id, '/c/2'))!;
+      expect(TextAnchor.fromRow(s), earlier, reason: 'position is last write wins');
+      expect(s.read, isTrue, reason: 'read stays set');
+      expect(s.lastReadAt, DateTime.utc(2026, 11, 9, 12, 5));
+    });
+
+    test('continue reading is the most recently read chapter', () async {
+      expect(await lib.continueReading(id), isNull);
+      await lib.savePosition(id, '/c/3', anchor);
+      env.advance(const Duration(minutes: 1));
+      await lib.savePosition(id, '/c/1', anchor);
+      expect((await lib.continueReading(id))!.chapterPath, '/c/1');
+    });
+
+    test('time spent accumulates', () async {
+      await lib.addTimeSpent(id, '/c/0', const Duration(seconds: 30));
+      await lib.addTimeSpent(id, '/c/0', const Duration(seconds: 45));
+      expect((await lib.stateOf(id, '/c/0'))!.timeSpentMs, 75000);
+    });
+  });
+
+  test('history lists the latest chapter per novel, newest first, and can be cleared', () async {
+    final a = await lib.upsertNovel(novelInput('/a', name: 'A'));
+    final b = await lib.upsertNovel(novelInput('/b', name: 'B'));
+    await lib.replaceChapters(a, chapters(3, prefix: '/a'));
+    await lib.savePosition(a, '/a/0', anchor);
+    env.advance(const Duration(minutes: 1));
+    await lib.savePosition(b, '/b/9', anchor); // not in any cached list
+    env.advance(const Duration(minutes: 1));
+    await lib.savePosition(a, '/a/2', anchor);
+    final history = await lib.watchHistory().first;
+    expect(history.map((h) => (h.novel.name, h.state.chapterPath, h.chapterName)),
+        [('A', '/a/2', 'Chapter 3'), ('B', '/b/9', null)]);
+    await lib.clearHistory(novelId: a);
+    expect((await lib.watchHistory().first).map((h) => h.novel.name), ['B']);
+  });
+
+  test('library view counts unread and downloaded chapters and filters by category', () async {
+    final a = await lib.upsertNovel(novelInput('/a', name: 'Alpha'));
+    final b = await lib.upsertNovel(novelInput('/b', name: 'beta'));
+    await lib.upsertNovel(novelInput('/c', name: 'Not in library'));
+    for (final id in [a, b]) {
+      await lib.setInLibrary(id, true);
+    }
+    await lib.replaceChapters(a, chapters(10, prefix: '/a'));
+    await lib.setRead(a, ['/a/0', '/a/1', '/a/2'], read: true);
+    await env.db.downloadsDao.recordDownload(
+        novelId: a, chapterPath: '/a/5', filePath: 'f', sizeBytes: 10, origin: DownloadOrigin.manual);
+    final cat = await env.db.categoriesDao.createCategory('Cultivation');
+    await env.db.categoriesDao.setNovelCategories(b, {cat});
+
+    final all = await lib.watchLibrary().first;
+    expect(all.map((n) => (n.novel.name, n.total, n.unread, n.downloaded)),
+        [('Alpha', 10, 7, 1), ('beta', 0, 0, 0)]);
+    expect((await lib.watchLibrary(categoryId: cat).first).map((n) => n.novel.name), ['beta']);
+    expect((await lib.watchLibrary(uncategorized: true).first).map((n) => n.novel.name), ['Alpha']);
+  });
+
+  test('watchers update when state changes', () async {
+    final id = await lib.upsertNovel(novelInput('/n'));
+    await lib.replaceChapters(id, chapters(2));
+    final seen = <List<bool>>[];
+    final sub = lib.watchChapters(id).listen((l) => seen.add(l.map((c) => c.read).toList()));
+    await pumpEvents();
+    await lib.setRead(id, ['/c/1'], read: true);
+    await pumpEvents();
+    await sub.cancel();
+    expect(seen.first, [false, false]);
+    expect(seen.last, [false, true]);
+  });
+}
+
+Future<void> pumpEvents() => Future<void>.delayed(const Duration(milliseconds: 50));

@@ -1,6 +1,6 @@
 # Database schema (v1 proposal)
 
-> **Status: proposal for review** (Nov 9 2026). Implements the model in [local data](local-data.md). Written as SQLite DDL for review; the code will define it with drift.
+> **Status: implemented** in `packages/storage` (schema v1, Nov 9 2026), reviewed with the user. Implements the model in [local data](local-data.md). Shown as SQLite DDL; the code defines it with drift. Ids are UUID v7 (time-ordered).
 
 Conventions:
 - Times are `INTEGER` Unix milliseconds, UTC. Booleans are `INTEGER` 0/1.
