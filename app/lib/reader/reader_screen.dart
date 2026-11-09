@@ -1,0 +1,624 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:storage/storage.dart';
+
+import '../core/services.dart';
+import '../core/widgets.dart';
+import '../settings/app_settings.dart';
+import '../settings/settings_screen.dart';
+import 'content.dart';
+
+/// One continuous column across chapters (see docs/architecture/reader.md):
+/// previous and next chapters preloaded, tap zones page by a screenful snapped
+/// to a line, a chapter is marked read once the next chapter's text is visible,
+/// and the position is saved as a text anchor.
+class ReaderScreen extends ConsumerStatefulWidget {
+  const ReaderScreen({super.key, required this.novelId, required this.chapterPath});
+  final String novelId;
+  final String chapterPath;
+
+  @override
+  ConsumerState<ReaderScreen> createState() => _ReaderScreenState();
+}
+
+class _Loaded {
+  ChapterContent? content;
+  String? html;
+  Object? error;
+  bool savedAsRead = false;
+}
+
+typedef _BlockId = (int chapter, int block);
+
+class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBindingObserver {
+  final _scroll = ScrollController();
+  final _centerKey = GlobalKey(debugLabel: 'reader-center');
+  final _viewportKey = GlobalKey(debugLabel: 'reader-viewport');
+  final _blocks = <_BlockId, _BlockViewState>{};
+  final _loaded = <int, _Loaded>{};
+
+  NovelRow? _novel;
+  List<ChapterWithState> _chapters = const [];
+  late int _start; // chapter the column is centred on
+  var _startBlock = 0; // first block of the centre sliver
+  var _startInBlock = 0; // character offset to restore inside it
+  var _current = -1;
+  var _chrome = false;
+  Object? _error;
+  Timer? _saveTimer;
+  DateTime _lastUpdate = DateTime(0);
+  final _readMarked = <int>{};
+  final _spent = Stopwatch();
+
+  AppServices get _services => ref.read(servicesProvider);
+  ReaderSettings get _settings => ref.read(readerSettingsProvider).value ?? const ReaderSettings();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    _open();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _saveTimer?.cancel();
+    _save();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+      _save();
+      _spent.stop();
+    } else if (state == AppLifecycleState.resumed) {
+      _spent.start();
+    }
+  }
+
+  // --- loading ---
+
+  Future<void> _open() async {
+    try {
+      final lib = _services.db.libraryDao;
+      _novel = await lib.novelById(widget.novelId);
+      _chapters = await lib.watchChapters(widget.novelId).first;
+      _start = math.max(0, _chapters.indexWhere((c) => c.chapter.path == widget.chapterPath));
+      final state = await lib.stateOf(widget.novelId, widget.chapterPath);
+      await _ensure(_start);
+      final content = _loaded[_start]?.content;
+      final anchor = state == null ? null : TextAnchor.fromRow(state);
+      if (content != null && anchor != null) {
+        final offset = _resolveAnchor(content, anchor);
+        final located = content.locate(offset);
+        _startBlock = located.$1;
+        _startInBlock = located.$2;
+      }
+      _current = _start;
+      _spent.start();
+      if (mounted) setState(() {});
+      unawaited(_onBecameCurrent(_start));
+      unawaited(_ensure(_start + 1));
+      unawaited(_ensure(_start - 1));
+      WidgetsBinding.instance.addPostFrameCallback((_) => _restoreWithinBlock());
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  Future<void> _ensure(int index) async {
+    if (index < 0 || index >= _chapters.length || _loaded.containsKey(index)) return;
+    final slot = _loaded[index] = _Loaded();
+    try {
+      final html = await _services.novels.chapterHtml(_novel!, _chapters[index].chapter.path);
+      slot
+        ..html = html
+        ..content = cleanChapter(html)
+        ..savedAsRead = _chapters[index].downloaded;
+    } catch (e) {
+      slot.error = e;
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _retry(int index) {
+    _loaded.remove(index);
+    _ensure(index);
+  }
+
+  /// Offset for a saved anchor: as stored if the text still matches, else
+  /// where its quote is found, else the same fraction of the way in.
+  static int _resolveAnchor(ChapterContent c, TextAnchor a) {
+    final t = c.normalizedText;
+    bool matchesAt(int o) =>
+        o >= 0 && o <= t.length && t.substring(math.max(0, o - a.prefix.length), o) == a.prefix && t.startsWith(a.suffix, o);
+    if (matchesAt(a.offset)) return a.offset;
+    final quote = a.prefix + a.suffix;
+    if (quote.isNotEmpty) {
+      final at = t.indexOf(quote);
+      if (at >= 0) return at + a.prefix.length;
+    }
+    return (a.fraction * t.length).round().clamp(0, t.length);
+  }
+
+  // --- position tracking ---
+
+  Rect? _viewportRect() {
+    final box = _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  /// The block at the top of the viewport and the text offset within it.
+  ({int chapter, int block, int inBlock})? _topPosition() {
+    final vp = _viewportRect();
+    if (vp == null) return null;
+    final y = vp.top + 1;
+    _BlockViewState? best;
+    Rect? bestRect;
+    for (final s in _blocks.values) {
+      final r = s.globalRect();
+      if (r == null || s.blockIndex < 0) continue;
+      if (r.top <= y && r.bottom > y) {
+        best = s;
+        bestRect = r;
+        break;
+      }
+      if (r.top > y && (bestRect == null || r.top < bestRect.top)) {
+        best = s;
+        bestRect = r;
+      }
+    }
+    if (best == null) return null;
+    return (chapter: best.chapterIndex, block: best.blockIndex, inBlock: best.textOffsetAt(y));
+  }
+
+  void _onScroll() {
+    final now = DateTime.now();
+    if (now.difference(_lastUpdate) < const Duration(milliseconds: 200)) return;
+    _lastUpdate = now;
+    _updateAfterLayout();
+  }
+
+  /// Scroll notifications arrive before the new layout; measure after it.
+  void _updateAfterLayout() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _updateCurrent();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _updateCurrent() {
+    final top = _topPosition();
+    if (top == null) return;
+    final vp = _viewportRect()!;
+    // Read rule: the next chapter's text is visible.
+    final nextVisible = _blocks.values.any((s) {
+      if (s.chapterIndex != top.chapter + 1 || s.blockIndex < 0) return false;
+      final r = s.globalRect();
+      return r != null && r.top < vp.bottom && r.bottom > vp.top;
+    });
+    if (nextVisible) _markRead([top.chapter]);
+    if (top.chapter != _current) {
+      final previous = _current;
+      if (top.chapter > previous && previous >= 0) _markRead([for (var i = previous; i < top.chapter; i++) i]);
+      _save(); // closes out the previous chapter
+      setState(() => _current = top.chapter);
+      _onBecameCurrent(top.chapter);
+    }
+  }
+
+  Future<void> _onBecameCurrent(int index) async {
+    unawaited(_ensure(index + 1));
+    unawaited(_ensure(index - 1));
+    final slot = _loaded[index];
+    if (slot != null && !slot.savedAsRead && slot.html != null && _settings.saveChaptersAsRead) {
+      slot.savedAsRead = true;
+      await _services.novels.saveChapter(widget.novelId, _chapters[index].chapter.path, slot.html!, DownloadOrigin.read);
+    }
+    _save();
+  }
+
+  void _markRead(List<int> indices) {
+    final fresh = indices.where((i) => i >= 0 && i < _chapters.length && _readMarked.add(i)).toList();
+    if (fresh.isEmpty) return;
+    _services.db.libraryDao.setRead(widget.novelId, fresh.map((i) => _chapters[i].chapter.path), read: true);
+  }
+
+  void _scheduleSave() {
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 800), _save);
+  }
+
+  void _save() {
+    final top = _topPosition();
+    if (top == null) return;
+    final content = _loaded[top.chapter]?.content;
+    if (content == null || content.blocks.isEmpty) return;
+    final offset = (content.starts[top.block] + top.inBlock).clamp(0, content.length);
+    final t = content.normalizedText;
+    final lib = _services.db.libraryDao;
+    final path = _chapters[top.chapter].chapter.path;
+    lib.savePosition(
+      widget.novelId,
+      path,
+      TextAnchor(
+        offset: offset,
+        length: t.length,
+        prefix: t.substring(math.max(0, offset - 32), offset),
+        suffix: t.substring(offset, math.min(t.length, offset + 32)),
+      ),
+    );
+    if (_spent.elapsedMilliseconds > 1000) {
+      lib.addTimeSpent(widget.novelId, path, _spent.elapsed);
+      _spent.reset();
+    }
+  }
+
+  /// After the first layout, scroll inside the centre block to the saved character.
+  void _restoreWithinBlock() {
+    if (_startInBlock <= 0 || !_scroll.hasClients) return;
+    final s = _blocks[(_start, _startBlock)];
+    final dy = s?.offsetOfText(_startInBlock);
+    if (dy != null && dy > 0) _scroll.jumpTo(_scroll.offset + dy);
+  }
+
+  // --- paging ---
+
+  double get _lineHeight => _settings.fontSize * _settings.lineHeight;
+
+  /// Moves by a screenful, snapped so the first new line is fully visible.
+  Future<void> _page(int direction) async {
+    final vp = _viewportRect();
+    if (vp == null || !_scroll.hasClients) return;
+    final step = vp.height - _lineHeight;
+    var delta = step * direction;
+    if (direction > 0) {
+      // The line crossing the bottom edge becomes the new top line.
+      final edge = vp.bottom - 1;
+      for (final s in _blocks.values) {
+        final r = s.globalRect();
+        if (r == null || r.top > edge || r.bottom <= edge) continue;
+        final lineTop = s.lineTopAt(edge);
+        if (lineTop != null && lineTop - vp.top > _lineHeight) delta = lineTop - vp.top;
+        break;
+      }
+    }
+    final target = (_scroll.offset + delta).clamp(_scroll.position.minScrollExtent, _scroll.position.maxScrollExtent);
+    await _scroll.animateTo(target, duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
+    _updateAfterLayout();
+    _scheduleSave();
+  }
+
+  void _onTapUp(TapUpDetails d, double width) {
+    final x = d.localPosition.dx / width;
+    if (x < 1 / 3) {
+      _page(-1);
+    } else if (x > 2 / 3) {
+      _page(1);
+    } else {
+      setState(() => _chrome = !_chrome);
+      SystemChrome.setEnabledSystemUIMode(_chrome ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky);
+    }
+  }
+
+  void _jumpToChapter(int index) {
+    if (index < 0 || index >= _chapters.length) return;
+    _save();
+    Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
+      builder: (_) => ReaderScreen(novelId: widget.novelId, chapterPath: _chapters[index].chapter.path),
+    ));
+  }
+
+  // --- building ---
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = ref.watch(readerSettingsProvider).value ?? const ReaderSettings();
+    final theme = settings.theme;
+    if (_error != null) {
+      return Scaffold(appBar: AppBar(), body: ErrorRetry(error: _error!, onRetry: () => setState(() => _error = null)));
+    }
+    if (_novel == null || !_loaded.containsKey(_start) || (_loaded[_start]!.content == null && _loaded[_start]!.error == null)) {
+      return Scaffold(backgroundColor: theme.background, body: const Center(child: CircularProgressIndicator()));
+    }
+    final style = TextStyle(
+      color: theme.text,
+      fontSize: settings.fontSize,
+      height: settings.lineHeight,
+      fontFamily: settings.serif ? 'serif' : null,
+    );
+    final indices = _loaded.keys.toList()..sort();
+    final before = indices.where((i) => i < _start).toList();
+    final after = indices.where((i) => i > _start).toList();
+    final title = _current >= 0 && _current < _chapters.length ? _chapters[_current].chapter.name : '';
+
+    return Scaffold(
+      backgroundColor: theme.background,
+      body: LayoutBuilder(builder: (context, c) {
+        final columnWidth = math.min(c.maxWidth, settings.maxLineChars * settings.fontSize * 0.55 + settings.horizontalPadding * 2);
+        Widget column(Widget child) => Center(child: SizedBox(width: columnWidth, child: child));
+        return Stack(children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (d) => _onTapUp(d, c.maxWidth),
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (n) {
+                if (n is ScrollUpdateNotification) _onScroll();
+                if (n is ScrollEndNotification) {
+                  _updateAfterLayout();
+                  _scheduleSave();
+                }
+                return false;
+              },
+              child: SizedBox.expand(
+                key: _viewportKey,
+                child: ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(context).copyWith(
+                    scrollbars: false,
+                    dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.mouse, PointerDeviceKind.stylus, PointerDeviceKind.trackpad},
+                  ),
+                  child: CustomScrollView(
+                    controller: _scroll,
+                    center: _centerKey,
+                    scrollCacheExtent: ScrollCacheExtent.pixels(c.maxHeight * 1.5),
+                    physics: settings.disableScrolling ? const NeverScrollableScrollPhysics() : null,
+                    slivers: [
+                      for (final i in before) _chapterSliver(i, 0, style, settings, column, withHeader: true),
+                      // The start chapter is split so its saved block sits at the scroll origin.
+                      _chapterSliver(_start, 0, style, settings, column, withHeader: true, endBlock: _startBlock, key: null),
+                      _chapterSliver(_start, _startBlock, style, settings, column, withHeader: false, key: _centerKey),
+                      for (final i in after) _chapterSliver(i, 0, style, settings, column, withHeader: true),
+                      if (after.isEmpty || after.last == _chapters.length - 1) SliverToBoxAdapter(child: _EndMarker(color: theme.text)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (_chrome) _Chrome(
+            title: title,
+            onBack: () => Navigator.of(context).maybePop(),
+            onPrevious: _current > 0 ? () => _jumpToChapter(_current - 1) : null,
+            onNext: _current < _chapters.length - 1 ? () => _jumpToChapter(_current + 1) : null,
+            onSettings: () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              builder: (_) => Consumer(builder: (context, ref, _) {
+                final s = ref.watch(readerSettingsProvider).value ?? const ReaderSettings();
+                return SafeArea(child: SingleChildScrollView(child: ReaderSettingsControls(settings: s, onChanged: (v) => saveReaderSettings(ref, v))));
+              }),
+            ),
+          ),
+        ]);
+      }),
+    );
+  }
+
+  Widget _chapterSliver(int index, int fromBlock, TextStyle style, ReaderSettings settings, Widget Function(Widget) column,
+      {required bool withHeader, int? endBlock, Key? key}) {
+    final slot = _loaded[index]!;
+    final name = _chapters[index].chapter.name;
+    final content = slot.content;
+    if (content == null) {
+      return SliverToBoxAdapter(
+        key: key,
+        child: column(SizedBox(
+          height: 240,
+          child: slot.error != null
+              ? ErrorRetry(error: slot.error!, onRetry: () => setState(() => _retry(index)))
+              : const Center(child: CircularProgressIndicator()),
+        )),
+      );
+    }
+    final end = endBlock ?? content.blocks.length;
+    final count = math.max(0, end - fromBlock) + (withHeader ? 1 : 0);
+    return SliverList.builder(
+      key: key,
+      itemCount: count,
+      itemBuilder: (_, i) {
+        if (withHeader && i == 0) {
+          return column(_ChapterHeader(title: name, color: style.color!, padding: settings.horizontalPadding));
+        }
+        final b = fromBlock + i - (withHeader ? 1 : 0);
+        return column(_BlockView(
+          key: ValueKey((index, b)),
+          registry: _blocks,
+          chapterIndex: index,
+          blockIndex: b,
+          block: content.blocks[b],
+          style: style,
+          settings: settings,
+        ));
+      },
+    );
+  }
+}
+
+class _BlockView extends StatefulWidget {
+  const _BlockView({super.key, required this.registry, required this.chapterIndex, required this.blockIndex, required this.block, required this.style, required this.settings});
+  final Map<_BlockId, _BlockViewState> registry;
+  final int chapterIndex, blockIndex;
+  final Block block;
+  final TextStyle style;
+  final ReaderSettings settings;
+
+  @override
+  State<_BlockView> createState() => _BlockViewState();
+}
+
+class _BlockViewState extends State<_BlockView> {
+  final _textKey = GlobalKey();
+  var _showImage = false;
+
+  int get chapterIndex => widget.chapterIndex;
+  int get blockIndex => widget.blockIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.registry[(chapterIndex, blockIndex)] = this;
+  }
+
+  @override
+  void dispose() {
+    if (identical(widget.registry[(chapterIndex, blockIndex)], this)) widget.registry.remove((chapterIndex, blockIndex));
+    super.dispose();
+  }
+
+  Rect? globalRect() {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  RenderParagraph? get _paragraph {
+    final ro = _textKey.currentContext?.findRenderObject();
+    return ro is RenderParagraph && ro.attached ? ro : null;
+  }
+
+  /// Character offset in this block at global y.
+  int textOffsetAt(double globalY) {
+    final p = _paragraph;
+    if (p == null) return 0;
+    final local = p.globalToLocal(Offset(0, globalY));
+    if (local.dy <= 0) return 0;
+    return p.getPositionForOffset(Offset(1, local.dy)).offset.clamp(0, widget.block.text.length);
+  }
+
+  /// Top of the line containing global y, in global coordinates.
+  double? lineTopAt(double globalY) {
+    final p = _paragraph;
+    if (p == null) return null;
+    final local = p.globalToLocal(Offset(0, globalY));
+    final pos = p.getPositionForOffset(Offset(1, local.dy));
+    final caretTop = p.getOffsetForCaret(pos, Rect.zero).dy;
+    return p.localToGlobal(Offset(0, caretTop)).dy;
+  }
+
+  /// Distance from this block's top to the line holding [offset].
+  double? offsetOfText(int offset) {
+    final p = _paragraph;
+    final box = context.findRenderObject() as RenderBox?;
+    if (p == null || box == null) return null;
+    final caret = p.getOffsetForCaret(TextPosition(offset: offset), Rect.zero).dy;
+    return p.localToGlobal(Offset(0, caret)).dy - box.localToGlobal(Offset.zero).dy;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.settings;
+    final pad = EdgeInsets.fromLTRB(s.horizontalPadding, 0, s.horizontalPadding, s.fontSize * s.paragraphSpacing);
+    return switch (widget.block) {
+      SceneBreak() => Padding(
+          padding: pad.copyWith(top: s.fontSize * 0.5),
+          child: Center(child: Text('* * *', style: widget.style.copyWith(color: widget.style.color!.withValues(alpha: 0.6)))),
+        ),
+      ImageBlock(:final src) => Padding(
+          padding: pad,
+          child: _showImage
+              ? Image.network(src, errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined))
+              : OutlinedButton.icon(onPressed: () => setState(() => _showImage = true), icon: const Icon(Icons.image_outlined), label: const Text('Show image')),
+        ),
+      final TextBlock b => Padding(
+          padding: pad.copyWith(left: b.kind == TextKind.quote || b.kind == TextKind.listItem ? s.horizontalPadding + s.fontSize : null),
+          child: RichText(
+            key: _textKey,
+            textAlign: s.justify && b.kind == TextKind.paragraph ? TextAlign.justify : TextAlign.start,
+            text: TextSpan(
+              style: b.kind == TextKind.heading
+                  ? widget.style.copyWith(fontWeight: FontWeight.bold, fontSize: widget.style.fontSize! * (b.level <= 2 ? 1.3 : 1.15))
+                  : b.kind == TextKind.quote
+                      ? widget.style.copyWith(fontStyle: FontStyle.italic)
+                      : widget.style,
+              children: [
+                if (b.kind == TextKind.listItem) const TextSpan(text: ''),
+                for (final r in b.runs)
+                  TextSpan(
+                    text: r.text,
+                    style: TextStyle(
+                      fontWeight: r.bold ? FontWeight.bold : null,
+                      fontStyle: r.italic ? FontStyle.italic : null,
+                      decoration: TextDecoration.combine([if (r.underline) TextDecoration.underline, if (r.strike) TextDecoration.lineThrough]),
+                      fontSize: r.sup || r.sub ? widget.style.fontSize! * 0.7 : null,
+                      fontFeatures: [if (r.sup) const FontFeature.superscripts(), if (r.sub) const FontFeature.subscripts()],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+    };
+  }
+}
+
+class _ChapterHeader extends StatelessWidget {
+  const _ChapterHeader({required this.title, required this.color, required this.padding});
+  final String title;
+  final Color color;
+  final double padding;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.fromLTRB(padding, 48, padding, 24),
+        child: Column(children: [
+          Divider(color: color.withValues(alpha: 0.25)),
+          const SizedBox(height: 16),
+          Text(title, textAlign: TextAlign.center, style: TextStyle(color: color.withValues(alpha: 0.75), fontSize: 15, fontWeight: FontWeight.w600)),
+        ]),
+      );
+}
+
+class _EndMarker extends StatelessWidget {
+  const _EndMarker({required this.color});
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 64),
+        child: Center(child: Text('No more chapters yet', style: TextStyle(color: color.withValues(alpha: 0.6)))),
+      );
+}
+
+class _Chrome extends StatelessWidget {
+  const _Chrome({required this.title, required this.onBack, required this.onPrevious, required this.onNext, required this.onSettings});
+  final String title;
+  final VoidCallback onBack;
+  final VoidCallback? onPrevious, onNext;
+  final VoidCallback onSettings;
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        Material(
+          elevation: 2,
+          child: SafeArea(
+            bottom: false,
+            child: ListTile(
+              leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: onBack),
+              title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
+        ),
+        const Spacer(),
+        Material(
+          elevation: 2,
+          child: SafeArea(
+            top: false,
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+              IconButton(icon: const Icon(Icons.skip_previous), tooltip: 'Previous chapter', onPressed: onPrevious),
+              IconButton(icon: const Icon(Icons.text_fields), tooltip: 'Reader settings', onPressed: onSettings),
+              IconButton(icon: const Icon(Icons.skip_next), tooltip: 'Next chapter', onPressed: onNext),
+            ]),
+          ),
+        ),
+      ]);
+}

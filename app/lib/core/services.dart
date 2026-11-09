@@ -1,0 +1,84 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:plugin_host/plugin_host.dart';
+import 'package:plugin_services/plugin_services.dart';
+import 'package:storage/storage.dart';
+
+import '../novel/novel_service.dart';
+import '../sources/plugin_manager.dart';
+import 'user_agent.dart';
+import 'webview_cookie_store.dart';
+
+export 'package:plugin_services/plugin_services.dart' show CookieStore, MemoryCookieStore;
+
+/// Everything long-lived, created once at startup.
+class AppServices {
+  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges);
+
+  final AppDatabase db;
+  final PluginHost host;
+  final AppHostServices hostServices;
+  final SessionStore sessions;
+  final PluginManager plugins;
+  final NovelService novels;
+
+  /// Cloudflare challenges hit by plugin requests (the UI offers the WebView).
+  final Stream<CloudflareChallenge> challenges;
+
+  String get userAgent => defaultUserAgent();
+
+  static Future<AppServices> start() async {
+    final dataDir = await getApplicationSupportDirectory();
+    return create(
+      db: AppDatabase.open(File('${dataDir.path}/yx_reader.db')),
+      dataDir: dataDir,
+      cookies: WebViewCookieStore(),
+    );
+  }
+
+  /// Wires the services together; [start] uses device paths, tests pass their own.
+  static Future<AppServices> create({
+    required AppDatabase db,
+    required Directory dataDir,
+    required CookieStore cookies,
+    bool scheduleCleanup = true,
+  }) async {
+    final challenges = StreamController<CloudflareChallenge>.broadcast();
+    final http = PluginHttpClient(
+      cookies: cookies,
+      userAgent: defaultUserAgent,
+      onChallenge: challenges.add,
+    );
+    final sessions = SessionStore(db.pluginDataDao);
+    PluginHost? hostRef;
+    final hostServices = AppHostServices(
+      db: db,
+      http: http,
+      sessions: sessions,
+      siteOf: (id) => hostRef?.metadata(id)?.site,
+    );
+    final host = hostRef = await PluginHost.start(services: hostServices);
+    final plugins = PluginManager(db: db, host: host, http: http);
+    final novels = NovelService(db: db, plugins: plugins, downloadsDir: Directory('${dataDir.path}/downloads'));
+    if ((await db.sourcesDao.watchRepositories().first).isEmpty) {
+      await db.sourcesDao.addRepository(PluginManager.officialRepository);
+    }
+    if (scheduleCleanup) {
+      // Background cleanup shortly after start (see docs/architecture/schema.md).
+      Timer(const Duration(minutes: 1), () => db.maintenanceDao.cleanUp());
+    }
+    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream);
+  }
+
+  Future<void> dispose() async {
+    await host.dispose();
+    await hostServices.dispose();
+    await db.close();
+  }
+}
+
+/// Overridden in main() with the started services.
+final servicesProvider = Provider<AppServices>((ref) => throw UnimplementedError('servicesProvider not overridden'));

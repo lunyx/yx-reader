@@ -5,6 +5,7 @@ environment:
   sdk: ^3.11.0
 
 workspace:
+  - app
   - packages/plugin_host
   - packages/storage
   - packages/plugin_services

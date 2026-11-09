@@ -1,0 +1,225 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:plugin_host/plugin_host.dart';
+
+import '../core/services.dart';
+import '../core/widgets.dart';
+import '../router.dart';
+
+/// A source's popular / latest list or search results, with endless scrolling.
+class BrowseSourceScreen extends ConsumerStatefulWidget {
+  const BrowseSourceScreen({super.key, required this.pluginId});
+  final String pluginId;
+
+  @override
+  ConsumerState<BrowseSourceScreen> createState() => _BrowseSourceScreenState();
+}
+
+class _BrowseSourceScreenState extends ConsumerState<BrowseSourceScreen> {
+  final _novels = <NovelItem>[];
+  final _seen = <String>{};
+  PluginMetadata? _meta;
+  var _page = 0;
+  var _loading = false;
+  var _end = false;
+  var _latest = false;
+  String? _search;
+  Object? _error;
+  var _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _reset();
+  }
+
+  void _reset() {
+    _generation++;
+    _novels.clear();
+    _seen.clear();
+    _page = 0;
+    _end = false;
+    _error = null;
+    _loadMore();
+  }
+
+  Future<void> _loadMore() async {
+    if (_loading || _end) return;
+    final generation = _generation;
+    setState(() => _loading = true);
+    final services = ref.read(servicesProvider);
+    try {
+      _meta ??= await services.plugins.ensureLoaded(widget.pluginId);
+      final page = _page + 1;
+      final items = _search != null
+          ? await services.host.searchNovels(widget.pluginId, _search!, page)
+          : await services.host.popularNovels(widget.pluginId, page, showLatest: _latest);
+      if (generation != _generation || !mounted) return;
+      final fresh = items.where((n) => _seen.add(n.path)).toList();
+      setState(() {
+        _page = page;
+        _novels.addAll(fresh);
+        _end = fresh.isEmpty;
+      });
+    } catch (e) {
+      if (generation == _generation && mounted) setState(() => _error = e);
+    } finally {
+      if (generation == _generation && mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final services = ref.watch(servicesProvider);
+    final headers = _meta?.imageRequestInit.headers ?? const <String, String>{};
+    return Scaffold(
+      appBar: AppBar(
+        title: _SearchTitle(
+          title: _meta?.name ?? widget.pluginId,
+          onSearch: (q) {
+            _search = q.isEmpty ? null : q;
+            _reset();
+          },
+        ),
+        actions: [
+          if (_meta != null)
+            IconButton(
+              icon: const Icon(Icons.public),
+              tooltip: 'Open in browser',
+              onPressed: () => context.push(webViewLocation(_meta!.site, pluginId: widget.pluginId)),
+            ),
+        ],
+      ),
+      body: Column(children: [
+        if (_search == null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: SegmentedButton<bool>(
+              segments: const [ButtonSegment(value: false, label: Text('Popular')), ButtonSegment(value: true, label: Text('Latest'))],
+              selected: {_latest},
+              onSelectionChanged: (s) {
+                _latest = s.first;
+                _reset();
+              },
+            ),
+          ),
+        Expanded(
+          child: _novels.isEmpty && _error != null
+              ? ErrorRetry(
+                  error: _error!,
+                  onRetry: _reset,
+                  extra: _meta == null
+                      ? null
+                      : OutlinedButton(
+                          onPressed: () => context.push(webViewLocation(_meta!.site, pluginId: widget.pluginId)),
+                          child: const Text('Open in browser'),
+                        ),
+                )
+              : LayoutBuilder(builder: (context, c) {
+                  return NotificationListener<ScrollNotification>(
+                    onNotification: (n) {
+                      if (n.metrics.extentAfter < 600) _loadMore();
+                      return false;
+                    },
+                    child: GridView.builder(
+                      padding: const EdgeInsets.all(8),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: gridColumns(c.maxWidth),
+                        childAspectRatio: 0.62,
+                        crossAxisSpacing: 8,
+                        mainAxisSpacing: 8,
+                      ),
+                      itemCount: _novels.length + (_loading ? 1 : 0),
+                      itemBuilder: (_, i) {
+                        if (i >= _novels.length) return const Center(child: CircularProgressIndicator());
+                        final n = _novels[i];
+                        return _NovelTile(
+                          title: n.name,
+                          cover: Cover(url: n.cover, headers: headers, userAgent: services.userAgent),
+                          onTap: () => context.push(novelLocation(widget.pluginId, n.path)),
+                        );
+                      },
+                    ),
+                  );
+                }),
+        ),
+      ]),
+    );
+  }
+}
+
+class _SearchTitle extends StatefulWidget {
+  const _SearchTitle({required this.title, required this.onSearch});
+  final String title;
+  final ValueChanged<String> onSearch;
+  @override
+  State<_SearchTitle> createState() => _SearchTitleState();
+}
+
+class _SearchTitleState extends State<_SearchTitle> {
+  var _searching = false;
+  @override
+  Widget build(BuildContext context) => _searching
+      ? TextField(
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: 'Search ${widget.title}',
+            border: InputBorder.none,
+            suffixIcon: IconButton(
+              icon: const Icon(Icons.close),
+              onPressed: () {
+                setState(() => _searching = false);
+                widget.onSearch('');
+              },
+            ),
+          ),
+          textInputAction: TextInputAction.search,
+          onSubmitted: widget.onSearch,
+        )
+      : Row(children: [
+          Expanded(child: Text(widget.title, overflow: TextOverflow.ellipsis)),
+          IconButton(icon: const Icon(Icons.search), onPressed: () => setState(() => _searching = true)),
+        ]);
+}
+
+class _NovelTile extends StatelessWidget {
+  const _NovelTile({super.key, required this.title, required this.cover, required this.onTap, this.badge});
+  final String title;
+  final Widget cover;
+  final VoidCallback onTap;
+  final String? badge;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Stack(fit: StackFit.expand, children: [
+                cover,
+                if (badge != null)
+                  Positioned(
+                    top: 4,
+                    left: 4,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary, borderRadius: BorderRadius.circular(6)),
+                      child: Text(badge!, style: TextStyle(color: Theme.of(context).colorScheme.onPrimary, fontSize: 12)),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+        ]),
+      );
+}
+
+/// Shared with the library grid.
+class NovelTile extends _NovelTile {
+  const NovelTile({super.key, required super.title, required super.cover, required super.onTap, super.badge});
+}

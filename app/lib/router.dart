@@ -1,0 +1,65 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import 'history/history_screen.dart';
+import 'library/library_screen.dart';
+import 'novel/novel_screen.dart';
+import 'reader/reader_screen.dart';
+import 'settings/settings_screen.dart';
+import 'shell.dart';
+import 'sources/browse_source_screen.dart';
+import 'sources/sources_screen.dart';
+import 'webview/webview_screen.dart';
+
+final rootNavigatorKey = GlobalKey<NavigatorState>();
+final scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
+
+final routerProvider = Provider<GoRouter>((ref) => GoRouter(
+      navigatorKey: rootNavigatorKey,
+      initialLocation: '/library',
+      routes: [
+        StatefulShellRoute.indexedStack(
+          builder: (context, state, shell) => AppShell(shell: shell),
+          branches: [
+            StatefulShellBranch(routes: [GoRoute(path: '/library', builder: (_, _) => const LibraryScreen())]),
+            StatefulShellBranch(routes: [GoRoute(path: '/history', builder: (_, _) => const HistoryScreen())]),
+            StatefulShellBranch(routes: [GoRoute(path: '/browse', builder: (_, _) => const SourcesScreen())]),
+            StatefulShellBranch(routes: [GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen())]),
+          ],
+        ),
+        GoRoute(
+          path: '/source/:pluginId',
+          builder: (_, s) => BrowseSourceScreen(pluginId: s.pathParameters['pluginId']!),
+        ),
+        GoRoute(
+          path: '/novel',
+          builder: (_, s) => NovelScreen(
+            pluginId: s.uri.queryParameters['plugin']!,
+            path: s.uri.queryParameters['path']!,
+          ),
+        ),
+        GoRoute(
+          path: '/reader/:novelId',
+          builder: (_, s) => ReaderScreen(
+            novelId: s.pathParameters['novelId']!,
+            chapterPath: s.uri.queryParameters['chapter']!,
+          ),
+        ),
+        GoRoute(
+          path: '/webview',
+          builder: (_, s) => WebViewScreen(
+            url: s.uri.queryParameters['url']!,
+            pluginId: s.uri.queryParameters['plugin'],
+          ),
+        ),
+      ],
+    ));
+
+/// Locations with their query parameters encoded.
+String novelLocation(String pluginId, String path) =>
+    Uri(path: '/novel', queryParameters: {'plugin': pluginId, 'path': path}).toString();
+String readerLocation(String novelId, String chapterPath) =>
+    Uri(path: '/reader/$novelId', queryParameters: {'chapter': chapterPath}).toString();
+String webViewLocation(String url, {String? pluginId}) =>
+    Uri(path: '/webview', queryParameters: {'url': url, 'plugin': ?pluginId}).toString();

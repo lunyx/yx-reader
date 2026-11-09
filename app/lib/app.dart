@@ -1,0 +1,35 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'core/challenge_listener.dart';
+import 'router.dart';
+import 'settings/app_settings.dart';
+
+class YxReaderApp extends ConsumerWidget {
+  const YxReaderApp({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(appThemeModeProvider).value ?? AppThemeMode.system;
+    const seed = Colors.indigo;
+    final light = ThemeData(colorSchemeSeed: seed, useMaterial3: true);
+    final dark = ThemeData(colorSchemeSeed: seed, useMaterial3: true, brightness: Brightness.dark);
+    final amoled = dark.copyWith(
+      scaffoldBackgroundColor: Colors.black,
+      colorScheme: dark.colorScheme.copyWith(surface: Colors.black),
+    );
+    return MaterialApp.router(
+      title: 'yx reader',
+      theme: light,
+      darkTheme: mode == AppThemeMode.amoled ? amoled : dark,
+      themeMode: switch (mode) {
+        AppThemeMode.system => ThemeMode.system,
+        AppThemeMode.light => ThemeMode.light,
+        AppThemeMode.dark || AppThemeMode.amoled => ThemeMode.dark,
+      },
+      routerConfig: ref.watch(routerProvider),
+      scaffoldMessengerKey: scaffoldMessengerKey,
+      builder: (context, child) => ChallengeListener(child: child!),
+    );
+  }
+}

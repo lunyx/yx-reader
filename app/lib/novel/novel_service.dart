@@ -1,0 +1,102 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:plugin_host/plugin_host.dart';
+import 'package:storage/storage.dart';
+
+import '../sources/plugin_manager.dart';
+
+/// Fetching novels and chapters from plugins into the database and the
+/// download store.
+class NovelService {
+  NovelService({required this.db, required this.plugins, required this.downloadsDir});
+
+  final AppDatabase db;
+  final PluginManager plugins;
+  final Directory downloadsDir;
+
+  PluginHost get _host => plugins.host;
+
+  /// The stored novel for a source path, fetching it first if it's new.
+  Future<String> openNovel(String pluginId, String path) async {
+    final existing = await db.libraryDao.novelBySource(pluginId, path);
+    if (existing != null) return existing.id;
+    return refreshNovel(pluginId, path);
+  }
+
+  /// Re-fetches details and the chapter list; returns the novel id.
+  Future<String> refreshNovel(String pluginId, String path) async {
+    final meta = await plugins.ensureLoaded(pluginId);
+    final n = await _host.parseNovel(pluginId, path);
+    var chapters = n.chapters;
+    if (meta.hasParsePage && (n.totalPages ?? 1) > 1) {
+      // Paged chapter lists: fetch the remaining pages too.
+      final pages = await Future.wait([
+        for (var p = 2; p <= n.totalPages!; p++) _host.parsePage(pluginId, path, '$p'),
+      ]);
+      chapters = [
+        ...chapters.map((c) => c.page == null ? _withPage(c, '1') : c),
+        for (var i = 0; i < pages.length; i++) ...pages[i].chapters.map((c) => _withPage(c, '${i + 2}')),
+      ];
+    }
+    final id = await db.libraryDao.upsertNovel(NovelInput(
+      pluginId: pluginId,
+      path: path,
+      name: n.name,
+      cover: n.cover,
+      summary: n.summary,
+      author: n.author,
+      artist: n.artist,
+      status: n.status.label,
+      genres: n.genres,
+      totalPages: n.totalPages,
+    ));
+    await db.libraryDao.replaceChapters(id, [
+      for (var i = 0; i < chapters.length; i++)
+        ChapterInput(
+          path: chapters[i].path,
+          name: chapters[i].name,
+          position: i,
+          number: chapters[i].chapterNumber?.toDouble(),
+          page: chapters[i].page ?? '1',
+          releaseTime: chapters[i].releaseTime,
+          scanlator: chapters[i].scanlator,
+        ),
+    ]);
+    return id;
+  }
+
+  static ChapterItem _withPage(ChapterItem c, String page) => ChapterItem(
+      name: c.name, path: c.path, chapterNumber: c.chapterNumber, releaseTime: c.releaseTime, page: page, scanlator: c.scanlator);
+
+  /// A chapter's HTML: from downloads if present, else from the plugin. When
+  /// [saveAsRead] is set, a fetched chapter is saved through the download store.
+  Future<String> chapterHtml(NovelRow novel, String chapterPath, {bool saveAsRead = false}) async {
+    final stored = await db.downloadsDao.downloadOf(novel.id, chapterPath);
+    if (stored != null) {
+      final file = File('${downloadsDir.path}/${stored.filePath}');
+      if (await file.exists()) return utf8.decode(gzip.decode(await file.readAsBytes()));
+      await db.downloadsDao.removeDownloads(novel.id, [chapterPath]);
+    }
+    await plugins.ensureLoaded(novel.pluginId);
+    final html = await _host.parseChapter(novel.pluginId, chapterPath);
+    if (saveAsRead) await saveChapter(novel.id, chapterPath, html, DownloadOrigin.read);
+    return html;
+  }
+
+  Future<void> saveChapter(String novelId, String chapterPath, String html, DownloadOrigin origin) async {
+    final name = '${novelId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '')}/${_safeName(chapterPath)}.html.gz';
+    final file = File('${downloadsDir.path}/$name');
+    await file.parent.create(recursive: true);
+    final bytes = gzip.encode(utf8.encode(html));
+    await file.writeAsBytes(bytes, flush: true);
+    await db.downloadsDao.recordDownload(
+        novelId: novelId, chapterPath: chapterPath, filePath: name, sizeBytes: bytes.length, origin: origin);
+  }
+
+  static String _safeName(String path) {
+    final digest = path.codeUnits.fold<int>(0x811c9dc5, (h, c) => ((h ^ c) * 0x01000193) & 0xffffffff);
+    final tail = path.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-');
+    return '${tail.length > 60 ? tail.substring(tail.length - 60) : tail}-${digest.toRadixString(16)}';
+  }
+}

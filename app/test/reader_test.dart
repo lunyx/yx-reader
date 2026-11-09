@@ -1,0 +1,123 @@
+// Reader behaviour with an in-memory database and pre-downloaded chapters
+// (no network, no plugin calls).
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:storage/storage.dart';
+import 'package:yx_reader/core/services.dart';
+import 'package:yx_reader/reader/reader_screen.dart';
+
+String chapterHtml(int n) => [
+      for (var p = 0; p < 40; p++)
+        '<p>Chapter $n paragraph $p. The young master looked at the ancient sect and smiled as the elders trembled.</p>',
+    ].join();
+
+void main() {
+  late AppServices services;
+  late String novelId;
+  late Directory dir;
+
+  /// Services are created and disposed on the real clock (runAsync): the
+  /// database and the plugin worker isolate don't run under fake time.
+  Future<void> setUpServices(WidgetTester tester) async {
+    await tester.runAsync(() async {
+      dir = await Directory.systemTemp.createTemp('yx_reader_test');
+      services = await AppServices.create(
+        db: AppDatabase.memory(),
+        dataDir: dir,
+        cookies: MemoryCookieStore(),
+        scheduleCleanup: false,
+      );
+      final lib = services.db.libraryDao;
+      novelId = await lib.upsertNovel(const NovelInput(pluginId: 'test', path: '/n', name: 'Test Novel'));
+      await lib.replaceChapters(novelId, [
+        for (var i = 0; i < 3; i++) ChapterInput(path: '/c/$i', name: 'Chapter ${i + 1}', position: i),
+      ]);
+      for (var i = 0; i < 3; i++) {
+        await services.novels.saveChapter(novelId, '/c/$i', chapterHtml(i + 1), DownloadOrigin.manual);
+      }
+    });
+  }
+
+  Future<void> settle(WidgetTester tester, [int rounds = 10]) async {
+    for (var i = 0; i < rounds; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<void> tearDownServices(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester, 5);
+    await tester.runAsync(() async {
+      await services.dispose();
+      await dir.delete(recursive: true);
+    });
+    await tester.pump();
+  }
+
+  Future<void> pumpReader(WidgetTester tester, String chapter) async {
+    tester.view.physicalSize = const Size(1080, 2000);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [servicesProvider.overrideWithValue(services)],
+      child: MaterialApp(home: ReaderScreen(novelId: novelId, chapterPath: chapter)),
+    ));
+    await settle(tester, 20);
+  }
+
+  testWidgets('opens at the chapter, pages with taps, marks read when the next chapter shows, saves position', (tester) async {
+    await setUpServices(tester);
+    await pumpReader(tester, '/c/0');
+    expect(find.textContaining('Chapter 1 paragraph 0.', findRichText: true), findsOneWidget);
+
+    // Tap the right third: one screenful forward.
+    await tester.tapAt(const Offset(400, 400));
+    await settle(tester);
+    expect(find.textContaining('Chapter 1 paragraph 0.', findRichText: true).hitTestable(), findsNothing);
+
+    // Scroll until chapter 2's first paragraph is inside the screen.
+    final ch2 = find.textContaining('Chapter 2 paragraph 0.', findRichText: true);
+    bool ch2OnScreen() => ch2.evaluate().isNotEmpty && tester.getRect(ch2).top < 800;
+    for (var i = 0; i < 60 && !ch2OnScreen(); i++) {
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+      await settle(tester, 3);
+    }
+    expect(ch2OnScreen(), isTrue);
+    // Chapter 2 text is visible, but chapter 1 text is still at the top: chapter 1 is current.
+    await settle(tester);
+    final state = await tester.runAsync(() => services.db.libraryDao.stateOf(novelId, '/c/0'));
+    expect(state?.read, isTrue, reason: 'chapter 1 is read once chapter 2 text is visible');
+
+    // Scroll fully into chapter 2, then leave: the position is saved there.
+    for (var i = 0; i < 10; i++) {
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+      await settle(tester, 3);
+    }
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester);
+    final resume = await tester.runAsync(() => services.db.libraryDao.continueReading(novelId));
+    expect(resume?.chapterPath, '/c/1');
+    expect(resume?.posOffset, isNotNull);
+    await tearDownServices(tester);
+  });
+
+  testWidgets('restores the saved position inside a chapter', (tester) async {
+    await setUpServices(tester);
+    final text = List.generate(40, (p) => 'Chapter 2 paragraph $p. The young master looked at the ancient sect and smiled as the elders trembled.').join('\n');
+    final offset = text.indexOf('Chapter 2 paragraph 30.');
+    await tester.runAsync(() => services.db.libraryDao.savePosition(
+        novelId,
+        '/c/1',
+        TextAnchor(offset: offset, length: text.length, prefix: text.substring(offset - 20, offset), suffix: text.substring(offset, offset + 20))));
+    await pumpReader(tester, '/c/1');
+    expect(find.textContaining('Chapter 2 paragraph 30.', findRichText: true).hitTestable(), findsOneWidget);
+    expect(find.textContaining('Chapter 2 paragraph 5.', findRichText: true).hitTestable(), findsNothing);
+    // The previous chapter is loaded above without moving the text.
+    expect(find.textContaining('Chapter 2 paragraph 30.', findRichText: true).hitTestable(), findsOneWidget);
+    await tearDownServices(tester);
+  });
+}
