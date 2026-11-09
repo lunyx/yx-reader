@@ -1,9 +1,19 @@
 # Open decisions
 
-Ask the user before committing to any of these. Record the outcome here once decided.
+Nothing below has been decided. Ask the user before committing to any of these, and record the outcome here once decided.
 
-- Supabase vs Auth0 + custom API (see [sync](architecture/sync.md)).
-- State management (Riverpod suggested) and navigation package.
-- QuickJS binding choice after evaluation (see [plugin host](architecture/plugin-host.md)).
+## Technology
+
+- JS engine for plugins: QuickJS (and which binding: `flutter_js`, `flutter_qjs`, other) or something else (see [plugin host](architecture/plugin-host.md)).
+- Bundling cheerio/htmlparser2 into the JS runtime vs other HTML-parsing approaches.
+- Local database: drift/SQLite or something else (see [local data](architecture/local-data.md)).
+- Sync backend: Supabase vs Auth0 + custom API, or something else (see [sync](architecture/sync.md)).
+- Sync conflict rules and scope.
+- Reader: WebView-based vs native renderer for v1 (see [reader](architecture/reader.md)).
 - WebView package for Android + desktop (see [in-app WebView](architecture/webview.md)).
+- State management (Riverpod suggested) and navigation package.
+
+## Scope
+
+- Feature phasing in the [roadmap](roadmap.md).
 - Whether to import LNReader backups.

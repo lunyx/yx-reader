@@ -12,7 +12,7 @@ Motivation: the current React Native app has UI glitches and database problems (
 
 ## Reference source
 
-LNReader v2.1.4 (commit `dc394e8`, Oct 24 2026) is the behavioral reference. Clone it next to this repo for lookup when needed:
+LNReader master at commit `dc394e8` (Oct 24 2026, after the v2.1.4 release tag `a0c20e2`) is the behavioral reference. Clone it next to this repo for lookup when needed:
 
 ```
 git clone --depth 1 https://github.com/LNReader/lnreader.git ../lnreader-ref

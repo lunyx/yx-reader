@@ -1,6 +1,6 @@
 # Roadmap
 
-Feature inventory by phase.
+Draft feature inventory by phase. The phasing is a proposal, not agreed.
 
 ## MVP
 
