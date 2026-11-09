@@ -40,13 +40,27 @@ Similar apps typically combine several packages per platform (for example Kazumi
 - **Platform differences in cookie access**, for example whether HttpOnly cookies are returned and with which attributes. Each OS web view differs here. This is the first thing the device test checks.
 - **Cloudflare may still reject our HTTP client** even with a valid `cf_clearance`. Newer Cloudflare checks also look at the TLS fingerprint, which differs between Dart's HTTP client and a browser. That's a question for the HTTP-client choice (next step), not for the WebView. Options: use the platform's native HTTP stack where available (Chrome's network stack on Android via `cronet_http`, `NSURLSession` on Apple via `cupertino_http`), or load protected pages through the WebView itself.
 
+## Device results
+
+**Android** (Samsung Galaxy Z Fold, Nov 9 2026), webview_all 1.4.12:
+
+| Check | Result |
+|---|---|
+| Read cookies (wuxiaworld.com) | ✅ 5 cookies |
+| Capture the `Authorization` header the site's own code sends | ✅ captured on every logged-in request to `api2.wuxiaworld.com` |
+| Use the captured token from Dart (OIDC `userinfo`) | ✅ 200, so **session mirroring works** |
+| Offscreen session after an app restart picks up the login | ✅ fresh token captured in ~1 s. The access token is valid for 30 days, so renewal is rarely needed. |
+| Cloudflare clearance reused by Dart's HTTP client | pending (nowsecure.nl no longer challenges; retesting on freewebnovel.com, which does) |
+
+Lesson: Wuxia World's login must be started from the site's own Login button. Opening its identity login page directly signs you in there but never hands the token back to the site, because the OpenID Connect flow is started by the site.
+
 ## Validation before committing
 
 A small test app (`spikes/webview/`) the user runs on each platform. It checks:
 
 1. Open Wuxia World, log in. We read its cookies and capture the `Authorization` header the site sends (session mirroring).
 2. Read `localStorage`.
-3. Open a Cloudflare-protected source, pass the challenge, read `cf_clearance`, and make a request with it from Dart's HTTP client. Does Cloudflare accept it?
+3. Open a Cloudflare-protected source (nowsecure.nl no longer challenges; freewebnovel.com does), pass the challenge, read `cf_clearance`, and make a request with it from Dart's HTTP client. Does Cloudflare accept it?
 4. Close the app, reopen it, renew the Wuxia World login in an offscreen session.
 
 If step 3 fails on a platform, that informs the HTTP-client decision rather than the WebView choice.
