@@ -9,14 +9,30 @@ Runs LNReader-compatible JavaScript plugins and exposes them to the app as a Dar
 | `JsEngine` interface + `JsfEngine` adapter | done |
 | JS runtime bundle (cheerio, htmlparser2, dayjs, protobufjs, AES, `@libs/*`, browser globals) | done |
 | `PluginRuntime` (one plugin in one engine) + `PluginBridge` host protocol | done |
-| Plugin worker isolate, production host services, `PluginHost` typed API | next |
+| Plugin worker isolate (runtime per plugin, recycling, idle eviction, respawn) | done |
+| `PluginHost` typed API: models, validation, errors, timeouts, filters, settings | done |
+| Production `HostServices` (HTTP, cookies, charset decoding, storage) | next |
 | Compatibility suite with redacted recordings | next |
+
+## Usage
+
+```dart
+final host = await PluginHost.start(services: myHostServices);
+await host.load(PluginSource(id: 'anf.net', code: pluginJs));
+final novels = await host.popularNovels('anf.net', 1);
+final novel = await host.parseNovel('anf.net', novels.first.path);
+final html = await host.parseChapter('anf.net', novel.chapters.first.path);
+```
+
+Failures are `PluginException` subclasses: `PluginNotLoaded`, `PluginLoadError`, `PluginScriptError`, `PluginNetworkError`, `PluginTimeout`, `PluginCrashed`, `PluginOutputError`.
 
 ## Layout
 
 ```
 lib/src/engine/     JsEngine (interface), JsfEngine (only file importing jsf), default_engine.dart
 lib/src/runtime/    PluginRuntime, PluginBridge + host op protocol, runtime_bundle.g.dart (generated)
+lib/src/worker/     worker isolate and its main-isolate handle (PluginWorker)
+lib/src/host/       PluginHost, HostServices, models, plugin metadata, errors
 js/src/             JS sources of the runtime bundle
 js/build.mjs        bundles js/src with esbuild into runtime_bundle.g.dart
 tool/build_js.sh    rebuilds the bundle (needs Node; run only after changing js/)

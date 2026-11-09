@@ -65,7 +65,10 @@ export async function fetch(input, init = {}) {
   const signal = init.signal;
   if (signal?.aborted) throw abortError(signal);
 
-  const request = hostCall('fetch', { url, method, headers: headersToObject(headers), redirect: init.redirect ?? 'follow' }, body);
+  // Network failures reject with TypeError('Failed to fetch…'), as in browsers;
+  // the Dart host relies on this to tell network errors from plugin bugs.
+  const request = hostCall('fetch', { url, method, headers: headersToObject(headers), redirect: init.redirect ?? 'follow' }, body)
+    .catch((e) => { throw new TypeError(`Failed to fetch ${url}: ${e?.message ?? e}`); });
   const reply = await (signal
     ? Promise.race([request, new Promise((_, reject) => signal.addEventListener('abort', () => reject(abortError(signal)), { once: true }))])
     : request);

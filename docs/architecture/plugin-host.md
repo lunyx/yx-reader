@@ -1,6 +1,6 @@
 # Plugin host
 
-> **Status:** the JS engine is **decided: [`jsf`](https://pub.dev/packages/jsf)**, behind our own adapter (user, Nov 9 2026; see the [evaluation](../evaluations/js-engine.md)). The design below is a **proposal awaiting review**.
+> **Status:** the JS engine is **decided: [`jsf`](https://pub.dev/packages/jsf)**, behind our own adapter (user, Nov 9 2026; see the [evaluation](../evaluations/js-engine.md)). The design below is **implemented in `packages/plugin_host`** except the production host services and the compatibility suite (see its README).
 
 Runs LNReader's JavaScript plugins unchanged and exposes them to the rest of the app as a typed Dart API. The rest of the app never touches JS.
 
@@ -92,11 +92,19 @@ const JsEngineFactory defaultJsEngineFactory = JsfEngine.new;
 
 ### 4. `HostServices` (main isolate)
 
-Interfaces, injected so tests can use fakes and fixtures:
+One interface the app implements; tests use fakes:
 
-- `PluginHttpClient`: one request at a time with method, headers and bytes; returns status, headers, final URL and bytes. The production implementation applies the user agent and default headers, the shared cookie jar, session mirroring (credentials scoped to the plugin's site domain), per-site concurrency and rate limits, and Cloudflare detection, which tells the UI to open the WebView.
-- `PluginStorage`: per-plugin key-value with expiry, persisted in the app database.
-- `WebStorageStore`: per-plugin `localStorage`/`sessionStorage` captured by the WebView.
+```dart
+abstract interface class HostServices {
+  Future<BridgeResponse> fetch(String pluginId, BridgeRequest request);
+  Future<String> decodeText(Uint8List bytes, String encoding);   // non-UTF-8, e.g. gbk
+  Future<Map<String, String>> readStorage(String pluginId);      // @libs/storage snapshot
+  void writeStorage(String pluginId, String key, String? itemJson);
+  Future<WebStorageSnapshot> readWebStorage(String pluginId);    // captured by the WebView
+}
+```
+
+The production implementation of `fetch` applies the user agent and default headers, the shared cookie jar, session mirroring (credentials scoped to the plugin's site domain), per-site concurrency and rate limits, and Cloudflare detection, which tells the UI to open the WebView. It also owns `Accept-Encoding` and decompression, since plugins send headers like `Accept-Encoding: gzip, deflate` that the client must not pass through blindly.
 
 ### 5. `PluginHost`: the app-facing API
 
@@ -117,9 +125,19 @@ abstract interface class PluginHost {
 
 - `LoadedPlugin` exposes metadata, filters and settings definitions, `imageRequestInit` and `webStorageUtilized` as Dart types.
 - **Output validation:** plugin results are parsed into immutable Dart models. Missing or wrong fields are normalised where LNReader tolerates them (e.g. a missing cover becomes the default cover) and rejected otherwise. A broken plugin then can't corrupt the database.
-- **Errors:** one sealed `PluginException` hierarchy (`PluginLoadError`, `PluginScriptError` with the JS stack, `PluginTimeout`, `PluginNetworkError`, `PluginOutputError`), each carrying `pluginId` and the method name.
+- **Errors:** one sealed `PluginException` hierarchy, each carrying `pluginId` and the method name:
+  - `PluginNotLoaded`, `PluginLoadError`.
+  - `PluginScriptError`, with the JS error name and stack.
+  - `PluginNetworkError`: the prelude's `fetch` rejects with a browser-style `TypeError('Failed to fetch …')`, which is how it's told apart from plugin bugs.
+  - `PluginTimeout`: the call limit, or JS interrupted for running too long.
+  - `PluginCrashed`: out of memory or the worker died. The runtime is recycled and a retry can succeed.
+  - `PluginOutputError`.
+- **Filters:** like LNReader, `popularNovels` receives the plugin's own filter definitions, with the user's selected values merged into `value`.
+- **`resolveUrl`:** LNReader's rules. Absolute paths pass through; otherwise the plugin's `resolveUrl` is used (falling back to the path if it throws), else `site + path`.
+- **Settings:** `setSetting` writes LNReader's storage item format through `HostServices` and pushes it into the running plugin.
 - **Timeouts:** the engine interrupts synchronous runaways, and `PluginHost` adds a wall-clock limit per call (default 60 s), so hung requests can't stall a caller forever.
 - **Cancellation:** callers can abandon a call; the result is discarded. Network-level cancellation can come later.
+- **Worker crashes:** if the worker isolate dies, pending calls fail with `PluginCrashed`. The next call respawns it and reloads the plugin from persisted state.
 
 ## Package layout
 
