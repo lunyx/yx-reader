@@ -158,7 +158,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
               ),
             ],
           ),
-          SliverToBoxAdapter(child: _Header(novel: novel, userAgent: services.userAgent)),
+          SliverToBoxAdapter(child: _Header(novel: novel)),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -240,9 +240,8 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
 }
 
 class _Header extends StatefulWidget {
-  const _Header({required this.novel, required this.userAgent});
+  const _Header({required this.novel});
   final NovelRow novel;
-  final String userAgent;
   @override
   State<_Header> createState() => _HeaderState();
 }
@@ -260,7 +259,7 @@ class _HeaderState extends State<_Header> {
           SizedBox(
             width: 100,
             height: 150,
-            child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Cover(url: n.customCover ?? n.cover, userAgent: widget.userAgent)),
+            child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Cover(url: n.customCover ?? n.cover, pluginId: n.pluginId)),
           ),
           const SizedBox(width: 16),
           Expanded(

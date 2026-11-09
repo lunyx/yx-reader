@@ -9,6 +9,7 @@ import 'package:storage/storage.dart';
 
 import '../novel/novel_service.dart';
 import 'app_log.dart';
+import 'cover_cache.dart';
 import '../sources/plugin_manager.dart';
 import 'user_agent.dart';
 import 'webview_cookie_store.dart';
@@ -17,7 +18,7 @@ export 'package:plugin_services/plugin_services.dart' show CookieStore, MemoryCo
 
 /// Everything long-lived, created once at startup.
 class AppServices {
-  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log);
+  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers);
 
   final AppDatabase db;
   final PluginHost host;
@@ -31,6 +32,10 @@ class AppServices {
 
   /// App log (debug logging toggle, viewer, export).
   final AppLog log;
+
+  /// Plugin HTTP (shared by plugins, repositories and covers).
+  final PluginHttpClient http;
+  final CoverCache covers;
 
   String get userAgent => defaultUserAgent();
 
@@ -87,15 +92,20 @@ class AppServices {
         ));
     final plugins = PluginManager(db: db, host: host, http: http);
     final novels = NovelService(db: db, plugins: plugins, downloadsDir: Directory('${dataDir.path}/downloads'));
+    final covers = CoverCache(dir: Directory('${dataDir.path}/covers'), http: http);
+    await covers.warm();
     if ((await db.sourcesDao.watchRepositories().first).isEmpty) {
       await db.sourcesDao.addRepository(PluginManager.officialRepository);
     }
     if (scheduleCleanup) {
       // Background cleanup shortly after start (see docs/architecture/schema.md).
-      Timer(const Duration(minutes: 1), () => db.maintenanceDao.cleanUp());
+      Timer(const Duration(minutes: 1), () {
+        db.maintenanceDao.cleanUp();
+        covers.trim();
+      });
     }
     appLog.info(LogSource.app, 'Started');
-    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog);
+    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers);
   }
 
   Future<void> dispose() async {

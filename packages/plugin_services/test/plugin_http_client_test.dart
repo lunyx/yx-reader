@@ -171,4 +171,17 @@ void main() {
     expect(hits, 2);
     expect(logs.first.error, allOf(contains('No response'), contains('retrying')));
   });
+
+  test('resetConnections keeps working for new and in-flight requests', () async {
+    server.routes['/slow-ok'] = (r) async {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      r.response.write('done');
+    };
+    server.routes['/fast'] = (r) async => r.response.write('fast');
+    final inFlight = client.send(get(server.url('/slow-ok')));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    client.resetConnections();
+    expect(utf8.decode((await client.send(get(server.url('/fast')))).body), 'fast');
+    expect(utf8.decode((await inFlight).body), 'done');
+  });
 }

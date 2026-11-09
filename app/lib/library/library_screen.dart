@@ -17,7 +17,6 @@ class LibraryScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final library = ref.watch(libraryProvider);
-    final ua = ref.watch(servicesProvider).userAgent;
     return Scaffold(
       appBar: AppBar(title: const Text('Library')),
       body: library.when(
@@ -46,7 +45,7 @@ class LibraryScreen extends ConsumerWidget {
                     return NovelTile(
                       title: n.novel.customName ?? n.novel.name,
                       badge: n.unread > 0 ? '${n.unread}' : null,
-                      cover: Cover(url: n.novel.customCover ?? n.novel.cover, userAgent: ua),
+                      cover: Cover(url: n.novel.customCover ?? n.novel.cover, pluginId: n.novel.pluginId),
                       onTap: () => context.push(novelLocation(n.novel.pluginId, n.novel.path)),
                     );
                   },

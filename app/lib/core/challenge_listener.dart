@@ -17,11 +17,14 @@ class ChallengeListener extends ConsumerStatefulWidget {
 
 class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
   StreamSubscription<Object?>? _sub;
+  late final AppLifecycleListener _lifecycle;
   DateTime _lastShown = DateTime(0);
 
   @override
   void initState() {
     super.initState();
+    // Pooled connections may have died while the app was suspended.
+    _lifecycle = AppLifecycleListener(onResume: () => ref.read(servicesProvider).http.resetConnections());
     _sub = ref.read(servicesProvider).challenges.listen((c) {
       if (DateTime.now().difference(_lastShown) < const Duration(seconds: 10)) return;
       _lastShown = DateTime.now();
@@ -38,6 +41,7 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _sub?.cancel();
     super.dispose();
   }

@@ -16,7 +16,6 @@ class HistoryScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final history = ref.watch(historyProvider).value ?? const <HistoryEntry>[];
-    final ua = ref.watch(servicesProvider).userAgent;
     return Scaffold(
       appBar: AppBar(title: const Text('History')),
       body: history.isEmpty
@@ -26,7 +25,7 @@ class HistoryScreen extends ConsumerWidget {
               itemBuilder: (_, i) {
                 final h = history[i];
                 return ListTile(
-                  leading: SizedBox(width: 40, height: 60, child: ClipRRect(borderRadius: BorderRadius.circular(4), child: Cover(url: h.novel.cover, userAgent: ua))),
+                  leading: SizedBox(width: 40, height: 60, child: ClipRRect(borderRadius: BorderRadius.circular(4), child: Cover(url: h.novel.cover, pluginId: h.novel.pluginId))),
                   title: Text(h.novel.customName ?? h.novel.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                   subtitle: Text('${h.chapterName ?? h.state.chapterPath} · ${_ago(h.state.lastReadAt!)}', maxLines: 1, overflow: TextOverflow.ellipsis),
                   onTap: () => context.push(readerLocation(h.novel.id, h.state.chapterPath)),

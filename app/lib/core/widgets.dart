@@ -1,28 +1,54 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:plugin_host/plugin_host.dart';
 
-/// Cover image with the plugin's image headers; a neutral placeholder otherwise.
-class Cover extends StatelessWidget {
-  const Cover({super.key, required this.url, this.headers = const {}, this.userAgent});
+import 'services.dart';
+
+/// Cover image from the on-disk cover cache (instant after the first load),
+/// fetched with the plugin's image headers; a neutral placeholder otherwise.
+class Cover extends ConsumerStatefulWidget {
+  const Cover({super.key, required this.url, this.headers = const {}, this.pluginId});
   final String? url;
   final Map<String, String> headers;
-  final String? userAgent;
+  final String? pluginId;
+
+  @override
+  ConsumerState<Cover> createState() => _CoverState();
+}
+
+class _CoverState extends ConsumerState<Cover> {
+  File? _file;
+  String? _for;
+
+  void _resolve() {
+    final url = widget.url;
+    if (url == _for) return;
+    _for = url;
+    _file = null;
+    if (url == null || !url.startsWith('http')) return;
+    final covers = ref.read(servicesProvider).covers;
+    _file = covers.cachedSync(url);
+    if (_file != null) return;
+    covers.get(url, headers: widget.headers, pluginId: widget.pluginId).then((f) {
+      if (mounted && _for == url && f != null) setState(() => _file = f);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    _resolve();
     final placeholder = ColoredBox(
       color: Theme.of(context).colorScheme.surfaceContainerHighest,
       child: const Center(child: Icon(Icons.menu_book_outlined)),
     );
-    final u = url;
-    if (u == null || !u.startsWith('http')) return placeholder;
-    return Image.network(
-      u,
-      headers: {'User-Agent': ?userAgent, ...headers},
-      fit: BoxFit.cover,
-      errorBuilder: (_, _, _) => placeholder,
-      loadingBuilder: (_, child, progress) => progress == null ? child : placeholder,
-    );
+    final f = _file;
+    if (f == null) return placeholder;
+    return LayoutBuilder(builder: (context, c) {
+      final px = c.maxWidth.isFinite ? (c.maxWidth * MediaQuery.devicePixelRatioOf(context)).round() : null;
+      return Image.file(f, fit: BoxFit.cover, cacheWidth: px, gaplessPlayback: true, errorBuilder: (_, _, _) => placeholder);
+    });
   }
 }
 

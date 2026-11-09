@@ -73,7 +73,6 @@ class _BrowseSourceScreenState extends ConsumerState<BrowseSourceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final services = ref.watch(servicesProvider);
     final headers = _meta?.imageRequestInit.headers ?? const <String, String>{};
     return Scaffold(
       appBar: AppBar(
@@ -138,7 +137,7 @@ class _BrowseSourceScreenState extends ConsumerState<BrowseSourceScreen> {
                         final n = _novels[i];
                         return _NovelTile(
                           title: n.name,
-                          cover: Cover(url: n.cover, headers: headers, userAgent: services.userAgent),
+                          cover: Cover(url: n.cover, headers: headers, pluginId: widget.pluginId),
                           onTap: () => context.push(novelLocation(widget.pluginId, n.path)),
                         );
                       },

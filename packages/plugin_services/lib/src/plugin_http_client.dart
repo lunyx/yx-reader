@@ -66,13 +66,24 @@ class PluginHttpClient {
     this.onChallenge,
     this.onLog,
   })  : limiter = limiter ?? HostLimiter(),
-        _client = (client ?? HttpClient())
-          ..autoUncompress = true
-          ..connectionTimeout = connectTimeout
-          // Mobile networks silently drop idle connections, and a dropped one
-          // can't be detected before use (it just never answers). Reuse only
-          // within a burst of requests; after a pause, connect fresh.
-          ..idleTimeout = const Duration(seconds: 2);
+        _client = _configure(client ?? HttpClient(), connectTimeout);
+
+  // Mobile networks silently drop idle connections, and a dropped one can't be
+  // detected before use (it just never answers). Reuse only within a burst of
+  // requests; after a pause, connect fresh.
+  static HttpClient _configure(HttpClient c, Duration connectTimeout) => c
+    ..autoUncompress = true
+    ..connectionTimeout = connectTimeout
+    ..idleTimeout = const Duration(seconds: 2);
+
+  /// Drops all pooled connections (in-flight requests finish on the old
+  /// client). Call when the app returns to the foreground: while suspended,
+  /// idle connections may have died without their idle timers running.
+  void resetConnections() {
+    final old = _client;
+    _client = _configure(HttpClient(), connectTimeout);
+    old.close();
+  }
 
   final CookieStore cookies;
 
@@ -93,7 +104,7 @@ class PluginHttpClient {
 
   /// Called for every request hop (including redirects and failures).
   final void Function(HttpLogEntry)? onLog;
-  final HttpClient _client;
+  HttpClient _client;
 
   /// Headers the client owns; plugin values are ignored.
   static const _ownedHeaders = {'host', 'connection', 'content-length', 'accept-encoding', 'transfer-encoding', 'keep-alive', 'te', 'upgrade'};
