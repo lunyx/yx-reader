@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yx_reader/settings/app_settings.dart';
-import 'package:yx_reader/settings/settings_screen.dart';
+import 'package:yx_reader/reader/reader_settings_panel.dart';
 
 void main() {
   testWidgets('reader settings sheet: Display and Behavior tabs fit a phone-sized sheet', (tester) async {

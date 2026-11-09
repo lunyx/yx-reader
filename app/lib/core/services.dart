@@ -21,7 +21,7 @@ export 'package:plugin_services/plugin_services.dart' show CookieStore, MemoryCo
 
 /// Everything long-lived, created once at startup.
 class AppServices {
-  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this._downloadNotification);
+  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this._downloadNotification, this.keepAlive);
 
   final AppDatabase db;
   final PluginHost host;
@@ -43,6 +43,9 @@ class AppServices {
   /// Manual chapter downloads (in-memory queue).
   final DownloadQueue downloads;
   final DownloadNotification _downloadNotification;
+
+  /// Background keep-alive and notifications (taps open routes in the app).
+  final BackgroundKeepAlive keepAlive;
 
   String get userAgent => defaultUserAgent();
 
@@ -101,7 +104,8 @@ class AppServices {
     final plugins = PluginManager(db: db, host: host, http: http);
     final novels = NovelService(db: db, plugins: plugins, downloadsDir: Directory('${dataDir.path}/downloads'));
     final downloads = DownloadQueue(download: novels.downloadChapter, log: appLog);
-    final downloadNotification = DownloadNotification(downloads, keepAlive ?? BackgroundKeepAlive.forPlatform(), appLog);
+    final alive = keepAlive ?? BackgroundKeepAlive.forPlatform();
+    final downloadNotification = DownloadNotification(downloads, alive, appLog);
     final covers = CoverCache(dir: Directory('${dataDir.path}/covers'), http: http);
     await covers.warm();
     if ((await db.sourcesDao.watchRepositories().first).isEmpty) {
@@ -115,7 +119,7 @@ class AppServices {
       });
     }
     appLog.info(LogSource.app, 'Started');
-    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, downloadNotification);
+    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, downloadNotification, alive);
   }
 
   Future<void> dispose() async {

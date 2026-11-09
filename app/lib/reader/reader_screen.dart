@@ -12,7 +12,7 @@ import '../core/app_log.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
 import '../settings/app_settings.dart';
-import '../settings/settings_screen.dart';
+import 'reader_settings_panel.dart';
 import 'content.dart';
 
 /// One continuous column across chapters (see docs/architecture/reader.md):
@@ -727,7 +727,7 @@ class _Chrome extends StatelessWidget {
             top: false,
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
               IconButton(icon: const Icon(Icons.skip_previous), tooltip: 'Previous chapter', onPressed: onPrevious),
-              IconButton(icon: const Icon(Icons.tune), tooltip: 'Reader settings', onPressed: onSettings),
+              IconButton(icon: const Icon(Icons.settings_outlined), tooltip: 'Reader settings', onPressed: onSettings),
               IconButton(icon: const Icon(Icons.skip_next), tooltip: 'Next chapter', onPressed: onNext),
             ]),
           ),

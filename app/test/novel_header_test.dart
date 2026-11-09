@@ -8,7 +8,7 @@ import 'package:yx_reader/core/services.dart';
 import 'package:yx_reader/novel/novel_screen.dart';
 
 void main() {
-  testWidgets('novel header: tidy author, status and source name on their own lines, without icons', (tester) async {
+  testWidgets('novel header: tidy author; status and source name', (tester) async {
     late AppServices services;
     late Directory dir;
     await tester.runAsync(() async {
@@ -30,8 +30,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
     expect(find.text('Yan Bi Xiao Sheng, 厌笔萧生'), findsOneWidget);
-    expect(find.text('Completed'), findsOneWidget);
-    expect(find.text('AllNovelFull'), findsOneWidget);
+    expect(find.text('Completed · AllNovelFull'), findsOneWidget, reason: 'the source name, not the plugin id');
 
     // Let the database streams wind down on the fake clock before closing.
     await tester.pumpWidget(const SizedBox());

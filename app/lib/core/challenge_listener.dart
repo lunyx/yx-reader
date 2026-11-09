@@ -8,7 +8,8 @@ import 'services.dart';
 import 'widgets.dart';
 
 /// App-wide notices: offers the in-app browser when a plugin request hits a
-/// Cloudflare challenge, and reports finished chapter downloads.
+/// Cloudflare challenge, reports finished chapter downloads, and opens the
+/// screen of a tapped notification.
 class ChallengeListener extends ConsumerStatefulWidget {
   const ChallengeListener({super.key, required this.child});
   final Widget child;
@@ -20,6 +21,7 @@ class ChallengeListener extends ConsumerStatefulWidget {
 class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
   StreamSubscription<Object?>? _sub;
   StreamSubscription<Object?>? _downloadsSub;
+  StreamSubscription<Object?>? _openSub;
   late final AppLifecycleListener _lifecycle;
   DateTime _lastShown = DateTime(0);
 
@@ -28,6 +30,10 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
     super.initState();
     // Pooled connections may have died while the app was suspended.
     _lifecycle = AppLifecycleListener(onResume: () => ref.read(servicesProvider).http.resetConnections());
+    // Tapped notifications open their screen (e.g. the novel being downloaded).
+    final keepAlive = ref.read(servicesProvider).keepAlive;
+    _openSub = keepAlive.openRequests.listen(_openRoute);
+    keepAlive.takePendingRoute().then((r) => r == null ? null : _openRoute(r), onError: (_) => null);
     _downloadsSub = ref.read(servicesProvider).downloads.events.listen((f) {
       final chapters = '${f.done} chapter${f.done == 1 ? '' : 's'}';
       final message = f.stopReason != null
@@ -54,7 +60,16 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
     _lifecycle.dispose();
     _sub?.cancel();
     _downloadsSub?.cancel();
+    _openSub?.cancel();
     super.dispose();
+  }
+
+  void _openRoute(String route) {
+    if (!mounted) return;
+    final router = ref.read(routerProvider);
+    // Already there (e.g. tapped while on that novel's page): don't stack a copy.
+    if (router.state.uri.toString() == route) return;
+    router.push(route);
   }
 
   @override

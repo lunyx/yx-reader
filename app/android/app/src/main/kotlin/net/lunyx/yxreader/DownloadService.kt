@@ -25,6 +25,9 @@ class DownloadService : Service() {
         private const val NOTIFICATION_ID = 1001
         private const val ACTION_CANCEL = "net.lunyx.yxreader.CANCEL_DOWNLOADS"
 
+        /** Intent extra: in-app route to open when a notification is tapped. */
+        const val EXTRA_ROUTE = "net.lunyx.yxreader.ROUTE"
+
         /** Called when the notification's Cancel action is tapped. */
         var onCancel: (() -> Unit)? = null
 
@@ -33,8 +36,10 @@ class DownloadService : Service() {
         private var text = ""
         private var done = 0
         private var total = 0
+        private var route: String? = null
 
-        fun show(context: Context, title: String, text: String, done: Int, total: Int) {
+        fun show(context: Context, title: String, text: String, done: Int, total: Int, route: String?) {
+            this.route = route
             this.title = title
             this.text = text
             this.done = done
@@ -56,21 +61,46 @@ class DownloadService : Service() {
             context.stopService(Intent(context, DownloadService::class.java))
         }
 
+        /** A finished (or stopped) batch for one novel; tapping opens [route]. */
+        fun notifyFinished(context: Context, id: Int, title: String, text: String, route: String?) {
+            ensureChannel(context)
+            @Suppress("DEPRECATION")
+            val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL_ID) else Notification.Builder(context)
+            manager(context).notify(
+                id,
+                builder
+                    .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setContentTitle(title)
+                    .setContentText(text)
+                    .setAutoCancel(true)
+                    .setContentIntent(openIntent(context, id, route))
+                    .build(),
+            )
+        }
+
         private fun manager(context: Context) =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        private fun build(context: Context): Notification {
+        private fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= 26) {
                 manager(context).createNotificationChannel(
                     NotificationChannel(CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW)
                 )
             }
-            val immutable = if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
-            val open = PendingIntent.getActivity(
-                context, 0,
-                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                immutable or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
+        }
+
+        private val immutable = if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
+
+        /** Opens the app at [route]; one request code per notification so extras don't collide. */
+        private fun openIntent(context: Context, requestCode: Int, route: String?): PendingIntent {
+            val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            if (route != null) intent.putExtra(EXTRA_ROUTE, route)
+            return PendingIntent.getActivity(context, requestCode, intent, immutable or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
+
+        private fun build(context: Context): Notification {
+            ensureChannel(context)
+            val open = openIntent(context, NOTIFICATION_ID, route)
             val cancel = PendingIntent.getService(
                 context, 1,
                 Intent(context, DownloadService::class.java).setAction(ACTION_CANCEL),

@@ -8,8 +8,9 @@ import '../core/app_log.dart';
 
 /// Download progress for one novel.
 class NovelDownloadProgress {
-  NovelDownloadProgress(this.novelName);
-  final String novelName;
+  NovelDownloadProgress(this.novel);
+  final NovelRow novel;
+  String get novelName => novel.customName ?? novel.name;
   int total = 0;
   int done = 0;
   int failed = 0;
@@ -18,9 +19,10 @@ class NovelDownloadProgress {
 
 /// A novel's queued downloads finished, or stopped after repeated failures.
 class DownloadsFinished {
-  const DownloadsFinished({required this.novelId, required this.novelName, required this.done, required this.failed, this.stopReason});
-  final String novelId;
-  final String novelName;
+  const DownloadsFinished({required this.novel, required this.done, required this.failed, this.stopReason});
+  final NovelRow novel;
+  String get novelId => novel.id;
+  String get novelName => novel.customName ?? novel.name;
   final int done;
   final int failed;
 
@@ -63,12 +65,16 @@ class DownloadQueue extends ChangeNotifier {
   final _failStreak = <String, int>{};
   final _events = StreamController<DownloadsFinished>.broadcast();
   (String, String)? _current; // (novel id, path)
+  NovelRow? _currentNovel;
   var _running = false;
   var _disposed = false;
 
   Stream<DownloadsFinished> get events => _events.stream;
 
   NovelDownloadProgress? progressOf(String novelId) => _progress[novelId];
+
+  /// The novel being downloaded now (or last, between chapters).
+  NovelRow? get currentNovel => _currentNovel;
 
   /// Progress of every novel with queued downloads.
   List<NovelDownloadProgress> get allProgress => _progress.values.toList();
@@ -89,7 +95,7 @@ class DownloadQueue extends ChangeNotifier {
     }
     if (queued.isEmpty) _queued.remove(novel.id);
     if (added == 0) return 0;
-    (_progress[novel.id] ??= NovelDownloadProgress(novel.customName ?? novel.name)).total += added;
+    (_progress[novel.id] ??= NovelDownloadProgress(novel)).total += added;
     _log.info(LogSource.app, 'Queued $added chapter downloads for ${novel.name}');
     notifyListeners();
     unawaited(_run());
@@ -123,6 +129,7 @@ class DownloadQueue extends ChangeNotifier {
         final (novel, path) = _pending.removeFirst();
         _queued[novel.id]?.remove(path);
         _current = (novel.id, path);
+        _currentNovel = novel;
         notifyListeners();
         Object? error;
         try {
@@ -168,7 +175,7 @@ class DownloadQueue extends ChangeNotifier {
     final p = _progress.remove(novelId);
     if (p == null) return;
     _log.info(LogSource.app, 'Downloads for ${p.novelName}: ${p.done} done, ${p.failed} failed');
-    _events.add(DownloadsFinished(novelId: novelId, novelName: p.novelName, done: p.done, failed: p.failed, stopReason: stopReason));
+    _events.add(DownloadsFinished(novel: p.novel, done: p.done, failed: p.failed, stopReason: stopReason));
   }
 
   @override

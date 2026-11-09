@@ -362,12 +362,8 @@ class _HeaderState extends ConsumerState<_Header> {
               // Tidied here too: novels stored before plugin output was cleaned up.
               if (n.author != null) Text(tidyInline(n.author!) ?? '', style: text.bodyMedium),
               if (n.artist != null && n.artist != n.author) Text(tidyInline(n.artist!) ?? '', style: text.bodySmall),
-              const SizedBox(height: 8),
-              _InfoLine(label: n.status),
-              _InfoLine(
-                label: ref.watch(_pluginNameProvider(n.pluginId)).value ?? n.pluginId,
-                onTap: () => context.push(sourceLocation(n.pluginId)),
-              ),
+              const SizedBox(height: 4),
+              Text('${n.status} · ${ref.watch(_pluginNameProvider(n.pluginId)).value ?? n.pluginId}', style: text.bodySmall),
             ]),
           ),
         ]),
@@ -385,23 +381,6 @@ class _HeaderState extends ConsumerState<_Header> {
       ]),
     );
   }
-}
-
-/// One line of novel info (status, source), optionally tappable.
-class _InfoLine extends StatelessWidget {
-  const _InfoLine({required this.label, this.onTap});
-  final String label;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(4),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium),
-        ),
-      );
 }
 
 class _ContinueButton extends ConsumerWidget {

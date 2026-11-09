@@ -104,14 +104,14 @@ void main() {
     expect((finished.single.done, finished.single.failed), (1, 1));
   });
 
-  test('notification runs while anything is queued; its Cancel cancels everything', () async {
+  test('notification shows the novel being downloaded and opens it; its Cancel cancels everything', () async {
     final keepAlive = _FakeKeepAlive();
     final gate = Completer<void>();
     final q = DownloadQueue(log: AppLog(), download: (n, p) async {
       await gate.future;
       return true;
     });
-    final notification = DownloadNotification(q, keepAlive, AppLog());
+    final notification = DownloadNotification(q, keepAlive, AppLog(), inForeground: () => true);
     addTearDown(() {
       notification.dispose();
       q.dispose();
@@ -119,8 +119,9 @@ void main() {
 
     q.enqueue(novel('a'), ['/1', '/2', '/3']);
     expect(keepAlive.shown.last, ('Downloading Novel a', '1 of 3'));
+    expect(keepAlive.routes.last, '/novel?plugin=p&path=%2Fa');
     q.enqueue(novel('b'), ['/1']);
-    expect(keepAlive.shown.last, ('Downloading 2 novels', '1 of 4'));
+    expect(keepAlive.shown.last, ('Downloading Novel a', '1 of 3 · 1 more novel queued'));
 
     keepAlive.cancel.add(null);
     await Future<void>.delayed(Duration.zero);
@@ -131,18 +132,50 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 2));
     }
     expect(q.allProgress, isEmpty);
+    expect(keepAlive.finished, isEmpty, reason: 'in the foreground a snackbar reports it');
+  });
+
+  test('in the background, each finished novel gets its own notification that opens it', () async {
+    final keepAlive = _FakeKeepAlive();
+    final q = DownloadQueue(log: AppLog(), download: (n, p) async => p != '/bad' || (throw StateError('x')));
+    final notification = DownloadNotification(q, keepAlive, AppLog(), inForeground: () => false);
+    addTearDown(() {
+      notification.dispose();
+      q.dispose();
+    });
+    q.enqueue(novel('a'), ['/1', '/bad']);
+    q.enqueue(novel('b'), ['/1']);
+    while (keepAlive.finished.length < 2) {
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    expect(keepAlive.finished.map((f) => (f.$2, f.$3, f.$4)), [
+      ('Novel a', 'Downloaded 1 chapter, 1 failed', '/novel?plugin=p&path=%2Fa'),
+      ('Novel b', 'Downloaded 1 chapter', '/novel?plugin=p&path=%2Fb'),
+    ]);
+    expect(keepAlive.finished[0].$1, isNot(keepAlive.finished[1].$1), reason: 'separate notifications');
   });
 }
 
 class _FakeKeepAlive implements BackgroundKeepAlive {
   final shown = <(String, String)>[];
+  final routes = <String?>[];
+  final finished = <(int, String, String, String?)>[];
   var stops = 0;
   final cancel = StreamController<void>.broadcast();
   @override
   Stream<void> get cancelRequests => cancel.stream;
   @override
-  Future<void> show({required String title, required String text, required int done, required int total}) async =>
-      shown.add((title, text));
+  Stream<String> get openRequests => const Stream.empty();
+  @override
+  Future<String?> takePendingRoute() async => null;
+  @override
+  Future<void> notifyFinished({required int id, required String title, required String text, String? route}) async =>
+      finished.add((id, title, text, route));
+  @override
+  Future<void> show({required String title, required String text, required int done, required int total, String? route}) async {
+    shown.add((title, text));
+    routes.add(route);
+  }
   @override
   Future<void> stop() async => stops++;
 }
