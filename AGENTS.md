@@ -14,7 +14,7 @@ A ground-up Flutter rewrite of LNReader that stays compatible with existing LNRe
   - [Local data](docs/architecture/local-data.md): database choice, write batching, concurrency, data model
   - [Database schema](docs/architecture/schema.md): v1 tables (implemented in `packages/storage`)
   - [Accounts and sync](docs/architecture/sync.md): backend, sync scope, conflict rules
-  - [Reader](docs/architecture/reader.md): rendering approach
+  - [Reader](docs/architecture/reader.md): continuous cross-chapter scrolling, tap paging, read rule; rendering approach
   - [In-app WebView](docs/architecture/webview.md): Cloudflare, cookies, web storage capture
 - [Priority plugins](docs/priority-plugins.md): AllNovelFull and Wuxia World must work; the Wuxia World login problem and session mirroring
 - Evaluations

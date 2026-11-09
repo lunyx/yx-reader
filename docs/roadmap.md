@@ -8,7 +8,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 - Browse a source: popular/latest, filters, search, infinite scroll. In-app WebView.
 - Novel screen: details, chapter list (sort, filters downloaded/read/bookmarked incl. negated, paged chapter lists via `parsePage`), mark read/unread, mark previous read, bookmark, add to library, refresh.
 - Library: categories, filters, sort, grid/list display.
-- Reader: WebView reader, scroll mode, themes, font/size/line height/align/padding, progress saving, chapter navigation.
+- Reader: WebView reader with one continuous scrolling column across chapters (previous and next preloaded), tap paging, "disable scrolling" setting, read-when-next-chapter-visible, themes, font/size/line height/align/padding, progress saving.
 - Downloads: queue, download/delete chapters, offline reading. Chapters you open are saved through the same mechanism ("Save chapters as you read", on by default), compressed.
 - History.
 
@@ -17,7 +17,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 - Accounts + sync.
 - Global search with concurrency limit.
 - Library update: background/scheduled, smart skip rules (completed, unstarted, has unread), category include/exclude, update on launch, auto-download new chapters, refresh metadata. Updates tab.
-- Reader extras: page mode, swipe gestures, tap to scroll, volume buttons (Android), auto-scroll, fullscreen, keep screen on, battery/time, custom reader themes, find/replace/remove text rules, remove extra paragraph spacing.
+- Reader extras: swipe gestures, tap to scroll, volume buttons (Android), auto-scroll, fullscreen, keep screen on, battery/time, custom reader themes, find/replace/remove text rules, remove extra paragraph spacing.
 - Novel screen extras: multi-select, bulk download (next N / unread / all), jump to chapter, edit info, custom cover, scanlator filter, continue reading.
 - Library extras: badges, novels per row, multi-select actions, incognito mode, downloaded-only mode.
 - Local export/import, download cooldown, user agent setting, data management (clear cache, delete read chapters, clear updates).
