@@ -85,6 +85,24 @@ Other differences found while porting:
 
 Verdict: it runs the plugins and is a bit faster. But it has a broken safety feature we'd have to fix in a fork, missing web APIs we'd have to polyfill, and a lower-level, leak-prone API. jsf remains the recommendation. quickjs_engine is the best fallback if jsf stalls, together with fixing its interrupt handler, which is a small C change.
 
+## What similar open-source Flutter apps use
+
+Checked Nov 9 2026 from each project's `pubspec.yaml` (stars rounded):
+
+| App | Stars | Runs JS extensions with |
+|---|---|---|
+| Venera (comic reader, archived Apr 2026) | 11.4k | `flutter_qjs`, own git fork |
+| PicaComic (archived) | 8.7k | `flutter_qjs`, own git fork |
+| Miru (anime/manga) | 5.8k | `flutter_js` from pub |
+| Mangayomi (manga/anime, Tachiyomi-style) | 4.4k | `flutter_qjs`, own git fork (plus a Rust library) |
+| Mikan Flutter | 1.4k | `fjs` |
+| Dartotsu | 0.6k | `flutter_qjs`, own git fork (via its extension bridge) |
+
+Takeaways:
+- There is no well-maintained, widely shared package. The most common pattern is to **fork ekibun's `flutter_qjs` and maintain it in-house** (163 stars, one maintainer). Its pub release is from 2022, but its GitHub repo has an unreleased 0.4.0 (pushed Oct 2026) with QuickJS-NG, automatic event loop and interrupt timeouts.
+- Every option is effectively maintained by one person or a small team: jsf (22 stars), flutter_qjs (163), flutter_js (542, slow), fjs (114, org-owned).
+- So the deciding factor is less "which package is popular" and more "which one we'd be comfortable owning". Keep the engine behind `PluginRuntime` and plan to fork or vendor whichever we pick.
+
 **fjs was not run.** Building it compiles Rust git dependencies, and this session's permission policy blocked that. The comparison above is from its source, docs and dependency list.
 
 ## Why jsf
