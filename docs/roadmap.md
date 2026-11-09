@@ -1,0 +1,39 @@
+# Roadmap
+
+Feature inventory by phase.
+
+## MVP
+
+- Plugin host (all of [plugin host](architecture/plugin-host.md)), repository management (add/enable/disable/delete), available/installed plugins, install/update/uninstall, plugin settings.
+- Browse a source: popular/latest, filters, search, infinite scroll. In-app WebView.
+- Novel screen: details, chapter list (sort, filters downloaded/read/bookmarked incl. negated, paged chapter lists via `parsePage`), mark read/unread, mark previous read, bookmark, add to library, refresh.
+- Library: categories, filters, sort, grid/list display.
+- Reader: WebView reader, scroll mode, themes, font/size/line height/align/padding, progress saving, chapter navigation.
+- Downloads: queue, download/delete chapters, offline reading.
+- History.
+
+## Phase 2 (daily driver)
+
+- Accounts + sync.
+- Global search with concurrency limit.
+- Library update: background/scheduled, smart skip rules (completed, unstarted, has unread), category include/exclude, update on launch, auto-download new chapters, refresh metadata. Updates tab.
+- Reader extras: page mode, swipe gestures, tap to scroll, volume buttons (Android), auto-scroll, fullscreen, keep screen on, battery/time, custom reader themes, find/replace/remove text rules, remove extra paragraph spacing.
+- Novel screen extras: multi-select, bulk download (next N / unread / all), jump to chapter, edit info, custom cover, scanlator filter, continue reading.
+- Library extras: badges, novels per row, multi-select actions, incognito mode, downloaded-only mode.
+- Local export/import, download cooldown, user agent setting, data management (clear cache, delete read chapters, clear updates).
+- App theming (Material You on Android, dark/AMOLED), i18n scaffolding.
+
+## Phase 3
+
+- TTS with background playback and media controls, auto-advance.
+- EPUB import (local novels) and export.
+- Source migration.
+- Trackers: AniList, MyAnimeList.
+- Custom CSS/JS snippets (global and per plugin), bionic reading, reader search.
+- Reading time tracking with inactivity timeout, stats screen, genre taxonomy.
+- Share receiver / deep links (`lnreader://repo/add`-style repo add, open novel from shared URL).
+- DNS-over-HTTPS.
+
+## Deferred / probably cut
+
+Kitsu and MangaUpdates trackers, AniList/MAL discover pages, Google Drive and self-hosted backup (replaced by sync), crash-log sharing, in-app update checker (until there is a release channel).
