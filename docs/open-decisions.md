@@ -16,10 +16,13 @@ Ask the user before committing to any open item, and record the outcome under **
 - Plugin host design: interfaces, isolate model (see [plugin host](architecture/plugin-host.md)). Proposal awaiting review.
 - Bundling cheerio/htmlparser2 into the JS runtime vs other HTML-parsing approaches.
 - Local database: drift/SQLite or something else (see [local data](architecture/local-data.md)).
+  - **Recommendation: drift**, awaiting approval. See the [database evaluation](evaluations/database.md).
 - Sync backend: Supabase vs Auth0 + custom API, or something else (see [sync](architecture/sync.md)).
 - Sync conflict rules and scope.
 - Reader: WebView-based vs native renderer for v1 (see [reader](architecture/reader.md)).
 - WebView package for Android + desktop (see [in-app WebView](architecture/webview.md)).
+  - **Recommendation: webview_all** behind our own interface, validated by a device test app; awaiting approval. See the [WebView evaluation](evaluations/webview.md).
+- HTTP client for plugin requests: Dart's own, or native stacks (`cronet_http` on Android, `cupertino_http` on Apple) for browser-like TLS behind Cloudflare. Depends on the WebView device test.
 - Logged-in sources: session mirroring (see [priority plugins](priority-plugins.md#proposal-session-mirroring)) vs per-plugin fixes.
 - State management (Riverpod suggested) and navigation package.
 
