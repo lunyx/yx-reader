@@ -149,4 +149,32 @@ void main() {
     expect(topOf(p20), inInclusiveRange(-1, 40), reason: 'same paragraph at the top after folding');
     await tearDownServices(tester);
   });
+
+  testWidgets('the previous chapter reads top to bottom when opening a later chapter', (tester) async {
+    await setUpServices(tester);
+    await pumpReader(tester, '/c/1'); // open chapter 2 from its start
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 350)); // scroll up across the boundary
+    await settle(tester, 3);
+    double top(String text) => tester.getRect(find.textContaining(text, findRichText: true).first).top;
+    expect(top('Chapter 1 paragraph 38.'), lessThan(top('Chapter 1 paragraph 39.')));
+    expect(top('Chapter 1 paragraph 39.'), lessThan(tester.getRect(find.text('Chapter 2').first).top),
+        reason: 'chapter 1 ends above the chapter 2 heading');
+    expect(tester.getRect(find.text('Chapter 2').first).top, lessThan(top('Chapter 2 paragraph 0.')));
+    await tearDownServices(tester);
+  });
+
+  testWidgets('paragraphs above a saved mid-chapter position are in order', (tester) async {
+    await setUpServices(tester);
+    final text = List.generate(40, (p) => 'Chapter 2 paragraph $p. The young master looked at the ancient sect and smiled as the elders trembled.').join('\n');
+    final offset = text.indexOf('Chapter 2 paragraph 20.');
+    await tester.runAsync(() => services.db.libraryDao.savePosition(novelId, '/c/1',
+        TextAnchor(offset: offset, length: text.length, prefix: text.substring(offset - 20, offset), suffix: text.substring(offset, offset + 20))));
+    await pumpReader(tester, '/c/1');
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 500));
+    await settle(tester, 3);
+    final p17 = find.textContaining('Chapter 2 paragraph 17.', findRichText: true);
+    final p18 = find.textContaining('Chapter 2 paragraph 18.', findRichText: true);
+    expect(tester.getRect(p17).top, lessThan(tester.getRect(p18).top));
+    await tearDownServices(tester);
+  });
 }

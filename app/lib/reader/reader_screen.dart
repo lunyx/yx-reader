@@ -464,9 +464,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                     scrollCacheExtent: ScrollCacheExtent.pixels(c.maxHeight * 1.5),
                     physics: settings.disableScrolling ? const NeverScrollableScrollPhysics() : null,
                     slivers: [
-                      for (final i in before) _chapterSliver(i, 0, style, settings, column, withHeader: true),
+                      // Slivers before the centre grow upward, so they build their items
+                      // bottom-up (reversed) to read top to bottom.
+                      for (final i in before) _chapterSliver(i, 0, style, settings, column, withHeader: true, reversed: true),
                       // The start chapter is split so its saved block sits at the scroll origin.
-                      _chapterSliver(_start, 0, style, settings, column, withHeader: true, endBlock: _startBlock, key: null),
+                      _chapterSliver(_start, 0, style, settings, column, withHeader: true, endBlock: _startBlock, reversed: true),
                       _chapterSliver(_start, _startBlock, style, settings, column, withHeader: false, key: _centerKey),
                       for (final i in after) _chapterSliver(i, 0, style, settings, column, withHeader: true),
                       if (after.isEmpty || after.last == _chapters.length - 1) SliverToBoxAdapter(child: _EndMarker(color: theme.text)),
@@ -495,7 +497,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   }
 
   Widget _chapterSliver(int index, int fromBlock, TextStyle style, ReaderSettings settings, Widget Function(Widget) column,
-      {required bool withHeader, int? endBlock, Key? key}) {
+      {required bool withHeader, int? endBlock, Key? key, bool reversed = false}) {
     final slot = _loaded[index]!;
     final name = _chapters[index].chapter.name;
     final content = slot.content;
@@ -515,7 +517,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     return SliverList.builder(
       key: key,
       itemCount: count,
-      itemBuilder: (_, i) {
+      itemBuilder: (_, itemIndex) {
+        final i = reversed ? count - 1 - itemIndex : itemIndex;
         if (withHeader && i == 0) {
           return column(_ChapterHeader(title: name, color: style.color!, padding: settings.horizontalPadding));
         }

@@ -130,7 +130,8 @@ class PluginHttpClient {
       final bytes = await res
           .fold<BytesBuilder>(BytesBuilder(copy: false), (b, chunk) => b..add(chunk))
           .timeout(responseTimeout);
-      if (res.cookies.isNotEmpty) await cookies.save(url, res.cookies);
+      final setCookies = res.headers[HttpHeaders.setCookieHeader];
+      if (setCookies != null && setCookies.isNotEmpty) await cookies.saveSetCookies(url, setCookies);
       final responseHeaders = <String, String>{};
       res.headers.forEach((k, v) => responseHeaders[k.toLowerCase()] = v.join(', '));
       return BridgeResponse(
@@ -148,6 +149,12 @@ class PluginHttpClient {
       throw NetworkFailure('Timed out talking to ${url.host}');
     } on HttpException catch (e) {
       throw NetworkFailure('HTTP error for ${url.host}: ${e.message}');
+    } on NetworkFailure {
+      rethrow;
+    } catch (e) {
+      // Anything else (e.g. a malformed header) is reported with its real cause
+      // rather than surfacing as an anonymous failure.
+      throw NetworkFailure('Request to ${url.host} failed: $e');
     }
   }
 

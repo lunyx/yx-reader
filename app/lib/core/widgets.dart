@@ -26,9 +26,12 @@ class Cover extends StatelessWidget {
   }
 }
 
+/// The useful part of a `Failed to fetch <url>: <cause>` message.
+String _detail(String message) => message.replaceFirst(RegExp(r'^Failed to fetch \S+: '), '');
+
 /// A user-facing message for plugin and network failures.
 String describeError(Object e) => switch (e) {
-      PluginNetworkError() => 'Network error. Check your connection, or open the site in the browser.',
+      PluginNetworkError(:final message) => 'Network error. Check your connection, or open the site in the browser.\n\n${_detail(message)}',
       PluginTimeout() => 'The source took too long to respond.',
       PluginScriptError(:final message) => 'The source failed: $message',
       PluginOutputError(:final message) => 'The source returned something unexpected: $message',

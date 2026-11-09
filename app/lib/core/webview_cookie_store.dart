@@ -1,11 +1,11 @@
-import 'dart:io';
-
 import 'package:plugin_services/plugin_services.dart';
 import 'package:webview_all/webview_all.dart';
 
 /// Cookies shared between plugin HTTP and the in-app WebView. The WebView's
 /// store persists across restarts and holds Cloudflare clearance and site
-/// logins; cookies set on plugin responses are written back to it.
+/// logins; cookies set on plugin responses are written back to it. Cookies are
+/// handled as raw name/value strings, never validated by `dart:io`'s strict
+/// Cookie class, so unusual values can't break requests.
 class WebViewCookieStore implements CookieStore {
   WebViewCookieStore({WebViewCookieManager? manager}) : _manager = manager ?? WebViewCookieManager();
 
@@ -13,7 +13,7 @@ class WebViewCookieStore implements CookieStore {
   final _memory = MemoryCookieStore();
 
   @override
-  Future<List<Cookie>> cookiesFor(Uri url) async {
+  Future<List<CookiePair>> cookiesFor(Uri url) async {
     final fromMemory = await _memory.cookiesFor(url);
     List<WebViewCookie> fromWebView;
     try {
@@ -25,14 +25,16 @@ class WebViewCookieStore implements CookieStore {
     return [
       ...fromMemory,
       for (final c in fromWebView)
-        if (!names.contains(c.name)) Cookie(c.name, c.value),
+        if (c.name.isNotEmpty && !names.contains(c.name)) (name: c.name, value: c.value),
     ];
   }
 
   @override
-  Future<void> save(Uri url, List<Cookie> cookies) async {
-    await _memory.save(url, cookies);
-    for (final c in cookies) {
+  Future<void> saveSetCookies(Uri url, List<String> setCookieHeaders) async {
+    await _memory.saveSetCookies(url, setCookieHeaders);
+    for (final header in setCookieHeaders) {
+      final c = SetCookie.parse(header);
+      if (c == null) continue;
       try {
         await _manager.setCookie(WebViewCookie(
           name: c.name,

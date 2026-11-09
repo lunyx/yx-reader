@@ -100,4 +100,23 @@ void main() {
     await closed.close();
     await expectLater(client.send(get('http://127.0.0.1:$port/')), throwsA(isA<NetworkFailure>()));
   });
+
+  test('cookies with values dart:io rejects still work (quotes, commas, spaces)', () async {
+    server.routes['/set'] = (r) async {
+      r.response.headers.add('set-cookie', 'weird="a b,c"; Path=/');
+      r.response.headers.add('set-cookie', 'plain=1; Path=/; Expires=not a date');
+      r.response.headers.add('set-cookie', '=noname');
+    };
+    server.routes['/check'] = (r) async => r.response.write('ok');
+    await client.send(get(server.url('/set')));
+    final res = await client.send(get(server.url('/check')));
+    expect(res.status, 200);
+    expect(server.requests.last.headers['cookie'], allOf(contains('weird=a b,c'), contains('plain=1')));
+  });
+
+  test('SetCookie parsing is lenient', () {
+    final c = SetCookie.parse('cf_clearance=abc.def-123; Path=/; Domain=.example.com; Max-Age=3600; Secure; HttpOnly')!;
+    expect((c.name, c.value, c.domain, c.path, c.maxAge, c.secure), ('cf_clearance', 'abc.def-123', '.example.com', '/', 3600, true));
+    expect(SetCookie.parse('novalue'), isNull);
+  });
 }
