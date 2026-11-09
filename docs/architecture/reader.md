@@ -19,7 +19,12 @@ Unlike LNReader, which shows one chapter at a time with a separate page mode:
 - **Setting: disable scrolling.** Swipe scrolling is turned off and only taps move the text. That gives page-turn behavior on the same continuous column, with no separate page mode to maintain.
 - **Preloading:** the current chapter plus the **previous and next** chapters are kept loaded, giving the illusion of one endless text.
   - When the reader moves into the next chapter, the one after it starts loading and the chapter two behind is dropped.
-  - Dropping content above the viewport shifts everything up, so the reader compensates the scroll position itself. WebKit, which Apple platforms and Linux use, doesn't support CSS scroll anchoring (`overflow-anchor`), so it can't be left to the browser.
+  - **Keeping the text still when chapters are added or removed above the viewport.** Prepending the previous chapter, or dropping one far above, changes the height of everything above what you're reading. Without a correction the text you're looking at would jump. Chromium-based WebViews (Android, Windows) correct this automatically with CSS scroll anchoring. WebKit (macOS, iOS, Linux) historically doesn't, so the reader does it itself on every platform:
+    1. Note the top visible text anchor and its on-screen offset.
+    2. Change the DOM.
+    3. Restore that same offset in the same frame.
+
+    To avoid fighting a fling or momentum scroll, chapters above the viewport are only added or removed when scrolling is idle, or while they're well off-screen.
   - Preloaded chapters come from downloads when available, otherwise from the plugin. A chapter counts as opened, and is saved through the download mechanism if "Save chapters as you read" is on, only once it becomes the current chapter.
 - **Current chapter** = the chapter containing the top of the viewport. When it changes:
   - the header title updates
@@ -28,6 +33,18 @@ Unlike LNReader, which shows one chapter at a time with a separate page mode:
 - **Read rule:** a chapter is marked read **as soon as any text of the next chapter is visible** (an `IntersectionObserver` on the next chapter's first text block). A chapter you scroll back up into is never unmarked.
 - **End of the list:** after the last available chapter, an end marker with "check for new chapters".
 - **Positions** are per-chapter text anchors (offset into that chapter's normalized text plus a quote, see [local data](local-data.md#positions-in-the-text-reading-progress-bookmarks-highlights-notes)). Each chapter's text is normalized on its own, so loading or dropping neighbours never changes an anchor.
+
+## Wide screens and two-page spreads (proposal)
+
+Long lines are hard to read: around 45–75 characters per line is comfortable. Landscape tablets, an unfolded Fold turned sideways, and desktop windows can be far wider than that.
+
+- **Always:** text is a single centered column capped at a comfortable line length (about 70 characters at the current font size), with the extra width as margins. This alone handles most wide windows.
+- **Two-page spreads ("book" layout):** when the window is wide enough for **two** comfortable columns, text can be laid out as an open book: two side-by-side pages per screen. Spreads still flow continuously across chapters.
+  - CSS columns flow within a fixed height, so this layout moves by spreads, with taps or horizontal swipes, rather than by vertical scrolling. The same rules apply: tap zones, preloading, current chapter, read when next-chapter text is visible.
+  - On dual-screen devices with a physical hinge gap, the gutter aligns to the hinge (Flutter's `DisplayFeature` reports it).
+- **Setting: two-page spreads = Auto (default) / Off / On.** Auto turns spreads on when the window is landscape **and** wide enough for two columns of at least ~40 characters each plus a gutter. Otherwise it uses the single capped column.
+
+  So an unfolded Fold held upright (nearly square) stays single-column, turning it sideways switches to spreads, and a narrow desktop window stays single-column. Switching at any time keeps your place via the text anchor.
 
 ## Layout changes
 
