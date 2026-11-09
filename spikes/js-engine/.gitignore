@@ -4,3 +4,4 @@ pubspec.lock
 jsbundle/node_modules/
 jsbundle/libs.js
 fixtures/
+jsbundle/poly.out.js

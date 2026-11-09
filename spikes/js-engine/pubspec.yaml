@@ -6,6 +6,7 @@ dependencies:
   flutter:
     sdk: flutter
   jsf: 1.2.1
+  quickjs_engine: 0.1.7
   crypto: ^3.0.3
 dev_dependencies:
   flutter_test:

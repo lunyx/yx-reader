@@ -26,7 +26,7 @@ Found on pub.dev, Nov 2026.
 | **jsf** | QuickJS (Bellard, 2026-06-04), C via FFI | Android, iOS, macOS, Linux, Windows (+ web, OpenHarmony) | 1.2.1, Oct 2026 | Async Dart callbacks become Promises, binary conversion, timeout, memory limit, `JsWorker`. Builds from C with CMake. 22 GitHub stars, one main maintainer. MIT. |
 | **fjs** | QuickJS via rquickjs (Rust) + AWS LLRT modules | Android, iOS, macOS, Linux, Windows | 3.3.2, Sep 2026 | Well maintained (fluttercandies org, 114 stars). Needs a Rust toolchain or downloads prebuilt binaries at build time. Compiles in LLRT's fs, net, child_process, dns and http modules. One multiplexed "bridge" callback. Pins `flutter_rust_bridge` to an exact version. MIT. |
 | flutter_js | QuickJS on Android/Windows/Linux, **JavaScriptCore on iOS/macOS** | all | 0.8.7, Jan 2026 | Most popular, but runs a different engine on Apple platforms, 80 open issues, slow releases. |
-| quickjs_engine | QuickJS-NG 0.14 | all | 0.1.7, Nov 2026 | flutter_js-compatible fork, very new, part of an SVG project. |
+| **quickjs_engine** | QuickJS-NG 0.14 | all | 0.1.7, Nov 2026 | flutter_js-compatible fork, very new, part of an SVG project. Tested hands-on; see below. |
 | flutter_qjs / flutter_qjs_next | QuickJS | all | 2022 / Sep 2026 | Original abandoned; `_next` fork has 2 stars. |
 | quickjs_runtime, qjs, quickjs | QuickJS | all | 2024–2026 | Small, young, or synchronous-only host callbacks. |
 | Own FFI binding (ffigen + quickjs-ng) | QuickJS-NG | all | n/a | Full control, but we'd build and maintain what jsf already does (Promise bridge, job loop, conversions, timeouts). Kept as the fallback if jsf goes stale. |
@@ -62,6 +62,28 @@ Things learned that the host design needs:
 - The runtime must be created and used in one isolate, so the host owns a dedicated plugin isolate (or a pool) and does its HTTP there or via messages to the network layer.
 - jsf's own `JsWorker` can't take Dart callbacks, so we use plain `Isolate`s rather than `JsWorker`.
 - jsf's built-in fetch stays disabled; ours goes through the shared cookie jar and [session mirroring](../priority-plugins.md#proposal-session-mirroring).
+
+## Hands-on comparison: quickjs_engine
+
+Same test, same plugins, same recorded HTTP, using its low-level `QuickJsRuntime2` API (the higher-level flutter_js API passes everything as JSON strings).
+
+| Check | Result |
+|---|---|
+| AllNovelFull and Wuxia World end to end, incl. protobuf and binary bodies | **Pass**, after adding polyfills ourselves for `URL`, `URLSearchParams` (core-js) and `TextEncoder`/`TextDecoder` (Dart host functions). Without `URL`, AllNovelFull fails. |
+| Background isolate | Pass |
+| 32 MB memory limit | Pass, runtime still usable |
+| Runaway `for(;;){}` with a 300 ms limit | **Fail: hangs forever.** The Dart API accepts a `timeout`, but the native `jsNewRuntime` takes no timeout argument and installs no interrupt handler, so the value is silently dropped. A runaway plugin would freeze its isolate permanently. |
+
+Timings (replayed HTTP, same container): popularNovels 150–170 ms / 10–60 ms, parseNovel 320–390 ms / 120 ms, parseChapter 55–75 ms / 40 ms (AllNovelFull / Wuxia World). Roughly 20–30% faster than jsf on AllNovelFull; the same order of magnitude, and well below network time.
+
+Other differences found while porting:
+- **Promises aren't driven automatically.** The event-loop dispatch is commented out, so the host has to pump pending jobs itself (the spike polls every 1 ms).
+- **No `URL`, `TextEncoder`/`TextDecoder` or timers** built in. We'd ship and maintain polyfills.
+- **Manual reference management** (`JSRef.dupRecursive` / `free`) for values crossing into Dart, inherited from flutter_qjs. Easy to leak.
+- Imports Flutter's `MethodChannel` at library level (flutter_js heritage), though the QuickJS path doesn't use it.
+- QuickJS-NG is the more actively developed QuickJS fork, which is a plus.
+
+Verdict: it runs the plugins and is a bit faster. But it has a broken safety feature we'd have to fix in a fork, missing web APIs we'd have to polyfill, and a lower-level, leak-prone API. jsf remains the recommendation. quickjs_engine is the best fallback if jsf stalls, together with fixing its interrupt handler, which is a small C change.
 
 **fjs was not run.** Building it compiles Rust git dependencies, and this session's permission policy blocked that. The comparison above is from its source, docs and dependency list.
 
