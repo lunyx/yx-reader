@@ -5,6 +5,7 @@ Ask the user before committing to any open item, and record the outcome under **
 ## Decided
 
 - **JS engine: [`jsf`](https://pub.dev/packages/jsf)**, used only through our own narrow `JsEngine` adapter so it can be replaced (user, Nov 9 2026). Reasoning: [JS engine evaluation](evaluations/js-engine.md). Fallbacks: a flutter_qjs fork or our own QuickJS-NG binding.
+- **Built JS bundle is committed**; rebuilt with a script when `js/` changes (user, Nov 9 2026). See [plugin host](architecture/plugin-host.md#2-js-side).
 
 ## Open
 

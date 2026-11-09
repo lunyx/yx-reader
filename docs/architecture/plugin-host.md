@@ -77,7 +77,7 @@ const JsEngineFactory defaultJsEngineFactory = JsfEngine.new;
 
 ### 2. JS side
 
-- **Libs bundle:** the real cheerio 1.0.0-rc.12, htmlparser2, dayjs, urlencode, protobufjs and @noble/ciphers, at the versions LNReader ships, bundled with esbuild into one file. The source and lockfile live in the package. The generated bundle is committed, so app builds don't need Node, and a CI check verifies it's up to date.
+- **Libs bundle:** the real cheerio 1.0.0-rc.12, htmlparser2, dayjs, urlencode, protobufjs and @noble/ciphers, at the versions LNReader ships, bundled with esbuild into one file. **The built bundle is committed** (user, Nov 9 2026), so app builds and tests never need Node. It rarely changes. To change it, edit `js/` and run `tool/build_js.sh`, which installs from the lockfile, bundles and writes the output. The output starts with a header holding a hash of the `js/` sources and lockfile. A plain Dart unit test recomputes that hash and fails if someone edited the sources without rebuilding. That check needs no Node.
 - **Host prelude:** JS implementations of `@libs/*` and the browser globals plugins assume (`fetch`, `Headers`, `Response`, `FormData`, `URL`, `TextDecoder`, `atob`, `setTimeout` and so on). Each I/O call goes through `__host(op, …)`. It mirrors LNReader's behaviour, including default headers, `fetchText` returning `''` on error, and gRPC-web framing in `fetchProto`.
 - **Plugin loading:** the same `Function('require','module', …)` wrapper LNReader uses, so plugin code runs exactly as it does there.
 
@@ -129,7 +129,8 @@ packages/
     lib/src/worker/    plugin isolate, runtime cache
     lib/src/host/      PluginHost, HostServices interfaces, models, errors
     js/                libs bundle + prelude sources, package.json, lockfile
-    assets/            generated libs.js + prelude.js (committed)
+    assets/            built libs.js + prelude.js (committed)
+    tool/build_js.sh   rebuilds assets/ from js/ (needs Node; run rarely)
     test/              unit tests (fake engine/services), compat suite
 app/                   the Flutter app, later
 ```
