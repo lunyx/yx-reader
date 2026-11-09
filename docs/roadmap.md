@@ -30,6 +30,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 - Source migration.
 - Trackers: AniList, MyAnimeList.
 - Custom CSS/JS snippets (global and per plugin), bionic reading, reader search.
+- Highlights and notes (text anchors, synced); footnote popups and two-way footnote links.
 - Reading time tracking with inactivity timeout, stats screen, genre taxonomy.
 - Share receiver / deep links (`lnreader://repo/add`-style repo add, open novel from shared URL).
 - DNS-over-HTTPS.

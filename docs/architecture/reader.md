@@ -6,4 +6,5 @@
 - A native Flutter text renderer is a possible later improvement, not a v1 goal (chapters are arbitrary HTML).
 - Sanitize chapter HTML before rendering.
 
-- Position is tracked as a text anchor (paragraph + character offset), not a scroll percentage. Window size changes (foldables, rotation, desktop resizing) and font changes re-lay out the text and return to the anchored line. See [local data](local-data.md#reading-progress).
+- Positions (reading progress, bookmarks, highlights, notes) are text anchors: offset into normalized text plus a surrounding quote, not a scroll percentage. Window size changes (foldables, rotation, desktop resizing) and font changes re-lay out the text and return to the anchored line. See [local data](local-data.md#reading-progress).
+- Footnotes: detect references (in-page links, `<sup>` markers, `[n]` markers matched to an end-notes list) and turn them into two-way links: tap for a popup, jump to the note, and back.

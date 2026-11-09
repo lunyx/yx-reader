@@ -33,7 +33,8 @@ Principle: **keep what the source says separate from what the user did.** Source
 | Table | Holds |
 |---|---|
 | `novel` | A library entry: current source binding (`plugin_id`, `path`), `in_library`, added time, user overrides (custom title/cover), cached display metadata (name, cover, author, status, genres, summary) |
-| `chapter_state` | Per chapter the user touched: `novel_id`, `chapter_path`, `read`, `bookmark`, `progress` (0–1, furthest wins), `anchor` (see below), `read_at`, `time_spent`. Keyed by path, not by a cache row, so refreshing the chapter list can't clobber it, and state survives when a source drops a chapter. |
+| `chapter_state` | Per chapter the user touched: `novel_id`, `chapter_path`, `read`, `bookmark`, `position` (text anchor, furthest wins), `read_at`, `time_spent`. Keyed by path, not by a cache row, so refreshing the chapter list can't clobber it, and state survives when a source drops a chapter. |
+| `annotation` | Highlights, notes and in-chapter bookmarks, each with text anchors (see below) |
 | `reading_position` | "Continue reading" per novel: chapter path + anchor + time. Last write wins: re-reading an earlier chapter moves it back, unlike per-chapter progress. Replaces LNReader's key-value `lastRead`. |
 | `category`, `novel_category` | As LNReader, with UUIDs |
 | `novel_settings` | Per-novel preferences (chapter sort/filter, reader overrides). Replaces LNReader's key-value store. |
@@ -54,11 +55,39 @@ Principle: **keep what the source says separate from what the user did.** Source
 
 **Unread/downloaded counts** come from queries with indexes, not stored counters that can drift out of sync.
 
-### Reading progress
+### Positions in the text (reading progress, bookmarks, highlights, notes)
 
-**One source of truth per chapter: the `anchor`**, meaning where you are **in the text**, not on the screen. It's the index of the block element (paragraph) at the top of the viewport plus a character offset within it, computed by the reader's JS. Restoring scrolls to that paragraph, so the position survives font-size changes, rotation, page vs scroll mode, and moving between devices through sync. Anchors are ordered (paragraph, then offset), so "furthest wins" merging compares anchors directly.
+One representation, a **text anchor**, is used for every place in a chapter: where you stopped, an in-chapter bookmark, the start and end of a highlight or note, or a link target.
 
-Alongside it, the reader stores `progress`, a fraction **derived from the anchor at save time** (block index / total blocks). It's never set on its own. It exists so the chapter list can show "45 %" and apply the "read" threshold without loading the chapter's text. LNReader backups only have a percentage: those import as `progress` with no anchor, and the reader falls back to the fraction until the chapter is next opened.
+It must survive four things:
+- **Layout changes:** font, width, folding, rotation, page vs scroll mode.
+- **Devices:** phone vs desktop, through sync.
+- **Small changes to the chapter's HTML:** a site edit, an ad block inserted at the top, a plugin update that changes markup, a re-download.
+- **Migration:** the same chapter from a different source, with slightly different text.
+
+A paragraph index alone fails the third and fourth: one extra element at the top shifts every index. So an anchor combines several cues, the same approach as the W3C Web Annotation model and Hypothesis:
+
+| Field | What it is | Used for |
+|---|---|---|
+| `o` | Character offset into the chapter's **normalized text**: visible text of the sanitized chapter, whitespace collapsed, ignoring our own injected UI | Fast, exact restore when the text is unchanged |
+| `q` | A short quote around the point: ~32 characters before and after (and the selected text, for ranges) | Re-finding the spot by fuzzy search when the text changed, or after migration |
+| `n` | Total normalized length when saved | Detecting changed text; a fraction (`o / n`) if one is ever needed |
+| `v` | Format version | Changing the normalization later without breaking old anchors |
+
+Restoring tries the offset first. If the quote no longer matches there, it fuzzy-searches for the quote. If that fails, it falls back to the fraction `o / n`. Anchors are ordered by `o`, so "furthest read" comparisons during sync merge work directly.
+
+**No separate percentage column.** The chapter list shows read or unread (a checkmark, as LNReader does). The reader sets `read` itself when you reach the end. A fraction is derivable from `o / n` if a display ever wants it. LNReader backups, which only have a percentage, import as an anchor with just a fraction (no offset or quote) until the chapter is next opened.
+
+**Tables using anchors:**
+- `chapter_state.position`: where you stopped in that chapter.
+- `reading_position.anchor`: "continue reading" for the novel.
+- `annotation` (synced): `novel_id`, `chapter_path`, `kind` (bookmark, highlight, note), `start` and `end` anchors (end empty for a point), `note` text, `color`, timestamps. Highlights carry the selected text in their quote, so they re-anchor after edits or migration, and can be shown even if the chapter is gone.
+
+**Footnotes** are a reader feature built on the same footing, not stored data:
+1. The reader detects footnote references in the chapter: in-page links (`<a href="#fn3">`), `<sup>` markers, and plain `[3]`-style markers matched to a notes list at the end.
+2. It turns them into two-way links. Tapping a marker shows the note in a popup, with "jump to note" and a "back to where I was" link.
+
+Links to a passage, from a note to a highlight, or as a shareable deep link (`…/chapter/<path>#<anchor>`), use the same anchor format.
 
 **Live layout changes** (folding or unfolding a foldable, rotating, resizing a desktop window, changing font size) use the same anchor:
 
