@@ -6,9 +6,15 @@ Motivation: the current React Native app has UI glitches and database problems (
 
 ## Target platforms
 
-- **Android** (primary) and **desktop** (Windows, macOS, Linux).
-- iOS: nice to have, not a priority.
-- Web: **out of scope** (CORS makes scraping impossible without a proxy).
+One Flutter codebase and one UI for every platform. No separate phone and desktop apps.
+
+- **Android, Windows, macOS, Linux.** iOS is nice to have. Web is **out of scope** (CORS makes scraping impossible without a proxy).
+- **Adapt to the window, not the platform.** Layout follows the available size (breakpoints such as phone, tablet, wide) and reflows immediately when it changes: window resize, rotation, foldables, split screen. A phone-sized desktop window gets the phone layout; a tablet gets the wide one.
+- **Support every input everywhere.** Touch, mouse and keyboard (hover, right-click/long-press menus, keyboard shortcuts, scroll wheel), whichever device is in use.
+- **Where the platform list still matters:**
+  - Every package with native code (JS engine binding, WebView, database, background work, TTS) must support all target platforms. Check this when choosing one; WebView and background scheduling are the likely gaps.
+  - A few features only exist on some platforms (volume-button paging, Material You colors, Android background scheduling). Put these behind small platform checks, not separate screens.
+  - Test on each platform.
 
 ## Reference source
 
