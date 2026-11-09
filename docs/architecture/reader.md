@@ -4,6 +4,9 @@
 
 ## Rendering
 
+- **Why a WebView rather than a native Flutter text renderer:** chapters are arbitrary HTML (images, tables, styling, links), and repositories inject custom JS/CSS into the reader. A WebView renders all of that, and provides text selection, find-in-page and CSS columns for free. A native renderer would mean converting HTML to Flutter widgets, dropping plugin custom JS, and building selection, search and multi-column pagination ourselves.
+  - The trade-off: scroll compensation when chapters are added above the viewport has to be written in JS. Natively, Flutter's scroll views solve it with a center sliver.
+  - Neither approach makes multi-column layout scroll freely; that's a property of how text flows between columns.
 - Proposed for phase 1: a **WebView-based reader**, porting the behavior of `assets/reader/js` from the [reference source](../overview.md#reference-source): in-chapter search, text removal/replace. Reuse that JS directly where licensing (MIT) and structure allow.
 - A native Flutter text renderer is a possible later improvement, not a v1 goal (chapters are arbitrary HTML).
 - Sanitize chapter HTML before rendering.
@@ -40,7 +43,7 @@ Long lines are hard to read: around 45–75 characters per line is comfortable. 
 
 - **Always:** text is a single centered column capped at a comfortable line length (about 70 characters at the current font size), with the extra width as margins. This alone handles most wide windows.
 - **Two-page spreads ("book" layout):** when the window is wide enough for **two** comfortable columns, text can be laid out as an open book: two side-by-side pages per screen. Spreads still flow continuously across chapters.
-  - CSS columns flow within a fixed height, so this layout moves by spreads, with taps or horizontal swipes, rather than by vertical scrolling. The same rules apply: tap zones, preloading, current chapter, read when next-chapter text is visible.
+  - Text flows from the bottom of the left page to the top of the right page, so each spread must be exactly one screen tall: you read the left page top to bottom, then the right page top to bottom, without scrolling. Spreads can still be **stacked vertically and scrolled**, like a PDF viewer's continuous two-page view. A free scroll position then shows the bottom of one spread and the top of the next, so scrolling **snaps to spreads**. Taps move one spread. The same rules apply: tap zones, preloading, current chapter, read when next-chapter text is visible.
   - On dual-screen devices with a physical hinge gap, the gutter aligns to the hinge (Flutter's `DisplayFeature` reports it).
 - **Setting: two-page spreads = Auto (default) / Off / On.** Auto turns spreads on when the window is landscape **and** wide enough for two columns of at least ~40 characters each plus a gutter. Otherwise it uses the single capped column.
 
