@@ -11,6 +11,7 @@ Nothing below has been decided. Ask the user before committing to any of these, 
 - Sync conflict rules and scope.
 - Reader: WebView-based vs native renderer for v1 (see [reader](architecture/reader.md)).
 - WebView package for Android + desktop (see [in-app WebView](architecture/webview.md)).
+- Logged-in sources: session mirroring (see [priority plugins](priority-plugins.md#proposal-session-mirroring)) vs per-plugin fixes.
 - State management (Riverpod suggested) and navigation package.
 
 ## Scope

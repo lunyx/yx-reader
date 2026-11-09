@@ -23,12 +23,30 @@ Cause: **Wuxia World doesn't use cookies for its API.** It checked out like this
 
 The LNReader plugin sends no `Authorization` header and doesn't set `webStorageUtilized`, so it never reads the token from `localStorage`. Sharing cookies between the WebView and the HTTP client can't fix this.
 
-What a fix needs:
+Possible fixes:
 
-1. **Plugin side:** read the stored OIDC user from `localStorage` (key `oidc.user:https://identity.wuxiaworld.com:wuxiaworld_spa`) and add the `Bearer` header to the `fetchProto` calls. This needs `webStorageUtilized = true`, and it's a change to the upstream plugin (or a patched copy we maintain).
-2. **Host side:** keep the captured `localStorage` per plugin, and refresh it when the access token expires. `offline_access` means the site issues a refresh token, so the session can be renewed without logging in again. That can happen by reopening the site in a hidden WebView, or by a plugin or host token refresh. Not decided.
+- **Targeted:** patch the plugin to read the token and send the header. This needs an upstream change or a forked plugin, and only fixes this one site.
+- **Broad, host-side (proposed):** session mirroring, described [below](#proposal-session-mirroring). Needs no plugin change and should work for any site that logs in through the browser.
 
 ## Implications for the plugin host
 
 - Login state for a site can live in cookies, `localStorage`, `sessionStorage`, or a token header. The host should persist all of them per plugin and share cookies with the WebView. Don't assume cookies are enough.
 - Show the user clearly whether they're logged in to a source and when the session expired, rather than failing silently on locked chapters.
+
+## Proposal: session mirroring
+
+Make plugin requests carry the same credentials the site's own page would send, whatever form those take. Plugins don't change.
+
+1. **Cookies.** The HTTP client and the in-app WebView share one cookie jar.
+2. **Auth headers.** While the user is on a site in the in-app WebView, an injected script wraps `fetch` and `XMLHttpRequest` and reports the auth headers the site's own code sends (`Authorization`, CSRF/XSRF token headers), along with the host each was sent to. The host stores them per plugin.
+3. **Replay.** When a plugin request goes to a host with a recorded header, and the plugin didn't set that header itself, the host's fetch layer adds it. This happens in Dart, below the JS layer, so plugin code never sees the token.
+4. **Scope.** Only replay to hosts under the plugin's own site domain (`api2.wuxiaworld.com` is under `wuxiaworld.com`). Never send credentials to any other domain.
+5. **Renewal.** If the token is a JWT, read its expiry. Before it expires, or after a 401/403, load the site in a hidden WebView so its own code renews the session (Wuxia World's does this silently using its refresh token), then capture the new header. If that fails, mark the source as logged out.
+6. **UI.** Show per source: logged in as X / session expired / not logged in, with a button to log in through the WebView.
+
+Why this is broad rather than a Wuxia World hack: it captures whatever the site actually does, whether cookies, a bearer token or a CSRF header, without knowing which login library the site uses.
+
+Limits:
+- The site's code has to make at least one authenticated request while the WebView is open (Wuxia World's home page does, to fetch the current user).
+- It won't work for sites that bind tokens to the browser (DPoP, request signing). That's rare for reading sites.
+- Desktop and Android WebView packages must support script injection and messages from JS to Dart. Add this to the WebView package criteria.
