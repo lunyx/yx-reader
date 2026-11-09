@@ -5,6 +5,7 @@ Nothing below has been decided. Ask the user before committing to any of these, 
 ## Technology
 
 - JS engine for plugins: QuickJS (and which binding: `flutter_js`, `flutter_qjs`, other) or something else (see [plugin host](architecture/plugin-host.md)).
+  - **Recommendation: `jsf`**, awaiting approval. See the [JS engine evaluation](evaluations/js-engine.md).
 - Bundling cheerio/htmlparser2 into the JS runtime vs other HTML-parsing approaches.
 - Local database: drift/SQLite or something else (see [local data](architecture/local-data.md)).
 - Sync backend: Supabase vs Auth0 + custom API, or something else (see [sync](architecture/sync.md)).

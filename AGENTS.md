@@ -16,6 +16,8 @@ A ground-up Flutter rewrite of LNReader that stays compatible with existing LNRe
   - [Reader](docs/architecture/reader.md): rendering approach
   - [In-app WebView](docs/architecture/webview.md): Cloudflare, cookies, web storage capture
 - [Priority plugins](docs/priority-plugins.md): AllNovelFull and Wuxia World must work; the Wuxia World login problem and session mirroring
+- Evaluations
+  - [JS engine](docs/evaluations/js-engine.md): candidates, hands-on results, recommendation (`jsf`, awaiting approval)
 - [Roadmap](docs/roadmap.md): feature inventory by phase (MVP, phase 2, phase 3, deferred)
 - [Open decisions](docs/open-decisions.md): everything still to be decided
 - [Working conventions](docs/conventions.md): role, decision-making, development and testing rules
