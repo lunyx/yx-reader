@@ -61,6 +61,14 @@ Each chapter stores two things:
 
 LNReader backups import their percentage as `progress`. With no anchor, the reader falls back to the fraction.
 
+**Live layout changes** (folding or unfolding a foldable, rotating, resizing a desktop window, changing font size) use the same anchor:
+
+1. The reader keeps the current anchor up to date while you read.
+2. On any resize or reflow, it re-lays out the text.
+3. It scrolls back to the anchored paragraph, to the exact line holding the anchor's character offset (measured with a DOM `Range`), or in page mode jumps to the page containing it.
+
+The line you were reading stays at the top whether the screen gets narrower or wider. With LNReader's percentage, unfolding a Fold mid-chapter jumps you elsewhere, because the same percentage maps to different text at a different width.
+
 ### Migration (moving a novel to another source)
 
 Migration **re-binds** the library entry to the new source instead of deleting it. The `novel` id, categories, settings and history stay put.
