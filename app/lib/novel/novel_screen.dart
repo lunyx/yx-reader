@@ -363,9 +363,8 @@ class _HeaderState extends ConsumerState<_Header> {
               if (n.author != null) Text(tidyInline(n.author!) ?? '', style: text.bodyMedium),
               if (n.artist != null && n.artist != n.author) Text(tidyInline(n.artist!) ?? '', style: text.bodySmall),
               const SizedBox(height: 8),
-              _InfoLine(icon: _statusIcon(n.status), label: n.status),
+              _InfoLine(label: n.status),
               _InfoLine(
-                icon: Icons.public,
                 label: ref.watch(_pluginNameProvider(n.pluginId)).value ?? n.pluginId,
                 onTap: () => context.push(sourceLocation(n.pluginId)),
               ),
@@ -388,37 +387,21 @@ class _HeaderState extends ConsumerState<_Header> {
   }
 }
 
-IconData _statusIcon(String status) => switch (status.toLowerCase()) {
-      'ongoing' => Icons.schedule,
-      'completed' || 'publishing finished' => Icons.done_all,
-      'on hiatus' => Icons.pause_circle_outline,
-      'cancelled' => Icons.block,
-      _ => Icons.help_outline,
-    };
-
-/// Icon and text, optionally tappable (status, source).
+/// One line of novel info (status, source), optionally tappable.
 class _InfoLine extends StatelessWidget {
-  const _InfoLine({required this.icon, required this.label, this.onTap});
-  final IconData icon;
+  const _InfoLine({required this.label, this.onTap});
   final String label;
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.bodyMedium;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(4),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 16, color: Theme.of(context).colorScheme.primary),
-          const SizedBox(width: 6),
-          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
-        ]),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(4),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium),
+        ),
+      );
 }
 
 class _ContinueButton extends ConsumerWidget {
