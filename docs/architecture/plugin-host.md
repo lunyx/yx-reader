@@ -77,15 +77,18 @@ const JsEngineFactory defaultJsEngineFactory = JsfEngine.new;
 
 ### 2. JS side
 
-- **Libs bundle:** the real cheerio 1.0.0-rc.12, htmlparser2, dayjs, urlencode, protobufjs and @noble/ciphers, at the versions LNReader ships, bundled with esbuild into one file. **The built bundle is committed** (user, Nov 9 2026), so app builds and tests never need Node. It rarely changes. To change it, edit `js/` and run `tool/build_js.sh`, which installs from the lockfile, bundles and writes the output. The output starts with a header holding a hash of the `js/` sources and lockfile. A plain Dart unit test recomputes that hash and fails if someone edited the sources without rebuilding. That check needs no Node.
+- **Libs bundle:** the real cheerio 1.0.0-rc.12, htmlparser2 12, dayjs, protobufjs 8 and @noble/ciphers, bundled with esbuild into one minified file (~540 KB), together with the host prelude. **The built bundle is committed** (user, Nov 9 2026) as a Dart string constant (`lib/src/runtime/runtime_bundle.g.dart`). That way it loads in any isolate and in tests without Flutter asset plumbing, and builds never need Node. It rarely changes: edit `js/` and run `tool/build_js.sh`. The output records a hash of its sources, and a plain Dart unit test fails if `js/` changed without a rebuild.
+- **`urlencode`:** replaced by a small built-in implementation (UTF-8 and Latin-1). The real package pulls in iconv-lite, about 480 KB of charset tables, which was nearly half the bundle and therefore of every runtime's start-up time. No plugin in the official repository uses it. Other charsets throw a clear error.
+- **Storage is synchronous in LNReader** (`storage.get` returns a value). Each runtime therefore holds its plugin's storage in memory, loaded from the host at start-up, and persists writes write-behind through the host. The runtime is the only writer for its plugin's keys. Host-initiated changes, such as the plugin settings screen, are pushed in with `PluginRuntime.updateStorage`. Captured `localStorage`/`sessionStorage` works the same way (`setWebStorage`).
 - **Host prelude:** JS implementations of `@libs/*` and the browser globals plugins assume (`fetch`, `Headers`, `Response`, `FormData`, `URL`, `TextDecoder`, `atob`, `setTimeout` and so on). Each I/O call goes through `__host(op, …)`. It mirrors LNReader's behaviour, including default headers, `fetchText` returning `''` on error, and gRPC-web framing in `fetchProto`.
 - **Plugin loading:** the same `Function('require','module', …)` wrapper LNReader uses, so plugin code runs exactly as it does there.
 
 ### 3. Plugin worker (plugin isolate)
 
+- After an out-of-memory or interrupt error, the worker disposes that plugin's runtime and starts a fresh one for the next call: leaked global state could otherwise keep it unusable.
 - Owns one JS runtime per loaded plugin, created on first use and kept warm (start-up is about 150 ms). Idle runtimes are evicted after a few minutes or under memory pressure.
 - Plugin calls are async, so many calls interleave in one isolate while they await HTTP. If parsing becomes a bottleneck, add a small pool of worker isolates, with each plugin pinned to one. That needs no interface change.
-- Host ops (`fetch`, `storage.*`, `webStorage.get`) are forwarded to the main isolate as messages. Network and storage state then has a single owner, shared with the WebView and the rest of the app.
+- Each runtime talks to the app through a `PluginBridge` (fetch, text decoding, storage writes). The worker implements it by forwarding host ops to the main isolate as messages. Network and storage state then has a single owner, shared with the WebView and the rest of the app.
 
 ### 4. `HostServices` (main isolate)
 
@@ -126,18 +129,20 @@ A pub workspace (one repo, several packages):
 packages/
   plugin_host/         this design (Flutter package: jsf needs Flutter)
     lib/src/engine/    JsEngine + JsfEngine (only place importing jsf)
-    lib/src/worker/    plugin isolate, runtime cache
-    lib/src/host/      PluginHost, HostServices interfaces, models, errors
-    js/                libs bundle + prelude sources, package.json, lockfile
-    assets/            built libs.js + prelude.js (committed)
-    tool/build_js.sh   rebuilds assets/ from js/ (needs Node; run rarely)
-    test/              unit tests (fake engine/services), compat suite
+    lib/src/runtime/   PluginRuntime, PluginBridge (host op protocol),
+                       runtime_bundle.g.dart (built bundle, committed)
+    lib/src/worker/    plugin isolate, runtime cache            (next)
+    lib/src/host/      PluginHost, host services, models, errors (next)
+    js/                bundle sources, package.json, lockfile, build.mjs
+    tool/build_js.sh   rebuilds the bundle (needs Node; run rarely)
+    tool/test.sh       runs tests (builds jsf's native lib for flutter test)
+    test/              unit tests (fake bridge), compat suite
 app/                   the Flutter app, later
 ```
 
 ## Testing
 
-- **Unit tests** with a fake `HostServices` and small hand-written HTML fixtures, committed. These cover the prelude (`fetchText` error handling, `fetchProto` framing, storage expiry, `require` surface), output validation, timeouts and error mapping.
+- **Unit tests** with a fake `PluginBridge` and small hand-written HTML fixtures, committed. These cover the prelude (`fetchText` error handling, `fetchProto` framing, storage expiry, `require` surface), output validation, timeouts and error mapping.
 - **Compatibility suite:** real published plugin builds, starting with AllNovelFull and Wuxia World, with HTTP recorded once and replayed. **Recordings are redacted at record time and committed** (user, Nov 9 2026), so the suite runs anywhere, including CI, and the repo can go public later without holding site content or secrets.
   - **What redaction keeps:** everything plugins parse with. That means HTML structure, tag names, attributes (`class`, `id`, `href`, `src`, `data-*`), URLs, JSON keys, numbers, dates, status codes and the response headers plugins read.
   - **What it replaces:**
