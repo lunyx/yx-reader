@@ -34,7 +34,7 @@ class CloudflareSolver {
   CloudflareSolver({
     required Future<String?> Function() baseUrl,
     this.maxConcurrent = 3,
-    this.connectTimeout = const Duration(seconds: 4),
+    this.connectTimeout = const Duration(milliseconds: 1500),
     this.requestTimeout = const Duration(seconds: 80),
     this.unreachableBackoff = const Duration(seconds: 60),
     DateTime Function()? now,
