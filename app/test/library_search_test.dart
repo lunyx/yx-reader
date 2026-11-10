@@ -1,0 +1,173 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:plugin_host/plugin_host.dart';
+import 'package:storage/storage.dart';
+import 'package:yx_reader/app.dart';
+import 'package:yx_reader/core/services.dart';
+import 'package:yx_reader/library/global_search.dart';
+import 'package:yx_reader/library/library_screen.dart';
+import 'package:yx_reader/novel/novel_screen.dart';
+
+NovelRow novel(String name, {String? custom, String? author, String? artist}) => NovelRow(
+    id: name, pluginId: 'p', path: '/$name', name: name, customName: custom, author: author, artist: artist, status: 'Ongoing',
+    genres: const [], inLibrary: true, createdAt: DateTime(2026), updatedAt: DateTime(2026));
+
+LibraryNovel lib(NovelRow n) => LibraryNovel(n, unread: 0, downloaded: 0, total: 0);
+
+InstalledPluginRow plugin(String id, String name) => InstalledPluginRow(
+    pluginId: id, name: name, version: '1', code: '', installedAt: DateTime(2026), updatedAt: DateTime(2026));
+
+String _plugin(String id, String search) => '''
+exports.default = {
+  id: '$id', name: '$id', site: 'https://$id.example/', version: '1.0.0',
+  popularNovels: async () => [],
+  searchNovels: async (term) => $search,
+  parseNovel: async (path) => ({ path, name: 'Novel at ' + path, chapters: [] }),
+  parseChapter: async () => '<p>text</p>',
+};''';
+
+void main() {
+  test('library search matches title, custom title, author and artist, ignoring case and spacing', () {
+    final all = [
+      lib(novel("Emperor's Domination", author: 'Yan Bi Xiao Sheng')),
+      lib(novel('Chaotic Sword God', custom: 'CSG', artist: 'Some Artist')),
+      lib(novel('Shen Yin Wang Zuo')),
+    ];
+    List<String> names(String q) => filterLibrary(all, q).map((l) => l.novel.name).toList();
+    expect(names(''), hasLength(3));
+    expect(names('  emperor '), ["Emperor's Domination"]);
+    expect(names('XIAO'), ["Emperor's Domination"], reason: 'author');
+    expect(names('csg'), ['Chaotic Sword God'], reason: 'custom title');
+    expect(names('artist'), ['Chaotic Sword God']);
+    expect(names('god'), ['Chaotic Sword God']);
+    expect(names('zzz'), isEmpty);
+  });
+
+  group('GlobalSearch', () {
+    test('sources answer on their own: one failing or slow does not hold up the others; retry works', () async {
+      final slow = Completer<List<NovelItem>>();
+      var bAttempts = 0;
+      final search = GlobalSearch(search: (id, term) async {
+        if (id == 'a') return [NovelItem(name: 'A $term', path: '/a')];
+        if (id == 'b') {
+          if (++bAttempts == 1) throw StateError('site down');
+          return [const NovelItem(name: 'B result', path: '/b')];
+        }
+        return slow.future;
+      });
+      addTearDown(search.dispose);
+      final run = search.run('  term ', [plugin('a', 'A'), plugin('b', 'B'), plugin('c', 'C')]);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final byId = {for (final s in search.sources) s.plugin.pluginId: s};
+      expect(search.query, 'term');
+      expect(byId['a']!.state, SourceSearchState.done);
+      expect(byId['a']!.novels.single.name, 'A term');
+      expect(byId['b']!.state, SourceSearchState.failed);
+      expect(byId['c']!.state, SourceSearchState.loading, reason: 'still waiting, the rest is already shown');
+      expect(search.searching, isTrue);
+
+      await search.retry(byId['b']!);
+      expect(byId['b']!.state, SourceSearchState.done);
+      slow.complete(const []);
+      await run;
+      expect(search.searching, isFalse);
+    });
+
+    test('a newer search replaces an older one; late answers from the old one are ignored', () async {
+      final first = Completer<List<NovelItem>>();
+      var calls = 0;
+      final search = GlobalSearch(search: (id, term) async => ++calls == 1 ? first.future : [NovelItem(name: 'new $term', path: '/n')]);
+      addTearDown(search.dispose);
+      final oldRun = search.run('old', [plugin('a', 'A')]);
+      await search.run('new', [plugin('a', 'A')]);
+      first.complete([const NovelItem(name: 'stale', path: '/s')]);
+      await oldRun;
+      expect(search.sources.single.novels.single.name, 'new new');
+      expect(search.query, 'new');
+    });
+  });
+
+  testWidgets('library search, then all sources: results per source, in-library marked, failures and empty sources listed', (tester) async {
+    late AppServices services;
+    late Directory dir;
+    await tester.runAsync(() async {
+      dir = await Directory.systemTemp.createTemp('yx_search_test');
+      services = await AppServices.create(db: AppDatabase.memory(), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false);
+      final sources = {
+        'srcA': "[{ name: 'Emperor Rising ' + term, path: '/e', cover: '' }, { name: 'Another ' + term, path: '/a' }]",
+        'srcB': "(() => { throw new Error('site down'); })()",
+        'srcC': '[]',
+      };
+      for (final MapEntry(key: id, value: search) in sources.entries) {
+        await services.db.sourcesDao.savePlugin(pluginId: id, name: 'Source ${id.substring(3)}', version: '1.0.0', code: _plugin(id, search));
+      }
+      for (final n in ["Emperor's Domination", 'Chaotic Sword God']) {
+        final id = await services.db.libraryDao.upsertNovel(NovelInput(pluginId: 'srcA', path: n == 'Chaotic Sword God' ? '/c' : '/e', name: n));
+        await services.db.libraryDao.setInLibrary(id, true);
+      }
+    });
+    Future<void> settle([int rounds = 10]) async {
+      for (var i = 0; i < rounds; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [servicesProvider.overrideWithValue(services)],
+      child: const YxReaderApp(),
+    ));
+    await settle();
+    expect(find.text("Emperor's Domination"), findsOneWidget);
+
+    // Search the library as you type.
+    await tester.tap(find.byTooltip('Search'));
+    await settle(4);
+    await tester.enterText(find.byType(TextField), 'chaotic');
+    await settle(3);
+    expect(find.text('Chaotic Sword God'), findsOneWidget);
+    expect(find.text("Emperor's Domination"), findsNothing);
+    expect(find.text('Search all sources for "chaotic"'), findsOneWidget, reason: 'the way on, even with matches');
+
+    // Nothing matches: the way on is the main thing.
+    await tester.enterText(find.byType(TextField), 'dragon');
+    await settle(3);
+    expect(find.textContaining('Nothing in your library matches "dragon"'), findsOneWidget);
+    await tester.tap(find.text('Search all sources'));
+    await settle(14);
+
+    // Every installed source was asked; results by source.
+    expect(find.text('Source A'), findsOneWidget);
+    expect(find.text('Emperor Rising dragon'), findsOneWidget);
+    expect(find.text('Another dragon'), findsOneWidget);
+    expect(find.text('2 results'), findsOneWidget);
+    expect(find.text('Source B'), findsOneWidget);
+    expect(find.textContaining('site down'), findsOneWidget, reason: 'a failing source is listed, with Retry');
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.textContaining('No results in: Source C'), findsOneWidget);
+    expect(find.text('1 of 3 sources have results'), findsOneWidget);
+    // The result that is already in the library says so; the other doesn't.
+    expect(find.text('In library'), findsOneWidget, reason: "'Emperor Rising' is srcA /e, a novel already in the library");
+
+    // Tapping a result opens the novel (where it can be added to the library).
+    await tester.tap(find.text('Another dragon'));
+    await settle(12);
+    expect(find.byType(NovelScreen), findsOneWidget);
+    expect(find.text('Novel at /a'), findsWidgets);
+
+    await tester.pumpWidget(const SizedBox());
+    await settle(5);
+    await tester.runAsync(() async {
+      await services.dispose();
+      await dir.delete(recursive: true);
+    });
+    await tester.pump();
+  });
+}

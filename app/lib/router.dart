@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'history/history_screen.dart';
+import 'library/global_search.dart';
 import 'library/library_screen.dart';
 import 'library/updates_screen.dart';
 import 'novel/novel_screen.dart';
@@ -46,6 +47,8 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
           path: '/source/:pluginId',
           builder: (_, s) => BrowseSourceScreen(pluginId: s.pathParameters['pluginId']!),
         ),
+        GoRoute(path: librarySearchLocation, builder: (_, _) => const LibrarySearchScreen()),
+        GoRoute(path: '/search', builder: (_, s) => GlobalSearchScreen(query: s.uri.queryParameters['q'] ?? '')),
         GoRoute(
           path: '/novel',
           builder: (_, s) => NovelScreen(
@@ -74,6 +77,12 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
         ),
       ],
     ));
+
+/// Searching the library.
+const librarySearchLocation = '/library-search';
+
+/// Searching all installed sources.
+String searchLocation(String query) => Uri(path: '/search', queryParameters: {'q': query}).toString();
 
 /// Locations with their query parameters encoded.
 String novelLocation(String pluginId, String path) =>

@@ -18,11 +18,11 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 ## Phase 2 (daily driver)
 
 - Accounts + sync (deferred until later; early versions are local-only, see [sync touchpoints](architecture/sync.md#where-sync-will-plug-in-touchpoints)).
-- Global search with concurrency limit (also the fallback for library search).
+- Global search across sources: done as part of library search (above). Later: search from the Browse tab, language filters.
 - Library update: background/scheduled, smart skip rules (completed, unstarted, has unread), category include/exclude, update on launch, auto-download new chapters, refresh metadata. Updates tab.
   - **Step 1 done** (while the app is open): Update library (Library and Updates tabs, pull to refresh), "Update on launch" (off by default, at most hourly), skip completed (on) and not-started (off) novels, and an Updates tab listing new chapters by day. Step 2 (background checks with notifications) and step 3 (auto-download new chapters, off by default) are next.
   - Runs in the background and **notifies on new chapters** (user, Nov 9 2026). On Android this means scheduled background work (WorkManager), separate from the download service, which only runs while the app is alive.
-- Library search (user, Nov 9 2026): search the local library first (title, author); if nothing matches, offer to search **globally across all installed sources** (the global search below, with a concurrency limit).
+- Library search (user, Nov 9 2026; done Nov 10 2026): a search icon on Library opens a search screen that filters the library as you type (title, custom title, author, artist). A "Search all sources" action (the main content when nothing matches, a footer otherwise) searches every installed source at once, each as its own action: results appear per source as they arrive (horizontal covers, "In library" marked), a failing source is listed with Retry, sources with no results are summarized. Tap a result to open the novel and add it from there.
 - Source health (user, Nov 9 2026): detect when an installed source stops working, e.g. after the site or the plugin repository changes. Approach not decided; see [open decisions](open-decisions.md#scope).
 - Reader extras: swipe gestures, tap to scroll, volume buttons (Android), auto-scroll, fullscreen, keep screen on, battery/time, custom reader themes, find/replace/remove text rules, remove extra paragraph spacing.
 - Novel screen extras: multi-select, jump to chapter (done in 0.1.4), bulk download (done in 0.1.4), edit info, custom cover, scanlator filter, continue reading.

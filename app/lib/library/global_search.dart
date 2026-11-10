@@ -1,0 +1,229 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:plugin_host/plugin_host.dart';
+import 'package:storage/storage.dart';
+
+import '../core/services.dart';
+import '../core/widgets.dart';
+import '../router.dart';
+import '../sources/browse_source_screen.dart' show NovelTile;
+import 'library_screen.dart';
+
+enum SourceSearchState { loading, done, failed }
+
+/// One source's part of a search.
+class SourceResults {
+  SourceResults(this.plugin);
+  final InstalledPluginRow plugin;
+  var state = SourceSearchState.loading;
+  List<NovelItem> novels = const [];
+  Object? error;
+}
+
+typedef SourceSearcher = Future<List<NovelItem>> Function(String pluginId, String term);
+
+/// Searches every installed source at once. Each source is its own action:
+/// its search runs on its own, results show as they arrive, and a source
+/// that fails or is slow doesn't hold up the others.
+class GlobalSearch extends ChangeNotifier {
+  GlobalSearch({required SourceSearcher search}) : _search = search;
+
+  final SourceSearcher _search;
+  var query = '';
+  List<SourceResults> sources = const [];
+  var _generation = 0;
+  var _disposed = false;
+
+  bool get searching => sources.any((s) => s.state == SourceSearchState.loading);
+
+  /// Starts a search (replacing any running one); completes when every source answered.
+  Future<void> run(String term, List<InstalledPluginRow> plugins) async {
+    final generation = ++_generation;
+    query = term.trim();
+    sources = [for (final p in plugins) SourceResults(p)];
+    notifyListeners();
+    if (query.isEmpty) return;
+    await Future.wait([for (final s in sources) _one(generation, s, query)]);
+  }
+
+  /// Searches one source again (after a failure).
+  Future<void> retry(SourceResults s) {
+    s
+      ..state = SourceSearchState.loading
+      ..error = null;
+    notifyListeners();
+    return _one(_generation, s, query);
+  }
+
+  Future<void> _one(int generation, SourceResults s, String term) async {
+    try {
+      final found = await _search(s.plugin.pluginId, term);
+      if (generation != _generation || _disposed) return;
+      s
+        ..novels = found
+        ..state = SourceSearchState.done;
+    } catch (e) {
+      if (generation != _generation || _disposed) return;
+      s
+        ..error = e
+        ..state = SourceSearchState.failed;
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
+
+/// Search all installed sources for new novels; tap a result to open it (and add it to the library there).
+class GlobalSearchScreen extends ConsumerStatefulWidget {
+  const GlobalSearchScreen({super.key, required this.query});
+  final String query;
+
+  @override
+  ConsumerState<GlobalSearchScreen> createState() => _GlobalSearchScreenState();
+}
+
+class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
+  late final _field = TextEditingController(text: widget.query);
+  late final GlobalSearch _search;
+  var _noSources = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final services = ref.read(servicesProvider);
+    _search = GlobalSearch(search: (id, term) async {
+      await services.plugins.ensureLoaded(id);
+      return services.host.searchNovels(id, term, 1);
+    });
+    _start(widget.query);
+  }
+
+  Future<void> _start(String term) async {
+    final plugins = await ref.read(servicesProvider).db.sourcesDao.watchInstalledPlugins().first;
+    if (!mounted) return;
+    setState(() => _noSources = plugins.isEmpty);
+    await _search.run(term, plugins);
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    _field.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final library = ref.watch(libraryProvider).value ?? const <LibraryNovel>[];
+    final inLibrary = {for (final l in library) '${l.novel.pluginId}|${l.novel.path}'};
+    return Scaffold(
+      appBar: AppBar(
+        title: TextField(
+          controller: _field,
+          textInputAction: TextInputAction.search,
+          decoration: const InputDecoration(hintText: 'Search all sources', border: InputBorder.none),
+          onSubmitted: (q) => _start(q),
+        ),
+      ),
+      body: _noSources
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Text('No sources installed.\n\nAdd a plugin repository and install sources under Browse.', textAlign: TextAlign.center),
+                  const SizedBox(height: 12),
+                  FilledButton(onPressed: () => context.go('/browse'), child: const Text('Browse')),
+                ]),
+              ),
+            )
+          : ListenableBuilder(listenable: _search, builder: (context, _) => _results(context, inLibrary)),
+    );
+  }
+
+  Widget _results(BuildContext context, Set<String> inLibrary) {
+    final s = _search;
+    final withResults = [for (final r in s.sources) if (r.state == SourceSearchState.done && r.novels.isNotEmpty) r];
+    final loading = [for (final r in s.sources) if (r.state == SourceSearchState.loading) r];
+    final failed = [for (final r in s.sources) if (r.state == SourceSearchState.failed) r];
+    final empty = [for (final r in s.sources) if (r.state == SourceSearchState.done && r.novels.isEmpty) r];
+    final text = Theme.of(context).textTheme;
+    return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+      if (s.query.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Text(
+            s.searching ? 'Searching ${loading.length} of ${s.sources.length} sources…' : '${withResults.length} of ${s.sources.length} sources have results',
+            style: text.bodySmall,
+          ),
+        ),
+      if (s.searching) const LinearProgressIndicator(),
+      for (final r in withResults) _SourceSection(results: r, inLibrary: inLibrary),
+      for (final r in loading)
+        ListTile(
+          dense: true,
+          leading: const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+          title: Text(r.plugin.name),
+        ),
+      for (final r in failed)
+        ListTile(
+          dense: true,
+          leading: Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error),
+          title: Text(r.plugin.name),
+          subtitle: Text(describeError(r.error!), maxLines: 2, overflow: TextOverflow.ellipsis),
+          trailing: TextButton(onPressed: () => _search.retry(r), child: const Text('Retry')),
+        ),
+      if (empty.isNotEmpty && !s.searching)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Text('No results in: ${empty.map((e) => e.plugin.name).join(', ')}', style: text.bodySmall),
+        ),
+    ]);
+  }
+}
+
+class _SourceSection extends StatelessWidget {
+  const _SourceSection({required this.results, required this.inLibrary});
+  final SourceResults results;
+  final Set<String> inLibrary;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = results.plugin;
+    final novels = results.novels;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        child: Row(children: [
+          SizedBox.square(dimension: 24, child: Cover(url: p.iconUrl)),
+          const SizedBox(width: 8),
+          Expanded(child: Text(p.name, style: Theme.of(context).textTheme.titleSmall, overflow: TextOverflow.ellipsis)),
+          Text('${novels.length} result${novels.length == 1 ? '' : 's'}', style: Theme.of(context).textTheme.bodySmall),
+        ]),
+      ),
+      SizedBox(
+        height: 190,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          itemCount: novels.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (_, i) => SizedBox(
+            width: 104,
+            child: NovelTile(
+              title: novels[i].name,
+              badge: inLibrary.contains('${p.pluginId}|${novels[i].path}') ? 'In library' : null,
+              cover: Cover(url: novels[i].cover, pluginId: p.pluginId),
+              onTap: () => context.push(novelLocation(p.pluginId, novels[i].path)),
+            ),
+          ),
+        ),
+      ),
+    ]);
+  }
+}
