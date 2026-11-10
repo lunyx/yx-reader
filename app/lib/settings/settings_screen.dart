@@ -47,13 +47,13 @@ class SettingsScreen extends ConsumerWidget {
         const _Section('About'),
         ListTile(
           title: const Text('yx reader'),
-          subtitle: const Text('Version $appVersion'),
+          subtitle: Text('Version $appVersionLabel'),
         ),
         ListTile(
           title: const Text('Open-source licenses'),
           subtitle: const Text('Third-party code included in the app'),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => showLicensePage(context: context, applicationName: 'yx reader', applicationVersion: appVersion),
+          onTap: () => showLicensePage(context: context, applicationName: 'yx reader', applicationVersion: appVersionLabel),
         ),
         // Debugging always stays last.
         const _Section('Debugging'),

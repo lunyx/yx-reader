@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yx_reader/core/app_info.dart';
 import 'package:yx_reader/settings/app_settings.dart';
 
 void main() {
@@ -41,5 +42,10 @@ void main() {
   test('contrast ratio', () {
     expect(contrastRatio(Colors.black, Colors.white), closeTo(21, 0.01));
     expect(contrastRatio(ReaderTheme.dark.background, ReaderTheme.dark.text), greaterThan(4.5));
+  });
+
+  test('version label for people: name with the build number in brackets', () {
+    final [name, build] = appVersion.split('+');
+    expect(appVersionLabel, '$name (build $build)');
   });
 }
