@@ -1,2 +1,2 @@
 /// Shown in exported logs. Keep in sync with `version:` in pubspec.yaml.
-const appVersion = '0.1.11+12';
+const appVersion = '0.1.12+13';
