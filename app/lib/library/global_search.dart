@@ -195,7 +195,8 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
     final text = Theme.of(context).textTheme;
     final available = ref.watch(availablePluginsProvider);
     final blocked = ref.watch(blockedSourcesProvider).value ?? <String>{};
-    final installedIds = {for (final p in ref.watch(installedPluginsProvider).value ?? <InstalledPluginRow>[]) p.pluginId};
+    final installedList = ref.watch(installedPluginsProvider).value; // null until known: then nothing is searched
+    final installedIds = {for (final p in installedList ?? <InstalledPluginRow>[]) p.pluginId};
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -210,7 +211,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
             final langs = languagesOf(all);
             if (langs.isEmpty) return Text('Add a plugin repository under Browse to search more sources.', style: text.bodySmall);
             final lang = _lang ?? (langs.contains('English') ? 'English' : langs.first);
-            final targets = searchableUninstalled(all, lang: lang, installedIds: installedIds, blocked: blocked);
+            final targets = installedList == null ? <AvailablePlugin>[] : searchableUninstalled(all, lang: lang, installedIds: installedIds, blocked: blocked);
             return Row(children: [
               DropdownButton<String>(
                 value: lang,
