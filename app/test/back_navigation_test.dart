@@ -89,6 +89,7 @@ void main() {
     await start(tester);
     router.of.go('/settings');
     await settle(tester);
+    await tester.scrollUntilVisible(find.text('View log'), 200); // Debugging is the last section
     await tester.tap(find.text('View log'));
     await settle(tester);
     expect(find.byType(LogScreen), findsOneWidget);

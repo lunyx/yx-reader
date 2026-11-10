@@ -5,10 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
 import 'core/app_log.dart';
+import 'core/licenses.dart';
 import 'core/services.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  registerBundledLicenses();
   final services = await AppServices.start();
   // Uncaught errors go to the app log (always kept, viewable and exportable).
   FlutterError.onError = (details) {

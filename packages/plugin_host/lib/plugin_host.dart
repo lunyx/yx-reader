@@ -12,3 +12,4 @@ export 'src/host/plugin_host.dart';
 export 'src/host/plugin_metadata.dart';
 export 'src/runtime/plugin_bridge.dart' show BridgeRequest, BridgeResponse, PluginBridge;
 export 'src/runtime/plugin_runtime.dart';
+export 'src/runtime/runtime_licenses.g.dart' show runtimeLicenses;

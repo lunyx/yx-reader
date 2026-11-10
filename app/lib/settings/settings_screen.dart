@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/app_info.dart';
 import '../core/services.dart';
 import 'app_settings.dart';
 
@@ -42,6 +43,17 @@ class SettingsScreen extends ConsumerWidget {
           subtitle: const Text('Space used, limits and cleanup'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => context.push('/settings/storage'),
+        ),
+        const _Section('About'),
+        ListTile(
+          title: const Text('yx reader'),
+          subtitle: const Text('Version $appVersion'),
+        ),
+        ListTile(
+          title: const Text('Open-source licenses'),
+          subtitle: const Text('Third-party code included in the app'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => showLicensePage(context: context, applicationName: 'yx reader', applicationVersion: appVersion),
         ),
         // Debugging always stays last.
         const _Section('Debugging'),
