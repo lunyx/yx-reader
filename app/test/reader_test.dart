@@ -329,7 +329,7 @@ void main() {
     await tearDownServices(tester);
   });
 
-  testWidgets('search: later results first, then earlier ones; highlighted; steps across chapters', (tester) async {
+  testWidgets('search: numbered in reading order, starts at the current position; highlighted; steps across chapters', (tester) async {
     await setUpServices(tester);
     await pumpReader(tester, '/c/1'); // chapter 2; chapters 1 and 3 load around it
     await settle(tester, 10);
@@ -342,7 +342,9 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await settle(tester, 8);
 
-    expect(find.text('1 of 3'), findsOneWidget);
+    // Chapter 1's match comes first in reading order; the search starts at
+    // chapter 2's, where reading is.
+    expect(find.text('2 of 3'), findsOneWidget);
     expect(find.textContaining('Chapter 2 paragraph 5.', findRichText: true).hitTestable(), findsOneWidget);
     // The current match is highlighted.
     final highlighted = <String>[];
@@ -357,12 +359,12 @@ void main() {
     await tester.tap(find.byTooltip('Next result'));
     await settle(tester, 12);
     expect(find.textContaining('Chapter 3 paragraph 5.', findRichText: true).hitTestable(), findsOneWidget, reason: 'crossed into chapter 3');
-    expect(find.textContaining('2 of '), findsOneWidget);
+    expect(find.text('3 of 3'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Next result'));
     await settle(tester, 12);
     expect(find.textContaining('Chapter 1 paragraph 5.', findRichText: true).hitTestable(), findsOneWidget);
-    expect(find.textContaining('· earlier'), findsOneWidget, reason: 'results before where the search started come last');
+    expect(find.text('1 of 3'), findsOneWidget, reason: 'wraps to the first result');
 
     await tester.tap(find.byTooltip('Close search'));
     await settle(tester, 3);

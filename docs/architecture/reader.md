@@ -67,7 +67,7 @@ Added at the user's request, Nov 10 2026: "look for references of a specific nam
 
 - **Search** sits in the bottom bar. The search bar appears below the text, above the keyboard, with ▲/▼ for results, a count ("3 of 12") and ✕.
 - **Scope:** it searches the **loaded** chapters (the current one and its neighbours), ignoring case. Notes hidden from the text are skipped.
-- **Order:** results after the current position come first, in reading order, then earlier ones, marked "· earlier"; ▼ wraps around.
+- **Order:** results are numbered in reading order, and a new search starts at the first one at or after the current position. With 4 matches before and 8 after, it starts at "5 of 12" (user, Nov 10 2026). ▲/▼ move through them and wrap around.
 - **Display:** every match is highlighted, the current one more strongly, in a tint of the note marker color. Going to a result puts its line at the top.
 - **Crossing chapters:** a result in another chapter makes that chapter current, which loads its neighbours. The search re-runs over the new set and keeps the current result.
 - **Later:** a search across all downloaded chapters (a full-text index) belongs with the [reading companion](../ideas/reading-companion.md) idea.

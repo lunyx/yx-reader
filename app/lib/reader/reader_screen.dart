@@ -502,12 +502,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
 
   // --- search ---
 
-  /// Open search, or null. Results come from the loaded chapters: those
-  /// after the current position first (reading order), then earlier ones.
+  /// Open search, or null. Results come from the loaded chapters, numbered
+  /// in reading order.
   String? _query;
   List<_Hit> _hits = const [];
   int _hitIndex = -1;
-  int _laterCount = 0; // hits at or after where the search started
   final _searchField = TextEditingController();
 
   void _openSearch() {
@@ -545,18 +544,18 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
         }
       }
     }
+    // Numbered in reading order; a new search starts at the first result
+    // at or after the current position (wrapping to the first).
     final from = _lastTop;
-    bool isLater(_Hit h) =>
+    bool atOrAfter(_Hit h) =>
         from == null ||
         h.chapter > from.chapter ||
         (h.chapter == from.chapter && (h.block > from.block || (h.block == from.block && h.start >= from.inBlock)));
-    final later = all.where(isLater).toList(), earlier = all.where((h) => !isLater(h)).toList();
     setState(() {
       _query = query;
-      _hits = [...later, ...earlier];
-      _laterCount = later.length;
-      _hitIndex = current == null ? (_hits.isEmpty ? -1 : 0) : _hits.indexWhere((h) => h == current);
-      if (_hitIndex < 0 && _hits.isNotEmpty) _hitIndex = 0;
+      _hits = all;
+      _hitIndex = current != null ? all.indexWhere((h) => h == current) : all.indexWhere(atOrAfter);
+      if (_hitIndex < 0 && all.isNotEmpty) _hitIndex = 0;
     });
     if (!keepCurrent && _hitIndex >= 0) _goToHit(_hitIndex);
   }
@@ -585,7 +584,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
         ? ''
         : _hits.isEmpty
             ? 'No matches'
-            : '${_hitIndex + 1} of ${_hits.length}${_hitIndex >= _laterCount ? ' · earlier' : ''}';
+            : '${_hitIndex + 1} of ${_hits.length}';
     return Material(
       elevation: 2,
       child: Padding(
