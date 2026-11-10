@@ -104,10 +104,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   Future<void> _open() async {
     try {
       final lib = _services.db.libraryDao;
-      _novel = await lib.novelById(widget.novelId);
       await _services.novels.orderStoredChapters(widget.novelId); // e.g. opened from History
+      final novel = await lib.novelById(widget.novelId);
       _chapters = await lib.watchChapters(widget.novelId).first;
       _start = math.max(0, _chapters.indexWhere((c) => c.chapter.path == widget.chapterPath));
+      // Set last: build() reads _start as soon as _novel is non-null.
+      _novel = novel;
       final state = await lib.stateOf(widget.novelId, widget.chapterPath);
       await _ensure(_start);
       final content = _loaded[_start]?.content;
