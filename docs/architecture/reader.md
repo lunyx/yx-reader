@@ -51,6 +51,16 @@ Unlike LNReader, which shows one chapter at a time with a separate page mode:
 - **End of the list:** after the last available chapter, an end marker with "check for new chapters".
 - **Positions** are per-chapter text anchors (offset into that chapter's normalized text plus a quote, see [local data](local-data.md#positions-in-the-text-reading-progress-bookmarks-highlights-notes)). Each chapter's text is normalized on its own, so loading or dropping neighbours never changes an anchor.
 
+## Navigating within the reader
+
+Added at the user's request, Nov 10 2026: "revisit an old chapter to refresh, then continue where I left off".
+
+- **Chapters** (bottom bar) opens a list of all chapters:
+  - It starts at the current chapter, marked "Reading", with read chapters dimmed.
+  - It has the same find-by-number-or-title search as the novel page.
+  - A read chapter opens at its **start** (for a refresher). An unread one opens at its saved position.
+- **Resume** appears in the top bar ("Resume Ch. N") and in the chapter list while you're in a chapter before the furthest point (`LibraryDao.continueChapter`). It returns to that chapter at its saved position. Positions are per chapter and "furthest" goes by chapter order, so revisiting older chapters never moves it.
+
 ## Wide screens and two-page spreads (proposal)
 
 Long lines are hard to read: around 45–75 characters per line is comfortable. Landscape tablets, an unfolded Fold turned sideways, and desktop windows can be far wider than that.

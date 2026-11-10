@@ -8,8 +8,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
+import 'package:yx_reader/app.dart';
 import 'package:yx_reader/core/services.dart';
 import 'package:yx_reader/reader/reader_screen.dart';
+import 'package:yx_reader/router.dart';
 import 'package:yx_reader/settings/app_settings.dart';
 
 String chapterHtml(int n) => [
@@ -266,6 +268,64 @@ void main() {
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -40));
     await settle(tester, 3);
     expect(cover, findsNothing);
+    await tearDownServices(tester);
+  });
+
+  testWidgets('chapter list: revisit an earlier chapter from its start, then Resume returns to the saved spot', (tester) async {
+    await setUpServices(tester);
+    // Furthest point: chapter 3, paragraph 30. Chapter 2 was read.
+    final text = List.generate(40, (p) => 'Chapter 3 paragraph $p. The young master looked at the ancient sect and smiled as the elders trembled.').join('\n');
+    final offset = text.indexOf('Chapter 3 paragraph 30.');
+    await tester.runAsync(() async {
+      await services.db.libraryDao.savePosition(novelId, '/c/1',
+          TextAnchor(offset: 2000, length: 4000, prefix: 'x', suffix: 'y')); // near the end of chapter 2
+      await services.db.libraryDao.setRead(novelId, ['/c/0', '/c/1'], read: true);
+      await services.db.libraryDao.savePosition(novelId, '/c/2',
+          TextAnchor(offset: offset, length: text.length, prefix: text.substring(offset - 20, offset), suffix: text.substring(offset, offset + 20)));
+    });
+    // The app's own router, so the real reader route is used.
+    late ProviderContainer container;
+    tester.view.physicalSize = const Size(1080, 2000);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [servicesProvider.overrideWithValue(services)],
+      child: Consumer(builder: (context, ref, _) {
+        container = ProviderScope.containerOf(context);
+        return const YxReaderApp();
+      }),
+    ));
+    await settle(tester, 5);
+    container.read(routerProvider).push(readerLocation(novelId, '/c/2'));
+    await settle(tester, 20);
+    final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+    Future<void> showControls() async {
+      await tester.tapAt(Offset(size.width / 2, size.height / 2));
+      await settle(tester, 3);
+    }
+
+    await showControls();
+    expect(find.textContaining('Resume'), findsNothing, reason: 'already at the furthest chapter');
+    await tester.tap(find.byTooltip('Chapters'));
+    await settle(tester, 4);
+    expect(find.text('Reading'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ListTile, 'Chapter 2'));
+    await settle(tester, 20);
+    // A read chapter opens at its start, not near its end.
+    expect(find.textContaining('Chapter 2 paragraph 0.', findRichText: true).hitTestable(), findsOneWidget);
+
+    await showControls();
+    expect(find.text('Resume Ch. 3'), findsOneWidget);
+    await tester.tap(find.text('Resume Ch. 3'));
+    await settle(tester, 20);
+    expect(find.textContaining('Chapter 3 paragraph 30.', findRichText: true).hitTestable(), findsOneWidget,
+        reason: 'back at the saved spot');
+
+    // Previous/next chapter really change the chapter too.
+    await showControls();
+    await tester.tap(find.byTooltip('Previous chapter'));
+    await settle(tester, 20);
+    expect(find.textContaining('Chapter 3 paragraph 30.', findRichText: true).hitTestable(), findsNothing);
     await tearDownServices(tester);
   });
 

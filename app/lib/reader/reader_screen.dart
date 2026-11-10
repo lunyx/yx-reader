@@ -14,6 +14,7 @@ import '../core/app_log.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
 import '../settings/app_settings.dart';
+import '../novel/novel_screen.dart' show findChapter;
 import '../router.dart';
 import 'content.dart';
 import 'reader_settings_panel.dart';
@@ -23,9 +24,12 @@ import 'reader_settings_panel.dart';
 /// to a line, a chapter is marked read once the next chapter's text is visible,
 /// and the position is saved as a text anchor.
 class ReaderScreen extends ConsumerStatefulWidget {
-  const ReaderScreen({super.key, required this.novelId, required this.chapterPath});
+  const ReaderScreen({super.key, required this.novelId, required this.chapterPath, this.fromStart = false});
   final String novelId;
   final String chapterPath;
+
+  /// Open at the top of the chapter, not its saved position.
+  final bool fromStart;
 
   @override
   ConsumerState<ReaderScreen> createState() => _ReaderScreenState();
@@ -119,7 +123,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       final state = await lib.stateOf(widget.novelId, widget.chapterPath);
       await _ensure(_start);
       final content = _loaded[_start]?.content;
-      final anchor = state == null ? null : TextAnchor.fromRow(state);
+      final anchor = state == null || widget.fromStart ? null : TextAnchor.fromRow(state);
       if (content != null && anchor != null) {
         final offset = _resolveAnchor(content, anchor);
         final located = content.locate(offset);
@@ -131,6 +135,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       _spent.start();
       if (mounted) setState(() {});
       unawaited(_onBecameCurrent(_start));
+      unawaited(_updateResume());
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _restoreWithinBlock();
         _updateAfterLayout(); // progress and current chapter right away
@@ -257,8 +262,19 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     }
   }
 
+  /// The chapter "Resume" returns to: the furthest one reached (see
+  /// LibraryDao.continueChapter), if it's after the current chapter.
+  int? _resumeIndex;
+
+  Future<void> _updateResume() async {
+    final path = await _services.db.libraryDao.continueChapter(widget.novelId);
+    final index = path == null ? -1 : _chapters.indexWhere((c) => c.chapter.path == path);
+    if (mounted && index != (_resumeIndex ?? -1)) setState(() => _resumeIndex = index < 0 ? null : index);
+  }
+
   Future<void> _onBecameCurrent(int index) async {
     _save();
+    unawaited(_updateResume());
     // Preload one at a time so they never queue ahead of a chapter being read.
     await _ensure(index + 1);
     await _ensure(index - 1);
@@ -442,11 +458,41 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     }
   }
 
-  void _jumpToChapter(int index) {
+  void _jumpToChapter(int index, {bool fromStart = false}) {
     if (index < 0 || index >= _chapters.length) return;
     _save();
     // Through the router, so Back still returns to the novel.
-    context.pushReplacement(readerLocation(widget.novelId, _chapters[index].chapter.path));
+    context.pushReplacement(readerLocation(widget.novelId, _chapters[index].chapter.path, fromStart: fromStart));
+  }
+
+  /// "Ch. 4444" for "Chapter 4444: Title", else the name.
+  static String _shortName(String name) {
+    final m = RegExp(r'^(chapter|ch\.?)\s*(\d+(\.\d+)?)', caseSensitive: false).firstMatch(name.trim());
+    return m != null ? 'Ch. ${m[2]}' : name;
+  }
+
+  bool _isRead(int i) => _chapters[i].read || _readMarked.contains(i);
+
+  /// The chapter list: jump anywhere (a read chapter opens at its start, for
+  /// a refresher) and resume at the furthest point.
+  Future<void> _showChapters() async {
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.85,
+        child: _ChapterSheet(
+          chapters: _chapters,
+          current: _current,
+          resume: _resumeIndex != null && _resumeIndex! > _current ? _resumeIndex : null,
+          isRead: _isRead,
+        ),
+      ),
+    );
+    if (picked == null || picked == _current || !mounted) return;
+    final resuming = picked == _resumeIndex;
+    _jumpToChapter(picked, fromStart: !resuming && _isRead(picked));
   }
 
   // --- notes ---
@@ -550,6 +596,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
               onBack: () => Navigator.of(context).maybePop(),
               onPrevious: _current > 0 ? () => _jumpToChapter(_current - 1) : null,
               onNext: _current < _chapters.length - 1 ? () => _jumpToChapter(_current + 1) : null,
+              onChapters: _showChapters,
+              resumeLabel: _resumeIndex != null && _resumeIndex! > _current ? _shortName(_chapters[_resumeIndex!].chapter.name) : null,
+              onResume: () => _jumpToChapter(_resumeIndex!),
               onSettings: () => showModalBottomSheet<void>(
                 context: context,
                 isScrollControlled: true,
@@ -940,11 +989,25 @@ class _EndMarker extends StatelessWidget {
 }
 
 class _Chrome extends StatelessWidget {
-  const _Chrome({required this.title, required this.onBack, required this.onPrevious, required this.onNext, required this.onSettings});
+  const _Chrome({
+    required this.title,
+    required this.onBack,
+    required this.onPrevious,
+    required this.onNext,
+    required this.onSettings,
+    required this.onChapters,
+    this.resumeLabel,
+    this.onResume,
+  });
   final String title;
   final VoidCallback onBack;
   final VoidCallback? onPrevious, onNext;
   final VoidCallback onSettings;
+  final VoidCallback onChapters;
+
+  /// Shown when reading before the furthest point, e.g. "Ch. 4444".
+  final String? resumeLabel;
+  final VoidCallback? onResume;
 
   @override
   Widget build(BuildContext context) => Column(children: [
@@ -955,6 +1018,13 @@ class _Chrome extends StatelessWidget {
             child: ListTile(
               leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: onBack),
               title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+              trailing: resumeLabel == null
+                  ? null
+                  : TextButton.icon(
+                      icon: const Icon(Icons.fast_forward),
+                      label: Text('Resume $resumeLabel'),
+                      onPressed: onResume,
+                    ),
             ),
           ),
         ),
@@ -965,12 +1035,107 @@ class _Chrome extends StatelessWidget {
             top: false,
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
               IconButton(icon: const Icon(Icons.skip_previous), tooltip: 'Previous chapter', onPressed: onPrevious),
+              IconButton(icon: const Icon(Icons.format_list_bulleted), tooltip: 'Chapters', onPressed: onChapters),
               IconButton(icon: const Icon(Icons.settings_outlined), tooltip: 'Reader settings', onPressed: onSettings),
               IconButton(icon: const Icon(Icons.skip_next), tooltip: 'Next chapter', onPressed: onNext),
             ]),
           ),
         ),
       ]);
+}
+
+/// The reader's chapter list: starts at the current chapter, finds by number
+/// or title, offers "Resume"; pops with the picked chapter index.
+class _ChapterSheet extends StatefulWidget {
+  const _ChapterSheet({required this.chapters, required this.current, required this.resume, required this.isRead});
+  final List<ChapterWithState> chapters;
+  final int current;
+  final int? resume;
+  final bool Function(int) isRead;
+
+  @override
+  State<_ChapterSheet> createState() => _ChapterSheetState();
+}
+
+class _ChapterSheetState extends State<_ChapterSheet> {
+  static const _extent = 52.0;
+  late final _scroll = ScrollController(initialScrollOffset: math.max(0, (widget.current - 3) * _extent));
+  int? _found;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _find(String query) {
+    final i = findChapter(widget.chapters, query);
+    if (i < 0) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('No chapter matches "$query"')));
+      return;
+    }
+    setState(() => _found = i);
+    _scroll.jumpTo(math.min(math.max(0, (i - 3) * _extent), _scroll.position.maxScrollExtent));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final resume = widget.resume;
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+        child: Row(children: [
+          Expanded(child: Text('Chapters', style: theme.textTheme.titleMedium)),
+          if (resume != null)
+            FilledButton.tonalIcon(
+              icon: const Icon(Icons.fast_forward),
+              label: Text('Resume', overflow: TextOverflow.ellipsis),
+              onPressed: () => Navigator.pop(context, resume),
+            ),
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: TextField(
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.manage_search), hintText: 'Chapter number or title', isDense: true),
+          textInputAction: TextInputAction.search,
+          onSubmitted: (q) => q.trim().isEmpty ? null : _find(q.trim()),
+        ),
+      ),
+      const SizedBox(height: 4),
+      Expanded(
+        child: Scrollbar(
+          controller: _scroll,
+          interactive: true,
+          child: ListView.builder(
+            controller: _scroll,
+            itemExtent: _extent,
+            itemCount: widget.chapters.length,
+            itemBuilder: (context, i) {
+              final c = widget.chapters[i];
+              final read = widget.isRead(i);
+              return ListTile(
+                dense: true,
+                selected: i == widget.current || i == _found,
+                selectedTileColor: theme.colorScheme.secondaryContainer,
+                title: Text(c.chapter.name,
+                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: read && i != widget.current ? theme.disabledColor : null)),
+                trailing: i == widget.current
+                    ? const Text('Reading')
+                    : i == resume
+                        ? const Icon(Icons.fast_forward, size: 18)
+                        : read
+                            ? const Icon(Icons.check_circle_outline, size: 18)
+                            : null,
+                onTap: () => Navigator.pop(context, i),
+              );
+            },
+          ),
+        ),
+      ),
+    ]);
+  }
 }
 
 class _ProgressFooter extends StatelessWidget {

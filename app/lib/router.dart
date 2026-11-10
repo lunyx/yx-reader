@@ -54,8 +54,13 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
         GoRoute(
           path: '/reader/:novelId',
           builder: (_, s) => ReaderScreen(
+            // Chapter jumps replace the reader with another reader; the key
+            // guarantees a fresh screen for each chapter, whatever page the
+            // replacement lands on.
+            key: ValueKey(s.uri.toString()),
             novelId: s.pathParameters['novelId']!,
             chapterPath: s.uri.queryParameters['chapter']!,
+            fromStart: s.uri.queryParameters['from'] == 'start',
           ),
         ),
         GoRoute(
@@ -71,7 +76,9 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
 /// Locations with their query parameters encoded.
 String novelLocation(String pluginId, String path) =>
     Uri(path: '/novel', queryParameters: {'plugin': pluginId, 'path': path}).toString();
-String readerLocation(String novelId, String chapterPath) =>
-    Uri(path: '/reader/$novelId', queryParameters: {'chapter': chapterPath}).toString();
+/// [fromStart] opens the chapter at its top instead of the saved position
+/// (e.g. revisiting an old chapter).
+String readerLocation(String novelId, String chapterPath, {bool fromStart = false}) =>
+    Uri(path: '/reader/$novelId', queryParameters: {'chapter': chapterPath, if (fromStart) 'from': 'start'}).toString();
 String webViewLocation(String url, {String? pluginId}) =>
     Uri(path: '/webview', queryParameters: {'url': url, 'plugin': ?pluginId}).toString();
