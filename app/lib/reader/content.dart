@@ -130,6 +130,12 @@ final _markerText = RegExp(r'^(\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}|\*{1,3}|[†‡]|
 final _plainMarker = RegExp(r'\[(\d{1,3})\]');
 final _plainNote = RegExp(r'^\[(\d{1,3})\]\s*\S');
 
+/// "1. note" / "1) note": only accepted in the notes area at the end.
+final _numberedNote = RegExp(r'^(\d{1,3})[.)]\s+\S');
+
+/// A back-link glyph left as text at the end of a note ("… ☜").
+final _backLink = RegExp(r'\s*[☜↩⤴↑^]+\s*$');
+
 /// A note's leading number, dropped in the popup ("1. ", "[1] ", "* ").
 final _noteLabel = RegExp(r'^\s*(\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.):]|\*{1,3}|[†‡]|[¹²³⁴⁵⁶⁷⁸⁹⁰]{1,3})\s*');
 
@@ -285,13 +291,30 @@ ChapterContent _withNotes(List<Block> blocks, Map<String, (int, int)> linked) {
   final ranges = {...linked};
   final inLinkedNote = <int>{for (final (a, b) in linked.values) for (var i = a; i < b; i++) i};
 
+  // The notes area: trailing paragraphs that look like notes (or a "TL Note:"
+  // heading), after the last story paragraph; scene breaks don't end it.
+  final trailing = <int>{};
+  for (var i = blocks.length - 1; i >= 0; i--) {
+    final b = blocks[i];
+    if (b is SceneBreak) continue;
+    if (b is! TextBlock || inLinkedNote.contains(i)) break;
+    final t = b.text.trim();
+    if (_plainNote.hasMatch(t) || _numberedNote.hasMatch(t) || _notesHeading.hasMatch(t)) {
+      trailing.add(i);
+    } else {
+      break;
+    }
+  }
+
   // Plain markers pair with the first matching note paragraph after them
-  // (numbering may restart when a chapter merges several originals).
+  // (numbering may restart). "[n] note" counts anywhere after the marker;
+  // "n. note" only in the notes area, so a numbered list in the story never
+  // passes for notes.
   final notePara = <int, int>{}; // block -> number
   for (var i = 0; i < blocks.length; i++) {
     final b = blocks[i];
     if (b is TextBlock && !inLinkedNote.contains(i)) {
-      final m = _plainNote.firstMatch(b.text);
+      final m = _plainNote.firstMatch(b.text) ?? (trailing.contains(i) ? _numberedNote.firstMatch(b.text.trim()) : null);
       if (m != null) notePara[i] = int.parse(m[1]!);
     }
   }
@@ -346,6 +369,13 @@ ChapterContent _withNotes(List<Block> blocks, Map<String, (int, int)> linked) {
       final stripped = [...first.runs];
       stripped[0] = stripped[0].withText(stripped[0].text.replaceFirst(_noteLabel, ''));
       body[0] = TextBlock(first.kind, stripped.where((r) => r.text.isNotEmpty).toList(), level: first.level);
+      // Drop a back-link glyph left as text ("… ☜").
+      final last = body.last;
+      if (last.runs.isNotEmpty) {
+        final runs = [...last.runs];
+        runs[runs.length - 1] = runs.last.withText(runs.last.text.replaceFirst(_backLink, ''));
+        body[body.length - 1] = TextBlock(last.kind, runs.where((r) => r.text.isNotEmpty).toList(), level: last.level);
+      }
     }
     if (markers.containsKey(id) && body.any((b) => b.text.trim().isNotEmpty)) {
       notes[id] = Note(label: markers[id]!, body: body, blocks: (start, end));
@@ -377,9 +407,15 @@ ChapterContent _withNotes(List<Block> blocks, Map<String, (int, int)> linked) {
   if (hideable.isNotEmpty) {
     final first = hideable.reduce(math.min);
     final before = first - 1;
-    if (before >= 0) {
-      final h = blocks[before];
-      if (h is TextBlock && _notesHeading.hasMatch(h.text.trim())) hideable.add(before);
+    // A "TL Note:" heading or a rule (scene break) right before the notes
+    // goes with them.
+    for (var i = before; i >= 0; i--) {
+      final h = blocks[i];
+      if (h is SceneBreak || (h is TextBlock && _notesHeading.hasMatch(h.text.trim()))) {
+        hideable.add(i);
+      } else {
+        break;
+      }
     }
     // Everything from the first hidden block on must be hideable (notes are a tail).
     for (var i = hideable.reduce(math.min); i < blocks.length; i++) {

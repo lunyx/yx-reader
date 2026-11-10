@@ -72,6 +72,27 @@ void main() {
       expect(p.runs.map((r) => (r.text, r.noteId != null)), [('They called him San Gui Ye.', false), ('[2]', true), (' He smiled.', false)]);
     });
 
+    test('AllNovelFull ch 4460: a [1] marker pairs with a "1." note after a rule; the back-link glyph is dropped', () {
+      final c = cleanChapter('''
+        <p>It had much more than just the ruins. <span>[1]</span></p>
+        <p>Regardless of the answer, no one had a problem with this title.</p>
+        <p>After a long trek, he finally stopped.</p>
+        <hr><p>1. This is more of a Chinese passage, doesn’t make sense in English ☜</p>''');
+      expect(markers(c), {'[1]': 'This is more of a Chinese passage, doesn’t make sense in English'});
+      expect(texts(c), ['It had much more than just the ruins. [1]', 'Regardless of the answer, no one had a problem with this title.',
+          'After a long trek, he finally stopped.']);
+    });
+
+    test('a numbered list inside the story is never taken for notes', () {
+      final c = cleanChapter('''
+        <p>He listed his demands.[1]</p>
+        <p>1. Bring me the sword.</p>
+        <p>2. Bring me the bell.</p>
+        <p>The elders trembled.</p>''');
+      expect(c.notes, isEmpty);
+      expect(c.hideable, isEmpty);
+    });
+
     test('a "TL Note:" heading before hidden notes is hidden with them', () {
       final c = cleanChapter('<p>Text.[1]</p><p>TL Note:</p><p>[1] The note.</p>');
       expect(texts(c), ['Text.[1]']);

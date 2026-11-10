@@ -108,7 +108,7 @@ Implemented (user, Nov 10 2026). The format depends on the novel, not the site. 
 
 The cleaner (`app/lib/reader/content.dart`) recognizes both:
 - **Linked notes:** a link with marker-like text ("[1]", "1", "*", "†", "¹") to a block element in the chapter. The note's back-links are dropped.
-- **Plain markers:** "[n]" pairs with the first "[n] …" paragraph after it.
+- **Plain markers:** "[n]" pairs with the first "[n] …" paragraph after it. It also pairs with an "n. …" or "n) …" paragraph, but only in the notes area at the end of the chapter (trailing note-like paragraphs, ignoring scene breaks and headings), so a numbered list in the story never counts. AllNovelFull's Emperor's Domination ch. 4460 has `[1]` … `<hr><p>1. note ☜</p>`. A trailing back-link glyph (☜ ↩ ^) is dropped from the popup, and a rule right before hidden notes is hidden with them.
 
 Markers are bold, slightly smaller and dotted-underlined, in a **note marker color** (user, Nov 10 2026). The color is automatic by default: a blue suited to the background with at least 3:1 contrast. It can be customized in Display > Note markers, and choosing a theme preset resets it to automatic. Tapping a marker shows the note in a popup in the reader's colors. Taps are forgiving: a tap within the marker's area plus 12 px on every side (at least 44 × 44) opens the note instead of turning the page, nearest marker first. The text layout is unchanged. The popup is at most 60% of the screen tall (520 px wide), and a longer note scrolls inside it. There's deliberately **no jump to the note**: it would show other (later) notes, and the read rule could mark the chapter read.
 
