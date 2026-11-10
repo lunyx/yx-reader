@@ -114,7 +114,7 @@ class ChapterWithState {
 /// A library novel with its counts.
 @immutable
 class LibraryNovel {
-  const LibraryNovel(this.novel, {required this.unread, required this.downloaded, required this.total, this.started = false});
+  const LibraryNovel(this.novel, {required this.unread, required this.downloaded, required this.total, this.started = false, this.lastReadAt, this.lastFoundAt});
   final NovelRow novel;
   final int unread;
   final int downloaded;
@@ -123,6 +123,12 @@ class LibraryNovel {
   /// Reading has begun: a chapter is marked read or has been opened. The same
   /// test as "Continue" versus "Start reading" on the novel screen.
   final bool started;
+
+  /// When a chapter of this novel was last opened (null: never).
+  final DateTime? lastReadAt;
+
+  /// When the latest new chapter was found by an update (null: none yet).
+  final DateTime? lastFoundAt;
 }
 
 /// A chapter found by a library update.

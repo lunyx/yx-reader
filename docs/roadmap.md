@@ -7,7 +7,8 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 - Plugin host (all of [plugin host](architecture/plugin-host.md)), repository management (add/enable/disable/delete), available/installed plugins, install/update/uninstall, plugin settings.
 - Browse a source: popular/latest, filters, search, infinite scroll. In-app WebView.
 - Novel screen: details, chapter list (sort, filters downloaded/read/bookmarked incl. negated, paged chapter lists via `parsePage`), mark read/unread, mark previous read, bookmark, add to library, refresh.
-- Library: categories, filters, sort, grid/list display.
+- Library: categories, filters, grid/list display. Sort is done (title, last read, newest chapter found, unread, date added, total chapters; ascending/descending; setting `librarySort`; novels without a value sort last). Covers are one fixed shape (2:3) in library, browse and search; the title below takes the height it needs and rows are as tall as their longest title.
+- Every error is logged (global search failures included, source `plugin`).
 - Reader: WebView reader with one continuous scrolling column across chapters (previous and next preloaded), tap paging, "disable scrolling" setting, read-when-next-chapter-visible, themes, font/size/line height/align/padding, progress saving.
 - Downloads: queue, download/delete chapters, offline reading. Chapters you open are saved through the same mechanism ("Save chapters as you read", on by default), compressed.
   - Done (0.1.4, user request): novel screen menu (next chapter / next 5 / next 10 / custom / unread / all / delete downloads), per-chapter download and delete, progress with cancel, and an Android foreground-service notification so batches keep running in the background. See [sync: offline](architecture/sync.md#offline-for-long-periods).

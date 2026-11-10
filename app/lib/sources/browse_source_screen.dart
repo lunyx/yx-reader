@@ -123,25 +123,25 @@ class _BrowseSourceScreenState extends ConsumerState<BrowseSourceScreen> {
                       if (n.metrics.extentAfter < 600) _loadMore();
                       return false;
                     },
-                    child: GridView.builder(
-                      padding: const EdgeInsets.all(8),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: gridColumns(c.maxWidth),
-                        childAspectRatio: 0.62,
-                        crossAxisSpacing: 8,
-                        mainAxisSpacing: 8,
+                    child: CustomScrollView(slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.all(8),
+                        sliver: SliverNovelGrid(
+                          columns: gridColumns(c.maxWidth),
+                          itemCount: _novels.length,
+                          itemBuilder: (_, i) {
+                            final n = _novels[i];
+                            return _NovelTile(
+                              title: n.name,
+                              cover: Cover(url: n.cover, headers: headers, pluginId: widget.pluginId),
+                              onTap: () => context.push(novelLocation(widget.pluginId, n.path)),
+                            );
+                          },
+                        ),
                       ),
-                      itemCount: _novels.length + (_loading ? 1 : 0),
-                      itemBuilder: (_, i) {
-                        if (i >= _novels.length) return const Center(child: CircularProgressIndicator());
-                        final n = _novels[i];
-                        return _NovelTile(
-                          title: n.name,
-                          cover: Cover(url: n.cover, headers: headers, pluginId: widget.pluginId),
-                          onTap: () => context.push(novelLocation(widget.pluginId, n.path)),
-                        );
-                      },
-                    ),
+                      if (_loading)
+                        const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))),
+                    ]),
                   );
                 }),
         ),
@@ -184,6 +184,10 @@ class _SearchTitleState extends State<_SearchTitle> {
         ]);
 }
 
+/// Cover shape shared by every tile: all covers in a row are the same size,
+/// and the title below takes whatever height it needs.
+const coverAspectRatio = 2 / 3;
+
 class _NovelTile extends StatelessWidget {
   const _NovelTile({super.key, required this.title, required this.cover, required this.onTap, this.badge});
   final String title;
@@ -195,8 +199,9 @@ class _NovelTile extends StatelessWidget {
   Widget build(BuildContext context) => InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(8),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          AspectRatio(
+            aspectRatio: coverAspectRatio,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(8),
               child: Stack(fit: StackFit.expand, children: [
@@ -215,7 +220,7 @@ class _NovelTile extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+          Text(title, maxLines: 3, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
         ]),
       );
 }
@@ -223,4 +228,29 @@ class _NovelTile extends StatelessWidget {
 /// Shared with the library grid.
 class NovelTile extends _NovelTile {
   const NovelTile({super.key, required super.title, required super.cover, required super.onTap, super.badge});
+}
+
+/// A grid of tiles in rows: covers are all the same size, each row is as tall
+/// as its longest title, and rows are built lazily.
+class SliverNovelGrid extends StatelessWidget {
+  const SliverNovelGrid({super.key, required this.columns, required this.itemCount, required this.itemBuilder, this.spacing = 8});
+  final int columns;
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+  final double spacing;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = (itemCount / columns).ceil();
+    return SliverList.separated(
+      itemCount: rows,
+      separatorBuilder: (_, _) => SizedBox(height: spacing),
+      itemBuilder: (context, row) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (var c = 0; c < columns; c++) ...[
+          if (c > 0) SizedBox(width: spacing),
+          Expanded(child: row * columns + c < itemCount ? itemBuilder(context, row * columns + c) : const SizedBox()),
+        ],
+      ]),
+    );
+  }
 }

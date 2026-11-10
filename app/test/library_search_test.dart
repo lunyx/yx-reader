@@ -11,12 +11,15 @@ import 'package:yx_reader/core/services.dart';
 import 'package:yx_reader/library/global_search.dart';
 import 'package:yx_reader/library/library_screen.dart';
 import 'package:yx_reader/novel/novel_screen.dart';
+import 'package:yx_reader/settings/app_settings.dart';
+import 'package:yx_reader/sources/browse_source_screen.dart' show NovelTile, SliverNovelGrid;
 
 NovelRow novel(String name, {String? custom, String? author, String? artist}) => NovelRow(
     id: name, pluginId: 'p', path: '/$name', name: name, customName: custom, author: author, artist: artist, status: 'Ongoing',
     genres: const [], inLibrary: true, createdAt: DateTime(2026), updatedAt: DateTime(2026));
 
-LibraryNovel lib(NovelRow n) => LibraryNovel(n, unread: 0, downloaded: 0, total: 0);
+LibraryNovel lib(NovelRow n, {int unread = 0, int total = 0, DateTime? read, DateTime? found}) =>
+    LibraryNovel(n, unread: unread, downloaded: 0, total: total, lastReadAt: read, lastFoundAt: found);
 
 InstalledPluginRow plugin(String id, String name) => InstalledPluginRow(
     pluginId: id, name: name, version: '1', code: '', installedAt: DateTime(2026), updatedAt: DateTime(2026));
@@ -31,6 +34,62 @@ exports.default = {
 };''';
 
 void main() {
+  test('library sorting: by title, last read, newest chapter; never-read ones last in either direction', () {
+    final a = lib(novel('Alpha'), read: DateTime(2026, 1, 1), found: DateTime(2026, 3, 1), unread: 5, total: 10);
+    final b = lib(novel('beta'), read: DateTime(2026, 2, 1), unread: 1, total: 99);
+    final c = lib(novel('Gamma'), found: DateTime(2026, 2, 1), unread: 9, total: 50);
+    List<String> order(LibrarySortKey k, bool asc) => sortLibrary([c, a, b], LibrarySort(key: k, ascending: asc)).map((l) => l.novel.name).toList();
+    expect(order(LibrarySortKey.title, true), ['Alpha', 'beta', 'Gamma']);
+    expect(order(LibrarySortKey.title, false), ['Gamma', 'beta', 'Alpha']);
+    expect(order(LibrarySortKey.lastRead, false), ['beta', 'Alpha', 'Gamma']);
+    expect(order(LibrarySortKey.lastRead, true), ['Alpha', 'beta', 'Gamma'], reason: 'never read is last either way');
+    expect(order(LibrarySortKey.newestChapter, false), ['Alpha', 'Gamma', 'beta']);
+    expect(order(LibrarySortKey.unread, false), ['Gamma', 'Alpha', 'beta']);
+    expect(order(LibrarySortKey.chapters, false), ['beta', 'Gamma', 'Alpha']);
+  });
+
+  test('sort setting round-trips and falls back to title ascending', () {
+    expect(LibrarySort.fromJson(const LibrarySort(key: LibrarySortKey.lastRead, ascending: false).toJson()).key, LibrarySortKey.lastRead);
+    final d = LibrarySort.fromJson(null);
+    expect((d.key, d.ascending), (LibrarySortKey.title, true));
+  });
+
+  test('a failing source is reported to the error callback', () async {
+    final errors = <String>[];
+    final search = GlobalSearch(
+      search: (id, term) async => throw StateError('boom $id'),
+      onError: (p, term, e, st) => errors.add('${p.pluginId}:$term:$e'),
+    );
+    await search.run('dragon', [plugin('x', 'X')]);
+    expect(errors.single, contains('x:dragon:'));
+    expect(errors.single, contains('boom x'));
+  });
+
+  testWidgets('tiles in a row: same cover size whatever the title length, rows as tall as the longest title', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: CustomScrollView(slivers: [
+          SliverNovelGrid(
+            columns: 3,
+            itemCount: 3,
+            itemBuilder: (_, i) => NovelTile(
+              title: i == 0 ? 'Short' : 'A very long title that needs several lines to show in full ' * 2,
+              cover: Container(key: ValueKey('cover$i'), color: Colors.red),
+              onTap: () {},
+            ),
+          ),
+        ]),
+      ),
+    ));
+    final c0 = tester.getSize(find.byKey(const ValueKey('cover0')));
+    final c1 = tester.getSize(find.byKey(const ValueKey('cover1')));
+    final c2 = tester.getSize(find.byKey(const ValueKey('cover2')));
+    expect(c1, c0);
+    expect(c2, c0);
+    expect(c0.height / c0.width, closeTo(1.5, 0.01));
+    expect(tester.getTopLeft(find.byKey(const ValueKey('cover1'))).dy, tester.getTopLeft(find.byKey(const ValueKey('cover0'))).dy);
+  });
+
   test('library search matches title, custom title, author and artist, ignoring case and spacing', () {
     final all = [
       lib(novel("Emperor's Domination", author: 'Yan Bi Xiao Sheng')),

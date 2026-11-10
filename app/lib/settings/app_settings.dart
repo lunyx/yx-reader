@@ -267,3 +267,40 @@ final updateSettingsProvider = StreamProvider<UpdateSettings>(
 
 Future<void> saveUpdateSettings(WidgetRef ref, UpdateSettings s) =>
     ref.read(servicesProvider).db.settingsDao.setSetting(updateSettingsKey, s.toJson());
+
+/// What the library is ordered by.
+enum LibrarySortKey {
+  title('Title'),
+  lastRead('Last read'),
+  newestChapter('Newest chapter found'),
+  unread('Unread chapters'),
+  dateAdded('Date added'),
+  chapters('Total chapters');
+
+  const LibrarySortKey(this.label);
+  final String label;
+}
+
+class LibrarySort {
+  const LibrarySort({this.key = LibrarySortKey.title, this.ascending = true});
+  final LibrarySortKey key;
+  final bool ascending;
+
+  Map<String, Object?> toJson() => {'key': key.name, 'ascending': ascending};
+
+  static LibrarySort fromJson(Object? json) {
+    if (json is! Map) return const LibrarySort();
+    return LibrarySort(
+      key: LibrarySortKey.values.where((k) => k.name == json['key']).firstOrNull ?? LibrarySortKey.title,
+      ascending: json['ascending'] is bool ? json['ascending'] as bool : true,
+    );
+  }
+}
+
+const librarySortKey = 'librarySort';
+
+final librarySortProvider = StreamProvider<LibrarySort>(
+    (ref) => ref.watch(servicesProvider).db.settingsDao.watchSetting(librarySortKey).map(LibrarySort.fromJson));
+
+Future<void> saveLibrarySort(WidgetRef ref, LibrarySort s) =>
+    ref.read(servicesProvider).db.settingsDao.setSetting(librarySortKey, s.toJson());

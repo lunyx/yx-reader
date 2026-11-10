@@ -24,19 +24,74 @@ List<LibraryNovel> filterLibrary(List<LibraryNovel> novels, String query) {
   ];
 }
 
+/// [novels] ordered by [sort]. Novels without a value for the key (never
+/// read, no new chapter found yet) go last either way; ties fall back to the title.
+List<LibraryNovel> sortLibrary(List<LibraryNovel> novels, LibrarySort sort) {
+  String title(LibraryNovel l) => (l.novel.customName ?? l.novel.name).toLowerCase();
+  int byTitle(LibraryNovel a, LibraryNovel b) => title(a).compareTo(title(b));
+  // Null keys last regardless of direction.
+  int nullable<T extends Comparable<Object>>(T? a, T? b) {
+    if (a == null && b == null) return 0;
+    if (a == null) return 1;
+    if (b == null) return -1;
+    return sort.ascending ? a.compareTo(b) : b.compareTo(a);
+  }
+
+  final list = [...novels];
+  int cmp(LibraryNovel a, LibraryNovel b) {
+    final c = switch (sort.key) {
+      LibrarySortKey.title => sort.ascending ? byTitle(a, b) : byTitle(b, a),
+      LibrarySortKey.lastRead => nullable(a.lastReadAt, b.lastReadAt),
+      LibrarySortKey.newestChapter => nullable(a.lastFoundAt, b.lastFoundAt),
+      LibrarySortKey.unread => nullable(a.unread, b.unread),
+      LibrarySortKey.dateAdded => nullable(a.novel.addedAt, b.novel.addedAt),
+      LibrarySortKey.chapters => nullable(a.total, b.total),
+    };
+    return c != 0 ? c : byTitle(a, b);
+  }
+
+  list.sort(cmp);
+  return list;
+}
+
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
 
   Future<void> _update(WidgetRef ref) =>
       ref.read(servicesProvider).updater.run(ref.read(updateSettingsProvider).value ?? const UpdateSettings());
 
+  Future<void> _pickSort(BuildContext context, WidgetRef ref) => showModalBottomSheet<void>(
+        context: context,
+        builder: (_) => Consumer(builder: (context, ref, _) {
+          final sort = ref.watch(librarySortProvider).value ?? const LibrarySort();
+          return SafeArea(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              for (final k in LibrarySortKey.values)
+                ListTile(
+                  title: Text(k.label),
+                  selected: sort.key == k,
+                  trailing: sort.key == k ? Icon(sort.ascending ? Icons.arrow_upward : Icons.arrow_downward) : null,
+                  // Picking the current key flips the direction; a new key starts in its natural one.
+                  onTap: () => saveLibrarySort(
+                      ref,
+                      sort.key == k
+                          ? LibrarySort(key: k, ascending: !sort.ascending)
+                          : LibrarySort(key: k, ascending: k == LibrarySortKey.title)),
+                ),
+            ]),
+          );
+        }),
+      );
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final library = ref.watch(libraryProvider);
+    final sort = ref.watch(librarySortProvider).value ?? const LibrarySort();
+    final library = ref.watch(libraryProvider).whenData((l) => sortLibrary(l, sort));
     return Scaffold(
       appBar: AppBar(
         title: const Text('Library'),
         actions: [
+          IconButton(icon: const Icon(Icons.sort), tooltip: 'Sort', onPressed: () => _pickSort(context, ref)),
           IconButton(icon: const Icon(Icons.search), tooltip: 'Search', onPressed: () => context.push(librarySearchLocation)),
           ListenableBuilder(
             listenable: ref.watch(servicesProvider).updater,
@@ -78,25 +133,18 @@ class LibraryGrid extends StatelessWidget {
           slivers: [
             SliverPadding(
               padding: const EdgeInsets.all(8),
-              sliver: SliverGrid(
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: gridColumns(c.maxWidth),
-                  childAspectRatio: 0.62,
-                  crossAxisSpacing: 8,
-                  mainAxisSpacing: 8,
-                ),
-                delegate: SliverChildBuilderDelegate(
-                  childCount: novels.length,
-                  (_, i) {
-                    final n = novels[i];
-                    return NovelTile(
-                      title: n.novel.customName ?? n.novel.name,
-                      badge: n.unread > 0 ? '${n.unread}' : null,
-                      cover: Cover(url: n.novel.customCover ?? n.novel.cover, pluginId: n.novel.pluginId),
-                      onTap: () => context.push(novelLocation(n.novel.pluginId, n.novel.path)),
-                    );
-                  },
-                ),
+              sliver: SliverNovelGrid(
+                columns: gridColumns(c.maxWidth),
+                itemCount: novels.length,
+                itemBuilder: (_, i) {
+                  final n = novels[i];
+                  return NovelTile(
+                    title: n.novel.customName ?? n.novel.name,
+                    badge: n.unread > 0 ? '${n.unread}' : null,
+                    cover: Cover(url: n.novel.customCover ?? n.novel.cover, pluginId: n.novel.pluginId),
+                    onTap: () => context.push(novelLocation(n.novel.pluginId, n.novel.path)),
+                  );
+                },
               ),
             ),
             if (footer != null) SliverToBoxAdapter(child: footer),
@@ -121,7 +169,8 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final all = ref.watch(libraryProvider).value ?? const <LibraryNovel>[];
+    final sort = ref.watch(librarySortProvider).value ?? const LibrarySort();
+    final all = sortLibrary(ref.watch(libraryProvider).value ?? const <LibraryNovel>[], sort);
     final query = _query.trim();
     final found = filterLibrary(all, query);
     return Scaffold(

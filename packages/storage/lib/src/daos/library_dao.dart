@@ -85,17 +85,21 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
       '   WHERE c.novel_id = n.id AND COALESCE(s.read, 0) = 0) AS unread, '
       '(SELECT COUNT(*) FROM download d WHERE d.novel_id = n.id) AS downloaded, '
       '(SELECT COUNT(*) FROM chapter_state s WHERE s.novel_id = n.id AND s.orphaned = 0 '
-      '   AND (s.read = 1 OR s.last_read_at IS NOT NULL)) AS started '
+      '   AND (s.read = 1 OR s.last_read_at IS NOT NULL)) AS started, '
+      '(SELECT MAX(s.last_read_at) FROM chapter_state s WHERE s.novel_id = n.id) AS last_read, '
+      '(SELECT MAX(u.found_at) FROM update_log u WHERE u.novel_id = n.id) AS last_found '
       'FROM novel n WHERE $where ORDER BY COALESCE(n.custom_name, n.name) COLLATE NOCASE',
       variables: vars,
-      readsFrom: {novel, chapter, chapterState, download, db.novelCategory, db.category},
+      readsFrom: {novel, chapter, chapterState, download, db.novelCategory, db.category, db.updateLog},
     ).watch().map((rows) => [
           for (final r in rows)
             LibraryNovel(novel.map(r.data),
                 unread: r.read<int>('unread'),
                 downloaded: r.read<int>('downloaded'),
                 total: r.read<int>('total'),
-                started: r.read<int>('started') > 0),
+                started: r.read<int>('started') > 0,
+                lastReadAt: _ms(r.readNullable<int>('last_read')),
+                lastFoundAt: _ms(r.readNullable<int>('last_found'))),
         ]);
   }
 
@@ -322,3 +326,5 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
     await q.write(ChapterStateCompanion(lastReadAt: const Value(null), updatedAt: Value(now)));
   }
 }
+
+DateTime? _ms(int? v) => v == null ? null : DateTime.fromMillisecondsSinceEpoch(v);

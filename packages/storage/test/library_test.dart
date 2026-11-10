@@ -113,6 +113,18 @@ void main() {
       expect(await lib.continueChapter(id), isNotNull);
     });
 
+    test('last read and newest chapter found times are reported for sorting', () async {
+      await lib.setInLibrary(id, true);
+      var n = (await lib.watchLibrary().first).single;
+      expect(n.lastReadAt, isNull);
+      expect(n.lastFoundAt, isNull);
+      await lib.savePosition(id, '/c/1', anchor);
+      await env.db.updatesDao.record(id, ['/c/2']);
+      n = (await lib.watchLibrary().first).single;
+      expect(n.lastReadAt, isNotNull);
+      expect(n.lastFoundAt, isNotNull);
+    });
+
     test('continue chapter: marked-read chapters count, opened chapter wins unless read ones are further', () async {
       expect(await lib.continueChapter(id), isNull, reason: 'Start reading');
       await lib.setRead(id, ['/c/0'], read: true); // marked read, never opened

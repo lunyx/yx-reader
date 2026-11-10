@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:plugin_host/plugin_host.dart';
 import 'package:storage/storage.dart';
 
+import '../core/app_log.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
 import '../router.dart';
@@ -27,7 +28,10 @@ typedef SourceSearcher = Future<List<NovelItem>> Function(String pluginId, Strin
 /// its search runs on its own, results show as they arrive, and a source
 /// that fails or is slow doesn't hold up the others.
 class GlobalSearch extends ChangeNotifier {
-  GlobalSearch({required SourceSearcher search}) : _search = search;
+  GlobalSearch({required SourceSearcher search, this.onError}) : _search = search;
+
+  /// Called with every source failure (for the app log).
+  final void Function(InstalledPluginRow plugin, String term, Object error, StackTrace stack)? onError;
 
   final SourceSearcher _search;
   var query = '';
@@ -63,7 +67,8 @@ class GlobalSearch extends ChangeNotifier {
       s
         ..novels = found
         ..state = SourceSearchState.done;
-    } catch (e) {
+    } catch (e, st) {
+      onError?.call(s.plugin, term, e, st);
       if (generation != _generation || _disposed) return;
       s
         ..error = e
@@ -97,10 +102,14 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   void initState() {
     super.initState();
     final services = ref.read(servicesProvider);
-    _search = GlobalSearch(search: (id, term) async {
-      await services.plugins.ensureLoaded(id);
-      return services.host.searchNovels(id, term, 1);
-    });
+    _search = GlobalSearch(
+      search: (id, term) async {
+        await services.plugins.ensureLoaded(id);
+        return services.host.searchNovels(id, term, 1);
+      },
+      onError: (plugin, term, e, st) =>
+          services.log.error(LogSource.plugin, '${plugin.pluginId}: search "$term" failed', error: e, stack: st),
+    );
     _start(widget.query);
   }
 
@@ -217,23 +226,23 @@ class _SourceSection extends StatelessWidget {
           Text('${novels.length} result${novels.length == 1 ? '' : 's'}', style: Theme.of(context).textTheme.bodySmall),
         ]),
       ),
-      SizedBox(
-        height: 190,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          itemCount: novels.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 8),
-          itemBuilder: (_, i) => SizedBox(
-            width: 104,
-            child: NovelTile(
-              title: novels[i].name,
-              badge: inLibrary.contains('${p.pluginId}|${novels[i].path}') ? 'In library' : null,
-              cover: Cover(url: novels[i].cover, pluginId: p.pluginId),
-              onTap: () => context.push(novelLocation(p.pluginId, novels[i].path)),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final (i, n) in novels.indexed) ...[
+            if (i > 0) const SizedBox(width: 8),
+            SizedBox(
+              width: 104,
+              child: NovelTile(
+                title: n.name,
+                badge: inLibrary.contains('${p.pluginId}|${n.path}') ? 'In library' : null,
+                cover: Cover(url: n.cover, pluginId: p.pluginId),
+                onTap: () => context.push(novelLocation(p.pluginId, n.path)),
+              ),
             ),
-          ),
-        ),
+          ],
+        ]),
       ),
     ]);
   }
