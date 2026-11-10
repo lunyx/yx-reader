@@ -49,14 +49,15 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
     });
     _updateSub = ref.read(servicesProvider).updater.finished.listen((r) {
       if (r.cancelled) return;
+      final skipped = r.notInstalled > 0 ? '${r.notInstalled} skipped, source not installed' : null;
       final String message;
       if (r.checked == 0 && r.failed == 0) {
-        message = 'No novels to check';
+        message = skipped == null ? 'No novels to check' : 'Nothing checked: ${r.notInstalled} novel${r.notInstalled == 1 ? '' : 's'} skipped, source not installed';
       } else if (r.newChapters == 0) {
-        message = r.failed == 0 ? 'Library is up to date' : 'No new chapters found, ${r.failed} could not be checked';
+        message = '${r.failed == 0 ? 'Library is up to date' : 'No new chapters found, ${r.failed} could not be checked'}${skipped == null ? '' : ' · $skipped'}';
       } else {
         message = 'Library updated: ${r.newChapters} new chapter${r.newChapters == 1 ? '' : 's'} in '
-            '${r.novelsWithNew} novel${r.novelsWithNew == 1 ? '' : 's'}${r.failed > 0 ? ', ${r.failed} failed' : ''}';
+            '${r.novelsWithNew} novel${r.novelsWithNew == 1 ? '' : 's'}${r.failed > 0 ? ', ${r.failed} failed' : ''}${skipped == null ? '' : ' · $skipped'}';
       }
       final onUpdates = ref.read(routerProvider).state.uri.path == updatesLocation;
       scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(

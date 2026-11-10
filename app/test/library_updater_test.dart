@@ -19,7 +19,9 @@ void main() {
   });
   tearDown(() => db.close());
 
-  Future<String> addNovel(String plugin, String name, {String status = 'Ongoing', int read = 0, int chapters = 3}) async {
+  /// [installed]: the novel's source is installed (a novel can outlive its source).
+  Future<String> addNovel(String plugin, String name, {String status = 'Ongoing', int read = 0, int chapters = 3, bool installed = true}) async {
+    if (installed) await db.sourcesDao.savePlugin(pluginId: plugin, name: plugin, version: '1', code: '');
     final id = await db.libraryDao.upsertNovel(NovelInput(pluginId: plugin, path: '/$name', name: name, status: status));
     await db.libraryDao.replaceChapters(id, [for (var i = 0; i < chapters; i++) ChapterInput(path: '/$name/$i', name: 'Chapter $i', position: i)]);
     await db.libraryDao.setInLibrary(id, true);
@@ -29,6 +31,24 @@ void main() {
 
   LibraryUpdater updater(NovelRefresher refresh, {int maxFailures = 3}) =>
       LibraryUpdater(db: db, refresh: refresh, log: AppLog(), maxConsecutiveFailures: maxFailures, now: () => clock);
+
+  test('a novel whose source is not installed is not attempted, not a failure, and does not stop other novels', () async {
+    await addNovel('gone', 'Orphan 1', read: 1, installed: false);
+    await addNovel('gone', 'Orphan 2', read: 1, installed: false);
+    await addNovel('gone', 'Orphan 3', read: 1, installed: false);
+    await addNovel('gone', 'Orphan 4', read: 1, installed: false);
+    await addNovel('here', 'Fine', read: 1);
+    final asked = <String>[];
+    final result = await updater((plugin, path) async {
+      asked.add(path);
+      return (id: 'x', newChapters: 1, newPaths: <String>[]);
+    }).run(const UpdateSettings());
+    expect(asked, ['/Fine'], reason: 'only the installed source is asked');
+    expect(result!.notInstalled, 4);
+    expect(result.failed, 0, reason: 'a missing source is not a failure of the source');
+    expect(result.checked, 1);
+    expect(result.newChapters, 1);
+  });
 
   test('which novels are checked: finished and not-started ones can be skipped', () async {
     await addNovel('p', 'Ongoing read', read: 1);

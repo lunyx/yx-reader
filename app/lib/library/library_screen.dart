@@ -8,6 +8,7 @@ import '../core/widgets.dart';
 import '../router.dart';
 import '../settings/app_settings.dart';
 import '../sources/browse_source_screen.dart';
+import '../sources/sources_screen.dart' show installedPluginsProvider;
 
 final libraryProvider =
     StreamProvider<List<LibraryNovel>>((ref) => ref.watch(servicesProvider).db.libraryDao.watchLibrary());
@@ -114,7 +115,7 @@ class LibraryScreen extends ConsumerWidget {
                   FilledButton(onPressed: () => context.go('/browse'), child: const Text('Browse sources')),
                 ]),
               )
-            : RefreshIndicator(onRefresh: () => _update(ref), child: LibraryGrid(novels: novels)),
+            : RefreshIndicator(onRefresh: () => _update(ref), child: LibraryGrid(novels: novels, missingSources: _missingSources(ref))),
       ),
     );
   }
@@ -122,8 +123,11 @@ class LibraryScreen extends ConsumerWidget {
 
 /// The library as a grid of covers, with an optional footer after it.
 class LibraryGrid extends StatelessWidget {
-  const LibraryGrid({super.key, required this.novels, this.footer});
+  const LibraryGrid({super.key, required this.novels, this.footer, this.missingSources = const {}});
   final List<LibraryNovel> novels;
+
+  /// Plugin ids of sources that aren't installed: their novels are marked.
+  final Set<String> missingSources;
   final Widget? footer;
 
   @override
@@ -141,6 +145,7 @@ class LibraryGrid extends StatelessWidget {
                   return NovelTile(
                     title: n.novel.customName ?? n.novel.name,
                     badge: n.unread > 0 ? '${n.unread}' : null,
+                    sourceMissing: missingSources.contains(n.novel.pluginId),
                     cover: Cover(url: n.novel.customCover ?? n.novel.cover, pluginId: n.novel.pluginId),
                     onTap: () => context.push(novelLocation(n.novel.pluginId, n.novel.path)),
                   );
@@ -202,6 +207,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                 )
               : LibraryGrid(
                   novels: found,
+                  missingSources: _missingSources(ref),
                   footer: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                     child: TextButton.icon(
@@ -213,4 +219,16 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                 ),
     );
   }
+}
+
+/// The sources of library novels that aren't installed. Empty until the
+/// installed list is known, so nothing is marked wrongly while loading.
+Set<String> _missingSources(WidgetRef ref) {
+  final installed = ref.watch(installedPluginsProvider).value;
+  if (installed == null) return const {};
+  final have = {for (final p in installed) p.pluginId};
+  return {
+    for (final l in ref.watch(libraryProvider).value ?? const <LibraryNovel>[])
+      if (!have.contains(l.novel.pluginId)) l.novel.pluginId,
+  };
 }

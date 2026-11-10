@@ -189,11 +189,14 @@ class _SearchTitleState extends State<_SearchTitle> {
 const coverAspectRatio = 2 / 3;
 
 class _NovelTile extends StatelessWidget {
-  const _NovelTile({super.key, required this.title, required this.cover, required this.onTap, this.badge});
+  const _NovelTile({super.key, required this.title, required this.cover, required this.onTap, this.badge, this.sourceMissing = false});
   final String title;
   final Widget cover;
   final VoidCallback onTap;
   final String? badge;
+
+  /// The novel's source isn't installed: marked on the cover.
+  final bool sourceMissing;
 
   @override
   Widget build(BuildContext context) => InkWell(
@@ -206,6 +209,19 @@ class _NovelTile extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
               child: Stack(fit: StackFit.expand, children: [
                 cover,
+                if (sourceMissing)
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: Tooltip(
+                      message: "Source not installed",
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(color: Theme.of(context).colorScheme.errorContainer, shape: BoxShape.circle),
+                        child: Icon(Icons.link_off, size: 14, color: Theme.of(context).colorScheme.onErrorContainer),
+                      ),
+                    ),
+                  ),
                 if (badge != null)
                   Positioned(
                     top: 4,
@@ -227,7 +243,7 @@ class _NovelTile extends StatelessWidget {
 
 /// Shared with the library grid.
 class NovelTile extends _NovelTile {
-  const NovelTile({super.key, required super.title, required super.cover, required super.onTap, super.badge});
+  const NovelTile({super.key, required super.title, required super.cover, required super.onTap, super.badge, super.sourceMissing});
 }
 
 /// A grid of tiles in rows: covers are all the same size, each row is as tall

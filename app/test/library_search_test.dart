@@ -8,6 +8,8 @@ import 'package:plugin_host/plugin_host.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/app.dart';
 import 'package:yx_reader/core/services.dart';
+import 'package:yx_reader/core/widgets.dart' show describeError;
+import 'package:yx_reader/sources/plugin_manager.dart' show SourceNotInstalled;
 import 'package:yx_reader/library/global_search.dart';
 import 'package:yx_reader/library/library_screen.dart';
 import 'package:yx_reader/novel/novel_screen.dart';
@@ -34,6 +36,25 @@ exports.default = {
 };''';
 
 void main() {
+  test('a source that is not installed is explained, not shown as a raw error', () {
+    expect(describeError(const SourceNotInstalled('gone')), "This novel's source (gone) isn't installed.");
+  });
+
+  testWidgets('library covers: novels whose source is not installed are marked', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      child: MaterialApp(
+        home: Scaffold(
+          body: LibraryGrid(
+            novels: [lib(novel('Orphan').copyWith(pluginId: 'gone')), lib(novel('Fine'))],
+            missingSources: const {'gone'},
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+    expect(find.byIcon(Icons.link_off), findsOneWidget, reason: 'only the novel from the missing source');
+  });
+
   test('library sorting: by title, last read, newest chapter; never-read ones last in either direction', () {
     final a = lib(novel('Alpha'), read: DateTime(2026, 1, 1), found: DateTime(2026, 3, 1), unread: 5, total: 10);
     final b = lib(novel('beta'), read: DateTime(2026, 2, 1), unread: 1, total: 99);

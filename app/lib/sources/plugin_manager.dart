@@ -32,6 +32,15 @@ class AvailablePlugin {
   final String repositoryUrl;
 }
 
+/// A novel's source isn't installed (uninstalled, or gone from its repository).
+/// Not a failure of the source, so it isn't retried or counted as one.
+class SourceNotInstalled implements Exception {
+  const SourceNotInstalled(this.pluginId);
+  final String pluginId;
+  @override
+  String toString() => 'Source $pluginId is not installed';
+}
+
 /// Repositories, installing plugins, and loading them into the plugin host on demand.
 class PluginManager {
   PluginManager({required this.db, required this.host, required this.http});
@@ -126,7 +135,7 @@ class PluginManager {
     if (loaded != null) return Future.value(loaded);
     return _loading[pluginId] ??= () async {
       final row = await db.sourcesDao.installedPluginById(pluginId);
-      if (row == null) throw StateError('Plugin $pluginId is not installed');
+      if (row == null) throw SourceNotInstalled(pluginId);
       return host.load(PluginSource(id: pluginId, code: row.code));
     }()
         .whenComplete(() {

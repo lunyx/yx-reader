@@ -106,6 +106,7 @@ void main() {
   test('the notification shows library updates (and cancel stops them); a finished update in the background gets its own', () async {
     final db = AppDatabase.memory();
     addTearDown(db.close);
+    await db.sourcesDao.savePlugin(pluginId: 'p', name: 'P', version: '1', code: '');
     final id = await db.libraryDao.upsertNovel(const NovelInput(pluginId: 'p', path: '/n', name: 'N'));
     await db.libraryDao.setInLibrary(id, true);
     final keepAlive = _FakeKeepAlive();

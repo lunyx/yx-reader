@@ -5,6 +5,7 @@ import 'package:storage/storage.dart';
 
 import '../core/app_log.dart';
 import '../settings/app_settings.dart';
+import '../sources/plugin_manager.dart' show SourceNotInstalled;
 
 /// What a library update did.
 class LibraryUpdateResult {
@@ -14,8 +15,12 @@ class LibraryUpdateResult {
     required this.newChapters,
     required this.novelsWithNew,
     required this.cancelled,
+    this.notInstalled = 0,
   });
   final int checked, failed, newChapters, novelsWithNew;
+
+  /// Novels left out because their source isn't installed (not failures).
+  final int notInstalled;
   final bool cancelled;
 }
 
@@ -53,7 +58,7 @@ class LibraryUpdater extends ChangeNotifier {
   var _running = false;
   var _cancelled = false;
   var _disposed = false;
-  int total = 0, done = 0, failed = 0, newChapters = 0, _novelsWithNew = 0;
+  int total = 0, done = 0, failed = 0, newChapters = 0, _novelsWithNew = 0, _notInstalled = 0;
   String? currentName;
 
   bool get running => _running;
@@ -115,12 +120,18 @@ class LibraryUpdater extends ChangeNotifier {
     if (_running) return null;
     _running = true;
     _cancelled = false;
-    total = done = failed = newChapters = _novelsWithNew = 0;
+    total = done = failed = newChapters = _novelsWithNew = _notInstalled = 0;
     currentName = null;
-    final novels = select(await db.libraryDao.watchLibrary().first, settings);
+    final installed = {for (final p in await db.sourcesDao.watchInstalledPlugins().first) p.pluginId};
+    final candidates = select(await db.libraryDao.watchLibrary().first, settings);
+    // A novel whose source isn't installed (uninstalled, or gone from its repository)
+    // can't be checked; that isn't a failure of the source, so it isn't attempted or counted as one.
+    final novels = [for (final n in candidates) if (installed.contains(n.pluginId)) n];
+    _notInstalled = candidates.length - novels.length;
     total = novels.length;
     notifyListeners();
-    _log.info(LogSource.app, 'Library update: checking ${novels.length} novels');
+    _log.info(LogSource.app,
+        'Library update: checking ${novels.length} novels${_notInstalled > 0 ? ' ($_notInstalled skipped: source not installed)' : ''}');
 
     final bySource = <String, List<NovelRow>>{};
     for (final n in novels) {
@@ -129,7 +140,7 @@ class LibraryUpdater extends ChangeNotifier {
     await Future.wait([for (final group in bySource.values) _runSource(group)]);
 
     final result = LibraryUpdateResult(
-        checked: done, failed: failed, newChapters: newChapters, novelsWithNew: _novelsWithNew, cancelled: _cancelled);
+        checked: done, failed: failed, newChapters: newChapters, novelsWithNew: _novelsWithNew, cancelled: _cancelled, notInstalled: _notInstalled);
     _running = false;
     currentName = null;
     if (!_disposed) {
@@ -156,6 +167,9 @@ class LibraryUpdater extends ChangeNotifier {
         newChapters += r.newChapters;
         if (r.newChapters > 0) _novelsWithNew++;
         _log.debug(LogSource.app, 'Checked ${novel.name}: ${r.newChapters} new');
+      } on SourceNotInstalled {
+        // Uninstalled while the update ran: not a failure of the source.
+        _notInstalled++;
       } catch (e) {
         failed++;
         streak++;
