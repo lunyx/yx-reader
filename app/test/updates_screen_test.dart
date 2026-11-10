@@ -120,14 +120,14 @@ void main() {
       queue.dispose();
     });
 
-    await updater.run(const UpdateSettings());
+    await updater.run(const UpdateSettings(skipNotStarted: false));
     await Future<void>.delayed(Duration.zero);
     expect(keepAlive.shown.first, ('Updating library', '1 of 1', '/updates'));
     expect(keepAlive.finished.single, ('Library updated', '3 new chapters in 1 novel', '/updates'), reason: 'app in the background');
 
     keepAlive.finished.clear();
     foreground = true;
-    await updater.run(const UpdateSettings());
+    await updater.run(const UpdateSettings(skipNotStarted: false));
     await Future<void>.delayed(Duration.zero);
     expect(keepAlive.finished, isEmpty, reason: 'in the foreground a snackbar says so instead');
   });

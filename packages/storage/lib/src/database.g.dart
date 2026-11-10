@@ -4886,6 +4886,207 @@ class UpdateLogCompanion extends UpdateCompanion<UpdateLogRow> {
   }
 }
 
+class $ChapterListFetchTable extends ChapterListFetch
+    with TableInfo<$ChapterListFetchTable, ChapterListFetchRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ChapterListFetchTable(this.attachedDatabase, [this._alias]);
+  @override
+  late final GeneratedColumn<String> novelId = GeneratedColumn<String>(
+    'novel_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES novel (id) ON DELETE CASCADE',
+    ),
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<DateTime, int> fetchedAt =
+      GeneratedColumn<int>(
+        'fetched_at',
+        aliasedName,
+        false,
+        type: DriftSqlType.int,
+        requiredDuringInsert: true,
+      ).withConverter<DateTime>($ChapterListFetchTable.$converterfetchedAt);
+  @override
+  List<GeneratedColumn> get $columns => [novelId, fetchedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'chapter_list_fetch';
+  @override
+  Set<GeneratedColumn> get $primaryKey => {novelId};
+  @override
+  ChapterListFetchRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ChapterListFetchRow(
+      novelId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}novel_id'],
+      )!,
+      fetchedAt: $ChapterListFetchTable.$converterfetchedAt.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.int,
+          data['${effectivePrefix}fetched_at'],
+        )!,
+      ),
+    );
+  }
+
+  @override
+  $ChapterListFetchTable createAlias(String alias) {
+    return $ChapterListFetchTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<DateTime, int> $converterfetchedAt = const EpochMs();
+}
+
+class ChapterListFetchRow extends DataClass
+    implements Insertable<ChapterListFetchRow> {
+  final String novelId;
+  final DateTime fetchedAt;
+  const ChapterListFetchRow({required this.novelId, required this.fetchedAt});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['novel_id'] = Variable<String>(novelId);
+    {
+      map['fetched_at'] = Variable<int>(
+        $ChapterListFetchTable.$converterfetchedAt.toSql(fetchedAt),
+      );
+    }
+    return map;
+  }
+
+  ChapterListFetchCompanion toCompanion(bool nullToAbsent) {
+    return ChapterListFetchCompanion(
+      novelId: Value(novelId),
+      fetchedAt: Value(fetchedAt),
+    );
+  }
+
+  factory ChapterListFetchRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ChapterListFetchRow(
+      novelId: serializer.fromJson<String>(json['novelId']),
+      fetchedAt: serializer.fromJson<DateTime>(json['fetchedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'novelId': serializer.toJson<String>(novelId),
+      'fetchedAt': serializer.toJson<DateTime>(fetchedAt),
+    };
+  }
+
+  ChapterListFetchRow copyWith({String? novelId, DateTime? fetchedAt}) =>
+      ChapterListFetchRow(
+        novelId: novelId ?? this.novelId,
+        fetchedAt: fetchedAt ?? this.fetchedAt,
+      );
+  ChapterListFetchRow copyWithCompanion(ChapterListFetchCompanion data) {
+    return ChapterListFetchRow(
+      novelId: data.novelId.present ? data.novelId.value : this.novelId,
+      fetchedAt: data.fetchedAt.present ? data.fetchedAt.value : this.fetchedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ChapterListFetchRow(')
+          ..write('novelId: $novelId, ')
+          ..write('fetchedAt: $fetchedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(novelId, fetchedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ChapterListFetchRow &&
+          other.novelId == this.novelId &&
+          other.fetchedAt == this.fetchedAt);
+}
+
+class ChapterListFetchCompanion extends UpdateCompanion<ChapterListFetchRow> {
+  final Value<String> novelId;
+  final Value<DateTime> fetchedAt;
+  final Value<int> rowid;
+  const ChapterListFetchCompanion({
+    this.novelId = const Value.absent(),
+    this.fetchedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ChapterListFetchCompanion.insert({
+    required String novelId,
+    required DateTime fetchedAt,
+    this.rowid = const Value.absent(),
+  }) : novelId = Value(novelId),
+       fetchedAt = Value(fetchedAt);
+  static Insertable<ChapterListFetchRow> custom({
+    Expression<String>? novelId,
+    Expression<int>? fetchedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (novelId != null) 'novel_id': novelId,
+      if (fetchedAt != null) 'fetched_at': fetchedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ChapterListFetchCompanion copyWith({
+    Value<String>? novelId,
+    Value<DateTime>? fetchedAt,
+    Value<int>? rowid,
+  }) {
+    return ChapterListFetchCompanion(
+      novelId: novelId ?? this.novelId,
+      fetchedAt: fetchedAt ?? this.fetchedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (novelId.present) {
+      map['novel_id'] = Variable<String>(novelId.value);
+    }
+    if (fetchedAt.present) {
+      map['fetched_at'] = Variable<int>(
+        $ChapterListFetchTable.$converterfetchedAt.toSql(fetchedAt.value),
+      );
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ChapterListFetchCompanion(')
+          ..write('novelId: $novelId, ')
+          ..write('fetchedAt: $fetchedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $PluginStorageTable extends PluginStorage
     with TableInfo<$PluginStorageTable, PluginStorageRow> {
   @override
@@ -5784,6 +5985,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ChapterTable chapter = $ChapterTable(this);
   late final $DownloadTable download = $DownloadTable(this);
   late final $UpdateLogTable updateLog = $UpdateLogTable(this);
+  late final $ChapterListFetchTable chapterListFetch = $ChapterListFetchTable(
+    this,
+  );
   late final $PluginStorageTable pluginStorage = $PluginStorageTable(this);
   late final $PluginWebStorageTable pluginWebStorage = $PluginWebStorageTable(
     this,
@@ -5843,6 +6047,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     chapter,
     download,
     updateLog,
+    chapterListFetch,
     pluginStorage,
     pluginWebStorage,
     siteSession,
@@ -5904,6 +6109,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('update_log', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'novel',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('chapter_list_fetch', kind: UpdateKind.delete)],
     ),
   ]);
 }
@@ -6063,6 +6275,26 @@ final class $$NovelTableReferences
     ).filter((f) => f.novelId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_updateLogRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$ChapterListFetchTable, List<ChapterListFetchRow>>
+  _chapterListFetchRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.chapterListFetch,
+    aliasName: 'novel__id__chapter_list_fetch__novel_id',
+  );
+
+  $$ChapterListFetchTableProcessedTableManager get chapterListFetchRefs {
+    final manager = $$ChapterListFetchTableTableManager(
+      $_db,
+      $_db.chapterListFetch,
+    ).filter((f) => f.novelId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _chapterListFetchRefsTable($_db),
+    );
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -6319,6 +6551,31 @@ class $$NovelTableFilterComposer extends Composer<_$AppDatabase, $NovelTable> {
           }) => $$UpdateLogTableFilterComposer(
             $db: $db,
             $table: $db.updateLog,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> chapterListFetchRefs(
+    Expression<bool> Function($$ChapterListFetchTableFilterComposer f) f,
+  ) {
+    final $$ChapterListFetchTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.chapterListFetch,
+      getReferencedColumn: (t) => t.novelId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ChapterListFetchTableFilterComposer(
+            $db: $db,
+            $table: $db.chapterListFetch,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -6655,6 +6912,31 @@ class $$NovelTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> chapterListFetchRefs<T extends Object>(
+    Expression<T> Function($$ChapterListFetchTableAnnotationComposer a) f,
+  ) {
+    final $$ChapterListFetchTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.chapterListFetch,
+      getReferencedColumn: (t) => t.novelId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ChapterListFetchTableAnnotationComposer(
+            $db: $db,
+            $table: $db.chapterListFetch,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$NovelTableTableManager
@@ -6677,6 +6959,7 @@ class $$NovelTableTableManager
             bool chapterRefs,
             bool downloadRefs,
             bool updateLogRefs,
+            bool chapterListFetchRefs,
           })
         > {
   $$NovelTableTableManager(_$AppDatabase db, $NovelTable table)
@@ -6794,6 +7077,7 @@ class $$NovelTableTableManager
                 chapterRefs = false,
                 downloadRefs = false,
                 updateLogRefs = false,
+                chapterListFetchRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
@@ -6804,6 +7088,7 @@ class $$NovelTableTableManager
                     if (chapterRefs) db.chapter,
                     if (downloadRefs) db.download,
                     if (updateLogRefs) db.updateLog,
+                    if (chapterListFetchRefs) db.chapterListFetch,
                   ],
                   addJoins: null,
                   getPrefetchedDataCallback: (items) async {
@@ -6924,6 +7209,26 @@ class $$NovelTableTableManager
                           referencedColumn: 'novel_id',
                           typedResults: items,
                         ),
+                      if (chapterListFetchRefs)
+                        await $_getPrefetchedDataByColumns<
+                          NovelRow,
+                          $NovelTable,
+                          ChapterListFetchRow,
+                          $ChapterListFetchTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$NovelTableReferences
+                              ._chapterListFetchRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$NovelTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).chapterListFetchRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'novel_id',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -6951,6 +7256,7 @@ typedef $$NovelTableProcessedTableManager =
         bool chapterRefs,
         bool downloadRefs,
         bool updateLogRefs,
+        bool chapterListFetchRefs,
       })
     >;
 typedef $$ChapterStateTableCreateCompanionBuilder =
@@ -10235,6 +10541,282 @@ typedef $$UpdateLogTableProcessedTableManager =
       UpdateLogRow,
       PrefetchHooks Function({bool novelId})
     >;
+typedef $$ChapterListFetchTableCreateCompanionBuilder =
+    ChapterListFetchCompanion Function({
+      required String novelId,
+      required DateTime fetchedAt,
+      Value<int> rowid,
+    });
+typedef $$ChapterListFetchTableUpdateCompanionBuilder =
+    ChapterListFetchCompanion Function({
+      Value<String> novelId,
+      Value<DateTime> fetchedAt,
+      Value<int> rowid,
+    });
+
+final class $$ChapterListFetchTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $ChapterListFetchTable,
+          ChapterListFetchRow
+        > {
+  $$ChapterListFetchTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $NovelTable _novelIdTable(_$AppDatabase db) =>
+      db.novel.createAlias('chapter_list_fetch__novel_id__novel__id');
+
+  $$NovelTableProcessedTableManager get novelId {
+    final $_column = $_itemColumn<String>('novel_id')!;
+
+    final manager = $$NovelTableTableManager(
+      $_db,
+      $_db.novel,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_novelIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$ChapterListFetchTableFilterComposer
+    extends Composer<_$AppDatabase, $ChapterListFetchTable> {
+  $$ChapterListFetchTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnWithTypeConverterFilters<DateTime, DateTime, int> get fetchedAt =>
+      $composableBuilder(
+        column: $table.fetchedAt,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
+  $$NovelTableFilterComposer get novelId {
+    final $$NovelTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.novelId,
+      referencedTable: $db.novel,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$NovelTableFilterComposer(
+            $db: $db,
+            $table: $db.novel,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ChapterListFetchTableOrderingComposer
+    extends Composer<_$AppDatabase, $ChapterListFetchTable> {
+  $$ChapterListFetchTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get fetchedAt => $composableBuilder(
+    column: $table.fetchedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$NovelTableOrderingComposer get novelId {
+    final $$NovelTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.novelId,
+      referencedTable: $db.novel,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$NovelTableOrderingComposer(
+            $db: $db,
+            $table: $db.novel,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ChapterListFetchTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ChapterListFetchTable> {
+  $$ChapterListFetchTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumnWithTypeConverter<DateTime, int> get fetchedAt =>
+      $composableBuilder(column: $table.fetchedAt, builder: (column) => column);
+
+  $$NovelTableAnnotationComposer get novelId {
+    final $$NovelTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.novelId,
+      referencedTable: $db.novel,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$NovelTableAnnotationComposer(
+            $db: $db,
+            $table: $db.novel,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ChapterListFetchTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ChapterListFetchTable,
+          ChapterListFetchRow,
+          $$ChapterListFetchTableFilterComposer,
+          $$ChapterListFetchTableOrderingComposer,
+          $$ChapterListFetchTableAnnotationComposer,
+          $$ChapterListFetchTableCreateCompanionBuilder,
+          $$ChapterListFetchTableUpdateCompanionBuilder,
+          (ChapterListFetchRow, $$ChapterListFetchTableReferences),
+          ChapterListFetchRow,
+          PrefetchHooks Function({bool novelId})
+        > {
+  $$ChapterListFetchTableTableManager(
+    _$AppDatabase db,
+    $ChapterListFetchTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ChapterListFetchTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ChapterListFetchTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ChapterListFetchTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> novelId = const Value.absent(),
+                Value<DateTime> fetchedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ChapterListFetchCompanion(
+                novelId: novelId,
+                fetchedAt: fetchedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String novelId,
+                required DateTime fetchedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => ChapterListFetchCompanion.insert(
+                novelId: novelId,
+                fetchedAt: fetchedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ChapterListFetchTable, ChapterListFetchRow>(
+                    table,
+                  ),
+                  $$ChapterListFetchTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({novelId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (novelId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.novelId,
+                                referencedTable:
+                                    $$ChapterListFetchTableReferences
+                                        ._novelIdTable(db),
+                                referencedColumn:
+                                    $$ChapterListFetchTableReferences
+                                        ._novelIdTable(db)
+                                        .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$ChapterListFetchTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ChapterListFetchTable,
+      ChapterListFetchRow,
+      $$ChapterListFetchTableFilterComposer,
+      $$ChapterListFetchTableOrderingComposer,
+      $$ChapterListFetchTableAnnotationComposer,
+      $$ChapterListFetchTableCreateCompanionBuilder,
+      $$ChapterListFetchTableUpdateCompanionBuilder,
+      (ChapterListFetchRow, $$ChapterListFetchTableReferences),
+      ChapterListFetchRow,
+      PrefetchHooks Function({bool novelId})
+    >;
 typedef $$PluginStorageTableCreateCompanionBuilder =
     PluginStorageCompanion Function({
       required String pluginId,
@@ -10879,6 +11461,8 @@ class $AppDatabaseManager {
       $$DownloadTableTableManager(_db, _db.download);
   $$UpdateLogTableTableManager get updateLog =>
       $$UpdateLogTableTableManager(_db, _db.updateLog);
+  $$ChapterListFetchTableTableManager get chapterListFetch =>
+      $$ChapterListFetchTableTableManager(_db, _db.chapterListFetch);
   $$PluginStorageTableTableManager get pluginStorage =>
       $$PluginStorageTableTableManager(_db, _db.pluginStorage);
   $$PluginWebStorageTableTableManager get pluginWebStorage =>

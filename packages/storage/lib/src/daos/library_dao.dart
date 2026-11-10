@@ -8,7 +8,7 @@ import '../tables/local.dart';
 part 'library_dao.g.dart';
 
 /// Novels, their cached chapter lists, and per-chapter reading state.
-@DriftAccessor(tables: [Novel, Chapter, ChapterState, Download])
+@DriftAccessor(tables: [Novel, Chapter, ChapterState, Download, ChapterListFetch])
 class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
   LibraryDao(super.db);
 
@@ -102,8 +102,10 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
   // --- chapter list (source cache) ---
 
   /// Replaces a novel's cached chapter list in one transaction. Reading state
-  /// is keyed by path and isn't touched.
-  Future<void> replaceChapters(String novelId, List<ChapterInput> chapters) => transaction(() async {
+  /// is keyed by path and isn't touched. [fetched]: the list just came from
+  /// the source (false when only re-sorting the stored one), which updates
+  /// [chapterListFetchedAt].
+  Future<void> replaceChapters(String novelId, List<ChapterInput> chapters, {bool fetched = true}) => transaction(() async {
         await (delete(chapter)..where((c) => c.novelId.equals(novelId))).go();
         await batch((b) => b.insertAll(chapter, [
               for (final c in chapters)
@@ -118,7 +120,15 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
                   scanlator: Value(c.scanlator),
                 ),
             ], mode: InsertMode.insertOrReplace));
+        if (fetched) {
+          await into(chapterListFetch).insertOnConflictUpdate(ChapterListFetchCompanion.insert(novelId: novelId, fetchedAt: db.now()));
+        }
       });
+
+  /// When the novel's chapter list was last fetched from its source; null if never
+  /// (or before this was recorded).
+  Future<DateTime?> chapterListFetchedAt(String novelId) async =>
+      (await (select(chapterListFetch)..where((f) => f.novelId.equals(novelId))).getSingleOrNull())?.fetchedAt;
 
   /// Forgets reading progress for a novel: read marks, positions, last-read
   /// times (its History entry) and time spent. Bookmarks are kept.

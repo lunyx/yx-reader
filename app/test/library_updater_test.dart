@@ -6,6 +6,9 @@ import 'package:yx_reader/core/app_log.dart';
 import 'package:yx_reader/library/library_updater.dart';
 import 'package:yx_reader/settings/app_settings.dart';
 
+/// Every library novel is checked (the default skips ones you haven't started).
+const everything = UpdateSettings(skipNotStarted: false);
+
 void main() {
   late AppDatabase db;
   var clock = DateTime(2026, 11, 10, 12);
@@ -36,9 +39,36 @@ void main() {
     await db.libraryDao.savePosition(opened, '/Opened only/0', const TextAnchor(offset: 10, length: 100, prefix: 'a', suffix: 'b'));
     final library = await db.libraryDao.watchLibrary().first;
     List<String> names(UpdateSettings s) => LibraryUpdater.select(library, s).map((n) => n.name).toList()..sort();
-    expect(names(const UpdateSettings()), ['Not started', 'Ongoing read', 'Opened only'], reason: 'defaults skip completed');
-    expect(names(const UpdateSettings(skipCompleted: false)), ['Done', 'Not started', 'Ongoing read', 'Opened only']);
-    expect(names(const UpdateSettings(skipNotStarted: true)), ['Ongoing read', 'Opened only'], reason: 'opened counts as started');
+    expect(names(const UpdateSettings()), ['Ongoing read', 'Opened only'], reason: 'by default finished and not-started novels are skipped');
+    expect(names(const UpdateSettings(skipNotStarted: false)), ['Not started', 'Ongoing read', 'Opened only']);
+    expect(names(const UpdateSettings(skipCompleted: false, skipNotStarted: false)), ['Done', 'Not started', 'Ongoing read', 'Opened only']);
+    expect(names(const UpdateSettings(skipCompleted: false)), ['Done', 'Ongoing read', 'Opened only'], reason: 'opened counts as started');
+  });
+
+  group('refresh on open', () {
+    final now = DateTime(2026, 11, 10, 12);
+    NovelRow row({String status = 'Ongoing', bool inLibrary = true}) => NovelRow(
+        id: 'n', pluginId: 'p', path: '/n', name: 'N', status: status, genres: const [], inLibrary: inLibrary,
+        createdAt: DateTime(2026), updatedAt: DateTime(2026));
+    bool due({NovelRow? novel, bool started = true, DateTime? fetched, UpdateSettings settings = const UpdateSettings(intervalHours: 6)}) =>
+        LibraryUpdater.dueOnOpen(novel: novel ?? row(), started: started, fetchedAt: fetched, now: now, settings: settings);
+
+    test('follows the automatic-check interval: off never, otherwise when the list is older than it', () {
+      expect(due(settings: const UpdateSettings(), fetched: null), isFalse, reason: 'automatic checks are off');
+      expect(due(fetched: null), isTrue, reason: 'never fetched');
+      expect(due(fetched: now.subtract(const Duration(hours: 7))), isTrue);
+      expect(due(fetched: now.subtract(const Duration(hours: 5))), isFalse, reason: 'fetched within the 6 hour interval');
+      expect(due(fetched: now.subtract(const Duration(hours: 2)), settings: const UpdateSettings(intervalHours: 1)), isTrue);
+    });
+
+    test('follows the skip rules, and only for library novels', () {
+      final old = now.subtract(const Duration(days: 1));
+      expect(due(fetched: old, novel: row(status: 'Completed')), isFalse, reason: 'skip completed (default)');
+      expect(due(fetched: old, novel: row(status: 'Completed'), settings: const UpdateSettings(intervalHours: 6, skipCompleted: false)), isTrue);
+      expect(due(fetched: old, started: false), isFalse, reason: 'skip not started (default)');
+      expect(due(fetched: old, started: false, settings: const UpdateSettings(intervalHours: 6, skipNotStarted: false)), isTrue);
+      expect(due(fetched: old, novel: row(inLibrary: false)), isFalse, reason: 'not a library novel');
+    });
   });
 
   test('one chain of requests per source, sources side by side; counts new chapters', () async {
@@ -75,29 +105,6 @@ void main() {
     u.dispose();
   });
 
-  test('new chapters go to the download hook only when enabled, and only for novels you have started', () async {
-    await addNovel('A', 'read', read: 1);
-    await addNovel('A', 'fresh'); // not started
-    final handed = <String, List<String>>{};
-    Future<void> run(UpdateSettings settings) async {
-      handed.clear();
-      final u = LibraryUpdater(
-        db: db,
-        log: AppLog(),
-        now: () => clock,
-        onNewChapters: (novel, paths) async => handed[novel.name] = paths,
-        refresh: (plugin, path) async => (id: 'x', newChapters: 2, newPaths: ['$path/new1', '$path/new2']),
-      );
-      await u.run(settings);
-      u.dispose();
-    }
-
-    await run(const UpdateSettings());
-    expect(handed, isEmpty, reason: 'off by default');
-    await run(const UpdateSettings(autoDownload: true));
-    expect(handed, {'read': ['/read/new1', '/read/new2']}, reason: "only the started novel; 'fresh' is not started");
-  });
-
   test('after repeated failures a source is skipped; others carry on; failures are counted', () async {
     for (final n in ['a1', 'a2', 'a3', 'a4', 'a5']) {
       await addNovel('A', n);
@@ -109,7 +116,7 @@ void main() {
       if (plugin == 'A') throw StateError('site down');
       return (id: 'x', newChapters: 1, newPaths: const <String>[]);
     });
-    final r = (await u.run(const UpdateSettings()))!;
+    final r = (await u.run(everything))!;
     expect(tried.where((t) => t.startsWith('A')), hasLength(2), reason: 'stopped after 2 failures in a row');
     expect(tried, contains('B/b1'));
     expect((r.failed, r.newChapters), (2, 1));
@@ -128,7 +135,7 @@ void main() {
       u.cancel();
       return (id: 'x', newChapters: 0, newPaths: const <String>[]);
     });
-    final r = (await u.run(const UpdateSettings()))!;
+    final r = (await u.run(everything))!;
     expect(tried, ['/a1']);
     expect(r.cancelled, isTrue);
     u.dispose();
@@ -143,24 +150,24 @@ void main() {
       await gate.future;
       return (id: 'x', newChapters: 0, newPaths: const <String>[]);
     });
-    final first = u.run(const UpdateSettings());
+    final first = u.run(everything);
     await Future<void>.delayed(Duration.zero);
-    expect(await u.run(const UpdateSettings()), isNull);
+    expect(await u.run(everything), isNull);
     gate.complete();
     await first;
     expect(calls, 1);
 
-    await u.runIfDue(const UpdateSettings());
+    await u.runIfDue(const UpdateSettings(skipNotStarted: false));
     expect(calls, 1, reason: 'automatic checks are off');
-    await u.runIfDue(const UpdateSettings(intervalHours: 6));
+    await u.runIfDue(const UpdateSettings(intervalHours: 6, skipNotStarted: false));
     expect(calls, 1, reason: 'the last check was a moment ago');
     clock = clock.add(const Duration(hours: 2));
-    await u.runIfDue(const UpdateSettings(intervalHours: 6));
+    await u.runIfDue(const UpdateSettings(intervalHours: 6, skipNotStarted: false));
     expect(calls, 1, reason: 'every 6 hours: not due yet');
-    await u.runIfDue(const UpdateSettings(intervalHours: 1));
+    await u.runIfDue(const UpdateSettings(intervalHours: 1, skipNotStarted: false));
     expect(calls, 2, reason: 'every hour: due after 2 hours');
     clock = clock.add(const Duration(hours: 7));
-    await u.runIfDue(const UpdateSettings(intervalHours: 6));
+    await u.runIfDue(const UpdateSettings(intervalHours: 6, skipNotStarted: false));
     expect(calls, 3, reason: 'and every 6 hours is due 7 hours later');
     u.dispose();
   });

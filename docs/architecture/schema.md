@@ -194,6 +194,15 @@ CREATE TABLE update_log (
 CREATE INDEX update_log_found ON update_log (found_at);
 ```
 
+When each novel's chapter list was last fetched from its source (schema v3; migration 2 → 3 creates the table). Local: a fact about this device's cache, so not on the synced `novel` table. It drives the refresh on open.
+
+```sql
+CREATE TABLE chapter_list_fetch (
+  novel_id   TEXT PRIMARY KEY REFERENCES novel(id) ON DELETE CASCADE,
+  fetched_at INTEGER NOT NULL
+);
+```
+
 ## Notes
 
 - **Cookies** aren't stored here. The WebView already persists them; the HTTP client reads them from the WebView's cookie store.

@@ -56,6 +56,6 @@ void main() {
         (true, const Duration(hours: 6), false, true, true));
     final defaults = UpdateSettings.fromJson(null);
     expect((defaults.automatic, defaults.intervalHours, defaults.skipCompleted, defaults.skipNotStarted, defaults.autoDownload),
-        (false, 0, true, false, false));
+        (false, 0, true, true, false));
   });
 }

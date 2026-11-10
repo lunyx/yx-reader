@@ -83,29 +83,72 @@ void main() {
     expect(await logged(), isEmpty);
   });
 
-  test('end to end: with auto-download on, new unlocked chapters of a started novel are downloaded; locked ones skipped', () async {
-    final first = await services.novels.refreshAndCount('p', '/n');
-    await services.db.libraryDao.setInLibrary(first.id, true);
-    await services.db.libraryDao.setRead(first.id, ['/c1'], read: true); // started
-
-    // Two new chapters; /c5 is locked until the account unlocks it.
+  // The plugin's chapter list; the chapter at [lockedPath] shows a lock until unlocked.
+  Future<void> setPlugin(List<String> list, {String? lockedPath}) async {
     final code = _plugin
-        .replaceFirst("['/c1', '/c2', '/c3']", "['/c1', '/c2', '/c3', '/c4', '/c5']")
-        .replaceFirst("name: 'Chapter ' + p.slice(2)", "name: 'Chapter ' + p.slice(2) + (p === '/c5' ? ' \u{1F512}' : '')");
+        .replaceFirst("['/c1', '/c2', '/c3']", '[${list.map((c) => "'$c'").join(', ')}]')
+        .replaceFirst("name: 'Chapter ' + p.slice(2)", "name: 'Chapter ' + p.slice(2) + (p === '${lockedPath ?? ''}' ? ' \u{1F512}' : '')");
     await services.plugins.uninstall('p').catchError((_) {});
     await services.db.sourcesDao.savePlugin(pluginId: 'p', name: 'P', version: '1.0.0', code: code);
+  }
 
-    await services.updater.run(const UpdateSettings(autoDownload: true));
-    // The queue downloads one chapter at a time after the update; wait for it.
-    for (var i = 0; i < 100 && (services.downloads.allProgress.isNotEmpty || await services.db.downloadsDao.downloadOf(first.id, '/c4') == null); i++) {
+  Future<void> setAutoDownload(bool on) =>
+      services.db.settingsDao.setSetting(updateSettingsKey, UpdateSettings(autoDownload: on).toJson());
+
+  /// Waits for the download queue to finish what it was given.
+  Future<void> queueDrained() async {
+    for (var i = 0; i < 100; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (services.downloads.allProgress.isEmpty) return;
     }
-    expect(await services.db.downloadsDao.downloadOf(first.id, '/c4'), isNotNull, reason: 'the unlocked new chapter was downloaded');
-    final c4 = await services.db.downloadsDao.downloadOf(first.id, '/c4');
-    expect(c4!.origin, DownloadOrigin.manual, reason: 'a download, so the storage limit never removes it');
-    expect(await services.db.downloadsDao.downloadOf(first.id, '/c5'), isNull, reason: 'locked: only a preview exists');
-    expect(await services.db.downloadsDao.downloadOf(first.id, '/c2'), isNull, reason: 'not new');
-    expect((await services.db.updatesDao.watchUpdates().first).map((e) => e.chapterPath), ['/c4', '/c5'],
-        reason: 'both still show on the Updates tab');
+  }
+
+  Future<String> startedLibraryNovel({bool started = true}) async {
+    final first = await services.novels.refreshAndCount('p', '/n');
+    await services.db.libraryDao.setInLibrary(first.id, true);
+    if (started) await services.db.libraryDao.setRead(first.id, ['/c1'], read: true);
+    return first.id;
+  }
+
+  group('automatic download of new chapters follows any refresh', () {
+    test('a library update downloads the new unlocked chapters of a started novel; locked ones are skipped', () async {
+      final id = await startedLibraryNovel();
+      await setAutoDownload(true);
+      await setPlugin(['/c1', '/c2', '/c3', '/c4', '/c5'], lockedPath: '/c5');
+
+      await services.updater.run(const UpdateSettings());
+      await queueDrained();
+      final c4 = await services.db.downloadsDao.downloadOf(id, '/c4');
+      expect(c4, isNotNull, reason: 'the unlocked new chapter was downloaded');
+      expect(c4!.origin, DownloadOrigin.manual, reason: 'a download, so the storage limit never removes it');
+      expect(await services.db.downloadsDao.downloadOf(id, '/c5'), isNull, reason: 'locked: only a preview exists');
+      expect(await services.db.downloadsDao.downloadOf(id, '/c2'), isNull, reason: 'not new');
+      expect((await services.db.updatesDao.watchUpdates().first).map((e) => e.chapterPath), ['/c4', '/c5'], reason: 'both on the Updates tab');
+    });
+
+    test('a manual refresh of a started novel does the same', () async {
+      final id = await startedLibraryNovel();
+      await setAutoDownload(true);
+      await setPlugin(['/c1', '/c2', '/c3', '/c4']);
+      await services.novels.refreshNovel('p', '/n');
+      await queueDrained();
+      expect(await services.db.downloadsDao.downloadOf(id, '/c4'), isNotNull);
+    });
+
+    test('nothing is downloaded when the setting is off, or the novel is not started', () async {
+      final id = await startedLibraryNovel();
+      await setAutoDownload(false);
+      await setPlugin(['/c1', '/c2', '/c3', '/c4']);
+      await services.novels.refreshNovel('p', '/n');
+      await queueDrained();
+      expect(await services.db.downloadsDao.downloadOf(id, '/c4'), isNull, reason: 'setting off');
+
+      await services.db.libraryDao.resetProgress(id); // no longer started
+      await setAutoDownload(true);
+      await setPlugin(['/c1', '/c2', '/c3', '/c4', '/c5']);
+      await services.novels.refreshNovel('p', '/n');
+      await queueDrained();
+      expect(await services.db.downloadsDao.downloadOf(id, '/c5'), isNull, reason: 'not started');
+    });
   });
 }

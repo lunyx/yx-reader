@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +11,8 @@ import 'package:storage/storage.dart';
 import '../core/app_log.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
+import '../library/library_updater.dart';
+import '../settings/app_settings.dart';
 import '../router.dart';
 import 'download_queue.dart';
 import 'novel_service.dart' show isLockedChapter;
@@ -96,9 +100,40 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     try {
       final id = await ref.read(servicesProvider).novels.openNovel(widget.pluginId, widget.path);
       if (mounted) setState(() => _novelId = id);
+      unawaited(_refreshIfDue(id));
     } catch (e, st) {
       ref.read(servicesProvider).log.error(LogSource.plugin, '${widget.pluginId}: opening ${widget.path} failed', error: e, stack: st);
       if (mounted) setState(() => _error = e);
+    }
+  }
+
+  /// Refreshes a stored library novel's chapter list in the background when
+  /// the automatic-update rules say it's due: automatic checks on, the skip
+  /// rules allow it, and the list is older than the interval. The stored list
+  /// shows meanwhile, errors only go to the log, and new chapters count for
+  /// the Updates tab and automatic download like in any refresh. A manual
+  /// refresh never asks: it always fetches.
+  Future<void> _refreshIfDue(String id) async {
+    final services = ref.read(servicesProvider);
+    final lib = services.db.libraryDao;
+    try {
+      final novel = await lib.novelById(id);
+      if (novel == null || !mounted) return;
+      final settings = UpdateSettings.fromJson(await services.db.settingsDao.getSetting(updateSettingsKey));
+      final due = LibraryUpdater.dueOnOpen(
+        novel: novel,
+        started: await lib.continueChapter(id) != null,
+        fetchedAt: await lib.chapterListFetchedAt(id),
+        now: DateTime.now(),
+        settings: settings,
+      );
+      if (!due || !mounted) return;
+      setState(() => _refreshing = true);
+      await services.novels.refreshNovel(novel.pluginId, novel.path);
+    } catch (e, st) {
+      services.log.warn(LogSource.plugin, '${widget.pluginId}: refreshing ${widget.path} on open failed', details: '$e\n$st');
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
     }
   }
 

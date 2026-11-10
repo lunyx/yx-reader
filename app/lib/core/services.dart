@@ -15,6 +15,7 @@ import 'app_log.dart';
 import 'cover_cache.dart';
 import 'keep_alive.dart';
 import 'storage_manager.dart';
+import '../settings/app_settings.dart';
 import '../sources/plugin_manager.dart';
 import 'user_agent.dart';
 import 'webview_cookie_store.dart';
@@ -115,15 +116,16 @@ class AppServices {
     final novels = NovelService(db: db, plugins: plugins, downloadsDir: Directory('${dataDir.path}/downloads'));
     final downloads = DownloadQueue(download: novels.downloadChapter, log: appLog);
     final alive = keepAlive ?? BackgroundKeepAlive.forPlatform();
-    final updater = LibraryUpdater(
-      db: db,
-      refresh: novels.refreshAndCount,
-      log: appLog,
-      onNewChapters: (novel, paths) async {
-        final downloadable = await novels.downloadablePaths(novel.id, paths);
-        if (downloadable.isNotEmpty) downloads.enqueue(novel, downloadable);
-      },
-    );
+    final updater = LibraryUpdater(db: db, refresh: novels.refreshAndCount, log: appLog);
+    // Automatic download follows "new chapters found", whoever found them: a
+    // library update, a manual refresh or a refresh on open. Novels you've
+    // started only.
+    novels.onNewChapters = (novel, paths) async {
+      final settings = UpdateSettings.fromJson(await db.settingsDao.getSetting(updateSettingsKey));
+      if (!settings.autoDownload || await db.libraryDao.continueChapter(novel.id) == null) return;
+      final downloadable = await novels.downloadablePaths(novel.id, paths);
+      if (downloadable.isNotEmpty) downloads.enqueue(novel, downloadable);
+    };
     final activity = ActivityNotification(downloads, updater, alive, appLog);
     final covers = CoverCache(dir: Directory('${dataDir.path}/covers'), http: http);
     await covers.warm();

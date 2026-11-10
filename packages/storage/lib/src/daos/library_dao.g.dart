@@ -8,6 +8,8 @@ mixin _$LibraryDaoMixin on DatabaseAccessor<AppDatabase> {
   $ChapterTable get chapter => attachedDatabase.chapter;
   $ChapterStateTable get chapterState => attachedDatabase.chapterState;
   $DownloadTable get download => attachedDatabase.download;
+  $ChapterListFetchTable get chapterListFetch =>
+      attachedDatabase.chapterListFetch;
   LibraryDaoManager get managers => LibraryDaoManager(this);
 }
 
@@ -22,4 +24,9 @@ class LibraryDaoManager {
       $$ChapterStateTableTableManager(_db.attachedDatabase, _db.chapterState);
   $$DownloadTableTableManager get download =>
       $$DownloadTableTableManager(_db.attachedDatabase, _db.download);
+  $$ChapterListFetchTableTableManager get chapterListFetch =>
+      $$ChapterListFetchTableTableManager(
+        _db.attachedDatabase,
+        _db.chapterListFetch,
+      );
 }

@@ -219,7 +219,7 @@ Future<void> saveThemeMode(WidgetRef ref, AppThemeMode m) =>
 
 /// How library updates behave.
 class UpdateSettings {
-  const UpdateSettings({this.intervalHours = 0, this.skipCompleted = true, this.skipNotStarted = false, this.autoDownload = false});
+  const UpdateSettings({this.intervalHours = 0, this.skipCompleted = true, this.skipNotStarted = true, this.autoDownload = false});
 
   /// Check for new chapters automatically every this many hours (0: off):
   /// when the app starts or comes back to the front and the last check is

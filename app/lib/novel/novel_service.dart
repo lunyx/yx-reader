@@ -26,6 +26,10 @@ class NovelService {
   /// Notable events for the app log.
   void Function(String message)? onLog;
 
+  /// Called after any refresh (manual, library update, on open) that finds new
+  /// chapters of a library novel; the app uses it for automatic download.
+  Future<void> Function(NovelRow novel, List<String> newPaths)? onNewChapters;
+
   PluginHost get _host => plugins.host;
 
   /// The stored novel for a source path, fetching it first if it's new.
@@ -101,6 +105,13 @@ class NovelService {
       if (dropped > 0) onLog?.call('Deleted $dropped saved previews of chapters now unlocked');
     }
     final fresh = await _recordNew(existing, id, oldPaths, chapters);
+    if (fresh.isNotEmpty && existing != null && existing.inLibrary) {
+      try {
+        await onNewChapters?.call(existing, fresh);
+      } catch (e) {
+        onLog?.call('Handling new chapters of ${existing.name} failed: $e');
+      }
+    }
     return (id: id, newChapters: fresh.length, newPaths: fresh);
   }
 
@@ -172,7 +183,7 @@ class NovelService {
           releaseTime: ordered[i].releaseTime,
           scanlator: ordered[i].scanlator,
         ),
-    ]);
+    ], fetched: false); // only re-sorted: not a fetch from the source
   }
 
   static const _pageBatch = 3;

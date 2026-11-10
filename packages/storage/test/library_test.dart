@@ -85,6 +85,16 @@ void main() {
       expect((await lib.continueReading(id))!.chapterPath, '/c/4');
     });
 
+    test('the chapter list fetch time is set by fetching, not by re-sorting the stored list', () async {
+      final t0 = env.time;
+      expect(await lib.chapterListFetchedAt(id), t0, reason: 'the setup fetched it');
+      env.advance(const Duration(hours: 3));
+      await lib.replaceChapters(id, chapters(5), fetched: false); // a local re-sort
+      expect(await lib.chapterListFetchedAt(id), t0);
+      await lib.replaceChapters(id, chapters(6)); // fetched from the source
+      expect(await lib.chapterListFetchedAt(id), t0.add(const Duration(hours: 3)));
+    });
+
     test('started: any read mark or opened chapter, the same as Continue versus Start reading', () async {
       await lib.setInLibrary(id, true);
       Future<bool> started() async => (await lib.watchLibrary().first).single.started;

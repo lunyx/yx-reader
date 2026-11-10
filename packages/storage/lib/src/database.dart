@@ -43,6 +43,7 @@ String _uuidV7() => _uuid.v7();
     Chapter,
     Download,
     UpdateLog,
+    ChapterListFetch,
     PluginStorage,
     PluginWebStorage,
     SiteSession,
@@ -77,7 +78,7 @@ class AppDatabase extends _$AppDatabase {
   final IdGenerator newId;
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -88,6 +89,10 @@ class AppDatabase extends _$AppDatabase {
             // v2: the Updates tab's log of chapters found by library updates.
             await m.createTable(updateLog);
             await m.createIndex(updateLogFound);
+          }
+          if (from < 3) {
+            // v3: when each chapter list was last fetched (refresh on open).
+            await m.createTable(chapterListFetch);
           }
         },
       );

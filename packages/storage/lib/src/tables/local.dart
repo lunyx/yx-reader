@@ -23,6 +23,18 @@ class Chapter extends Table {
       ];
 }
 
+/// When a novel's chapter list was last fetched from its source: a fact about
+/// this device's cache (so it isn't on the synced novel table). Re-sorting the
+/// stored list locally doesn't count.
+@DataClassName('ChapterListFetchRow')
+class ChapterListFetch extends Table {
+  TextColumn get novelId => text().references(Novel, #id, onDelete: KeyAction.cascade)();
+  IntColumn get fetchedAt => integer().map(const EpochMs())();
+
+  @override
+  Set<Column> get primaryKey => {novelId};
+}
+
 /// Chapters a library update found, for the Updates tab. Local: it records
 /// what this device saw (not synced). Cleaned up after a while.
 @TableIndex(name: 'update_log_found', columns: {#foundAt})
