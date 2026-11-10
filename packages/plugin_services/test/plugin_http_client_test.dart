@@ -79,6 +79,54 @@ void main() {
     expect(server.requests.last.headers['authorization'], isNull);
   });
 
+  test('a request that never left the device (e.g. failed lookup, refused) is retried, POST included', () async {
+    // A port with nothing listening yet: the first attempt is refused.
+    final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = probe.port;
+    await probe.close();
+    HttpServer? late;
+    addTearDown(() async => late?.close(force: true));
+    final logs = <HttpLogEntry>[];
+    final c = PluginHttpClient(
+      cookies: MemoryCookieStore(),
+      userAgent: () => 'UA',
+      notSentRetryDelays: const [Duration(milliseconds: 200), Duration(milliseconds: 200)],
+      onLog: (e) async {
+        logs.add(e);
+        // The network comes back while the client waits to retry.
+        if (late == null && (e.error ?? '').contains('retrying')) {
+          late = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
+          late!.listen((r) async {
+            await r.drain<void>();
+            r.response.write('ok after ${r.method}');
+            await r.response.close();
+          });
+        }
+      },
+    );
+    addTearDown(c.close);
+    final res = await c.send(BridgeRequest(url: 'http://127.0.0.1:$port/x', method: 'POST', headers: const {}, body: Uint8List(3)));
+    expect(utf8.decode(res.body), 'ok after POST');
+    expect(logs.first.error, contains('retrying in 200 ms'));
+  });
+
+  test('gives up after the retries when the host stays unreachable', () async {
+    final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = probe.port;
+    await probe.close();
+    final logs = <HttpLogEntry>[];
+    final c = PluginHttpClient(
+      cookies: MemoryCookieStore(),
+      userAgent: () => 'UA',
+      notSentRetryDelays: const [Duration(milliseconds: 10), Duration(milliseconds: 10)],
+      onLog: logs.add,
+    );
+    addTearDown(c.close);
+    await expectLater(c.send(BridgeRequest(url: 'http://127.0.0.1:$port/x', method: 'GET', headers: const {})), throwsA(isA<NetworkFailure>()));
+    expect(logs.where((e) => (e.error ?? '').contains('retrying')).length, 2);
+    expect(logs.length, 3, reason: 'two retries, then the final failure');
+  });
+
   test('per-host concurrency is limited', () async {
     server.routes['/slow'] = (r) async => Future<void>.delayed(const Duration(milliseconds: 150));
     await Future.wait([for (var i = 0; i < 6; i++) client.send(get(server.url('/slow')))]);

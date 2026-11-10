@@ -27,7 +27,7 @@ String summarizeChapters(List<ChapterItem> chapters) => [
 String summarizeNovel(SourceNovel n, Duration took) =>
     '"${n.name}" · ${n.status.label} · ${n.author ?? 'no author'} · ${n.chapters.length} chapters'
     '${n.totalPages == null ? '' : ' (page 1 of ${n.totalPages})'} in ${_ms(took)}'
-    '${n.chapters.isEmpty ? '' : '. Sample: ${summarizeChapters(n.chapters)}'}';
+    '${n.chapters.isEmpty ? '' : '. Sample (source order): ${summarizeChapters(n.chapters)}'}';
 
 String summarizeNovelList(List<NovelItem> novels, Duration took) {
   final names = novels.map((n) => '"${_clip(n.name, 40)}"').toList();

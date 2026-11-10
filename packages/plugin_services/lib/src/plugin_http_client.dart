@@ -36,6 +36,13 @@ class HttpLogEntry {
 }
 
 /// The connection died before a response arrived (retryable for safe requests).
+/// The request never left this device (host lookup failed, connection
+/// refused or timed out while connecting), so it's safe to retry any method.
+class _NotSent implements Exception {
+  _NotSent(this.message);
+  final String message;
+}
+
 class _ConnectionLost implements Exception {
   _ConnectionLost(this.message);
   final String message;
@@ -62,6 +69,7 @@ class PluginHttpClient {
     this.connectTimeout = const Duration(seconds: 20),
     this.firstByteTimeout = const Duration(seconds: 10),
     this.responseTimeout = const Duration(seconds: 60),
+    this.notSentRetryDelays = const [Duration(seconds: 1), Duration(seconds: 3)],
     this.maxRedirects = 8,
     this.onChallenge,
     this.onLog,
@@ -97,6 +105,11 @@ class PluginHttpClient {
   /// connection (retried once on a fresh one for safe requests).
   final Duration firstByteTimeout;
 
+  /// Waits before retrying a request that never left the device (e.g. a
+  /// failed DNS lookup while the phone's network settles). Any method is
+  /// retried, since nothing was sent.
+  final List<Duration> notSentRetryDelays;
+
   /// Total time allowed for the response body.
   final Duration responseTimeout;
   final int maxRedirects;
@@ -127,7 +140,7 @@ class PluginHttpClient {
       final sw = Stopwatch()..start();
       BridgeResponse response;
       try {
-        response = await limiter.run(url.host, () => _once(url, method, hopHeaders, body, extraHeadersFor));
+        response = await _hop(pluginId, url, method, hopHeaders, body, extraHeadersFor);
       } on _ConnectionLost catch (e) {
         // A reused connection had died (common on mobile networks). Safe
         // requests are retried once on a fresh connection, as browsers do.
@@ -139,7 +152,7 @@ class PluginHttpClient {
           ..reset()
           ..start();
         try {
-          response = await limiter.run(url.host, () => _once(url, method, hopHeaders, body, extraHeadersFor, fresh: true));
+          response = await _hop(pluginId, url, method, hopHeaders, body, extraHeadersFor, fresh: true);
         } catch (e) {
           onLog?.call(HttpLogEntry(pluginId: pluginId, method: hopMethod, url: hopUrl, duration: sw.elapsed, error: '$e'));
           throw e is _ConnectionLost ? NetworkFailure(e.message) : e;
@@ -183,10 +196,35 @@ class PluginHttpClient {
 
   static const _idempotent = {'GET', 'HEAD', 'OPTIONS'};
 
+  /// One request, retried after [notSentRetryDelays] while it fails before
+  /// anything was sent.
+  Future<BridgeResponse> _hop(String? pluginId, Uri url, String method, Map<String, String> headers, Uint8List? body,
+      Future<Map<String, String>> Function(Uri url)? extraHeadersFor, {bool fresh = false}) async {
+    for (var attempt = 0;; attempt++) {
+      final sw = Stopwatch()..start();
+      try {
+        return await limiter.run(url.host, () => _once(url, method, headers, body, extraHeadersFor, fresh: fresh));
+      } on _NotSent catch (e) {
+        if (attempt >= notSentRetryDelays.length) throw NetworkFailure(e.message);
+        final wait = notSentRetryDelays[attempt];
+        onLog?.call(HttpLogEntry(
+            pluginId: pluginId, method: method, url: url, duration: sw.elapsed, error: '${e.message} (retrying in ${wait.inMilliseconds} ms)'));
+        await Future<void>.delayed(wait);
+      }
+    }
+  }
+
   Future<BridgeResponse> _once(Uri url, String method, Map<String, String> pluginHeaders, Uint8List? body,
       Future<Map<String, String>> Function(Uri url)? extraHeadersFor, {bool fresh = false}) async {
     try {
-      final req = await _client.openUrl(method, url).timeout(connectTimeout);
+      final HttpClientRequest req;
+      try {
+        req = await _client.openUrl(method, url).timeout(connectTimeout);
+      } on SocketException catch (e) {
+        throw _NotSent('Network error for ${url.host}: ${e.message}${e.osError == null ? '' : ' (${e.osError!.message})'}');
+      } on TimeoutException {
+        throw _NotSent('Could not connect to ${url.host} within ${connectTimeout.inSeconds} s');
+      }
       req.followRedirects = false;
       // A retry must not land on another pooled connection.
       if (fresh) req.persistentConnection = false;
@@ -250,6 +288,8 @@ class PluginHttpClient {
     } on NetworkFailure {
       rethrow;
     } on _ConnectionLost {
+      rethrow;
+    } on _NotSent {
       rethrow;
     } catch (e) {
       // Anything else (e.g. a malformed header) is reported with its real cause

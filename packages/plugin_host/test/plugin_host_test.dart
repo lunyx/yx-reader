@@ -123,7 +123,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       final results = logs.where((l) => l.level == 'result').map((l) => l.message).toList();
       expect(results[0], startsWith('parseNovel /n/1 → "Novel" · Ongoing · no author · 2 chapters in '));
-      expect(results[0], endsWith('Sample: #1 "Ch 1" /c/1 · #2 "Ch 2" /c/2'));
+      expect(results[0], endsWith('Sample (source order): #1 "Ch 1" /c/1 · #2 "Ch 2" /c/2'));
       expect(results[1], matches(RegExp(r'^parseChapter /c/1 → 11 chars in \d+ ms: "<p>text</p>"$')));
     });
 

@@ -21,7 +21,7 @@ void main() {
       ],
     );
     final s = summarizeNovel(novel, const Duration(milliseconds: 2900));
-    expect(s, startsWith('"Emperor\'s Domination" · Completed · Yan Bi Xiao Sheng · 10 chapters in 2900 ms. Sample: '));
+    expect(s, startsWith('"Emperor\'s Domination" · Completed · Yan Bi Xiao Sheng · 10 chapters in 2900 ms. Sample (source order): '));
     expect(s, contains('#1 "Side Story 1" /s1 {Side Stories} n=1'));
     expect(s, contains('#10 "Chapter 9" /c9 {Chapters 1-99} n=10'));
     expect('#'.allMatches(s.substring(s.indexOf('Sample'))).length, 5);

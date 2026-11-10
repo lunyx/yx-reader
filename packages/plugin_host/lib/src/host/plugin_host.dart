@@ -186,7 +186,7 @@ final class PluginHost {
     final chapters = _chapters(pluginId, 'parsePage', m['chapters']);
     _log(pluginId, 'result',
         'parsePage $novelPath page $page → ${chapters.length} chapters in ${watch.elapsedMilliseconds} ms'
-        '${chapters.isEmpty ? '' : '. Sample: ${summarizeChapters(chapters)}'}');
+        '${chapters.isEmpty ? '' : '. Sample (source order): ${summarizeChapters(chapters)}'}');
     return SourcePage(chapters: chapters);
   }
 
