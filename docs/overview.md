@@ -14,6 +14,8 @@ One Flutter codebase and one UI for every platform. No separate phone and deskto
 - **Where the platform list still matters:**
   - Every package with native code (JS engine binding, WebView, database, background work, TTS) must support all target platforms. Check this when choosing one; WebView and background scheduling are the likely gaps.
   - A few features only exist on some platforms (volume-button paging, Material You colors, Android background scheduling). Put these behind small platform checks, not separate screens.
+  - **Back** (user, Nov 10 2026): every screen goes through the router, so Back always returns to the previous screen. Back at the top of another tab goes to Library. Back from Library sends the app to the background on Android (as Android 12+ does for launcher apps) instead of finishing it, so the session, including the debug log, survives.
+  - **Notification taps** open with a fresh Library → screen back stack.
   - Test on each platform.
 
 ## Languages

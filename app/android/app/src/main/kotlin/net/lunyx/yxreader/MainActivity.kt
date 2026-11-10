@@ -17,6 +17,11 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Back from the main screen: to the background, as Android 12+ does for
+        // launcher apps, instead of finishing (which ends the Flutter session).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yx_reader/system").setMethodCallHandler { call, result ->
+            if (call.method == "moveToBack") result.success(moveTaskToBack(true)) else result.notImplemented()
+        }
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yx_reader/keep_alive")
         this.channel = channel
         pendingRoute = intent?.getStringExtra(DownloadService.EXTRA_ROUTE)

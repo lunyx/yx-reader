@@ -21,7 +21,7 @@ void main() {
   late Directory dir;
   late String novelId;
   late GoRouterFinder router;
-  var quits = 0;
+  var quits = 0, toBack = 0;
 
   Future<void> settle(WidgetTester tester, [int rounds = 8]) async {
     for (var i = 0; i < rounds; i++) {
@@ -44,11 +44,20 @@ void main() {
       }
     });
     quits = 0;
+    toBack = 0;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'SystemNavigator.pop') quits++;
       return null;
     });
-    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    const system = MethodChannel('yx_reader/system');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(system, (call) async {
+      if (call.method == 'moveToBack') toBack++;
+      return true;
+    });
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(system, null);
+    });
     late ProviderContainer container;
     await tester.pumpWidget(ProviderScope(
       overrides: [servicesProvider.overrideWithValue(services)],
@@ -76,7 +85,7 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('Log > Settings > Library > quit', (tester) async {
+  testWidgets('Log > Settings > Library > background (Android: the session survives)', (tester) async {
     await start(tester);
     router.of.go('/settings');
     await settle(tester);
@@ -94,7 +103,9 @@ void main() {
     expect(quits, 0);
 
     await back(tester);
-    expect(quits, 1, reason: 'Back from Library leaves the app');
+    expect(toBack, 1, reason: 'Back from Library sends the app to the background');
+    expect(quits, 0, reason: 'not finished: the session and its log survive');
+    expect(find.widgetWithText(AppBar, 'Library'), findsOneWidget);
     await finish(tester);
   });
 

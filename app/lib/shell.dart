@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 /// Bottom navigation on narrow windows, a side rail on wide ones (unfolded
@@ -16,14 +18,29 @@ class AppShell extends StatelessWidget {
 
   void _go(int i) => shell.goBranch(i, initialLocation: i == shell.currentIndex);
 
+  static const _system = MethodChannel('yx_reader/system');
+
+  /// Android: Back from Library sends the app to the background, as Android
+  /// 12+ does for launcher apps, so the session (reading place, the debug log)
+  /// survives; finishing would end it.
+  static bool get _toBackground => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
   @override
   Widget build(BuildContext context) {
     // Back at the top of another tab goes to Library first; only Back from
     // Library leaves the app.
     return PopScope(
-      canPop: shell.currentIndex == 0,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) shell.goBranch(0);
+      canPop: shell.currentIndex == 0 && !_toBackground,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (shell.currentIndex != 0) return shell.goBranch(0);
+        try {
+          await _system.invokeMethod<bool>('moveToBack');
+        } on PlatformException {
+          await SystemNavigator.pop();
+        } on MissingPluginException {
+          await SystemNavigator.pop();
+        }
       },
       child: _layout(context),
     );
