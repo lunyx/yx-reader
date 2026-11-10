@@ -13,7 +13,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
   - Done (0.1.4, user request): novel screen menu (next chapter / next 5 / next 10 / custom / unread / all / delete downloads), per-chapter download and delete, progress with cancel, and an Android foreground-service notification so batches keep running in the background. See [sync: offline](architecture/sync.md#offline-for-long-periods).
 - History.
 
-- Debug log (done in 0.1.2): session-only debug logging (resets on restart), warnings and errors always kept, secrets masked, viewer with filters and search, copy / share as file / save as on desktop.
+- Debug log (done in 0.1.2): session-only debug logging (resets on restart), warnings and errors always kept, secrets masked, viewer with filters and search, copy / share as file / save as on desktop. With debug logging on, each plugin call also logs a summary of its result (0.1.10, user request): chapter lists with 5 sample chapters spread through (first, ¼, ½, ¾, last, with path, group and number), chapter HTML length with its start and end, and browse/search counts with the first and last titles.
 
 ## Phase 2 (daily driver)
 

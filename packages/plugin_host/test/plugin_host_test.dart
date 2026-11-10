@@ -115,6 +115,18 @@ void main() {
       expect(n.chapters.single.name, 'Chapter 1: Start (part 1)');
     });
 
+    test('each call logs a summary of its result (for debug logs)', () async {
+      await host.load(plugin('''parseNovel: async (path) => ({ name: 'Novel', status: 'Ongoing',
+          chapters: [{ name: 'Ch 1', path: '/c/1' }, { name: 'Ch 2', path: '/c/2' }] }),'''));
+      await host.parseNovel('demo', '/n/1');
+      await host.parseChapter('demo', '/c/1');
+      await Future<void>.delayed(Duration.zero);
+      final results = logs.where((l) => l.level == 'result').map((l) => l.message).toList();
+      expect(results[0], startsWith('parseNovel /n/1 → "Novel" · Ongoing · no author · 2 chapters in '));
+      expect(results[0], endsWith('Sample: #1 "Ch 1" /c/1 · #2 "Ch 2" /c/2'));
+      expect(results[1], matches(RegExp(r'^parseChapter /c/1 → 11 chars in \d+ ms: "<p>text</p>"$')));
+    });
+
     test('a novel without a name and a non-string chapter are output errors', () async {
       await host.load(plugin('parseNovel: async () => ({ chapters: [] }), parseChapter: async () => null,'));
       await expectLater(host.parseNovel('demo', '/n'), throwsA(isA<PluginOutputError>()));

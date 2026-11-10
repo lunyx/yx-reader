@@ -14,6 +14,7 @@ import 'host_services.dart';
 import 'json_read.dart';
 import 'models.dart';
 import 'plugin_metadata.dart';
+import 'result_summary.dart';
 
 /// Plugin code to load, as installed from a repository.
 @immutable
@@ -30,7 +31,8 @@ final class PluginLogRecord {
   const PluginLogRecord(this.pluginId, this.level, this.message, this.time);
   final String pluginId;
 
-  /// `log`, `info`, `warn`, `error`, `debug`, or `host` for host-side notes.
+  /// `log`, `info`, `warn`, `error`, `debug`, `host` for host-side notes, or
+  /// `result` for a summary of what a call returned (for debug logs).
   final String level;
   final String message;
   final DateTime time;
@@ -134,25 +136,32 @@ final class PluginHost {
                   ? {...?readMap(e.value), 'value': filters[e.key]}
                   : e.value,
           };
+    final watch = Stopwatch()..start();
     final result = await _call(pluginId, 'popularNovels', [
       page,
       {'showLatestNovels': showLatest, 'filters': merged},
     ]);
-    return _novelList(pluginId, 'popularNovels', result);
+    final list = _novelList(pluginId, 'popularNovels', result);
+    _log(pluginId, 'result', '${showLatest ? 'latest' : 'popular'} page $page → ${summarizeNovelList(list, watch.elapsed)}');
+    return list;
   }
 
   Future<List<NovelItem>> searchNovels(String pluginId, String term, int page) async {
     _require(pluginId, 'searchNovels');
-    return _novelList(pluginId, 'searchNovels', await _call(pluginId, 'searchNovels', [term, page]));
+    final watch = Stopwatch()..start();
+    final list = _novelList(pluginId, 'searchNovels', await _call(pluginId, 'searchNovels', [term, page]));
+    _log(pluginId, 'result', 'search "$term" page $page → ${summarizeNovelList(list, watch.elapsed)}');
+    return list;
   }
 
   Future<SourceNovel> parseNovel(String pluginId, String novelPath) async {
     _require(pluginId, 'parseNovel');
+    final watch = Stopwatch()..start();
     final m = readMap(await _call(pluginId, 'parseNovel', [novelPath]));
     if (m == null) throw PluginOutputError(pluginId, 'parseNovel', 'Expected a novel object');
     final name = readInline(m['name']);
     if (name == null) throw PluginOutputError(pluginId, 'parseNovel', 'Novel has no name');
-    return SourceNovel(
+    final novel = SourceNovel(
       path: readNonEmpty(m['path']) ?? novelPath,
       name: name,
       cover: readNonEmpty(m['cover']),
@@ -164,21 +173,30 @@ final class PluginHost {
       chapters: _chapters(pluginId, 'parseNovel', m['chapters']),
       totalPages: readInt(m['totalPages']),
     );
+    _log(pluginId, 'result', 'parseNovel $novelPath → ${summarizeNovel(novel, watch.elapsed)}');
+    return novel;
   }
 
   Future<SourcePage> parsePage(String pluginId, String novelPath, String page) async {
     final meta = _require(pluginId, 'parsePage');
     if (!meta.hasParsePage) throw PluginOutputError(pluginId, 'parsePage', 'Plugin has no chapter pages');
+    final watch = Stopwatch()..start();
     final m = readMap(await _call(pluginId, 'parsePage', [novelPath, page]));
     if (m == null) throw PluginOutputError(pluginId, 'parsePage', 'Expected a page object');
-    return SourcePage(chapters: _chapters(pluginId, 'parsePage', m['chapters']));
+    final chapters = _chapters(pluginId, 'parsePage', m['chapters']);
+    _log(pluginId, 'result',
+        'parsePage $novelPath page $page → ${chapters.length} chapters in ${watch.elapsedMilliseconds} ms'
+        '${chapters.isEmpty ? '' : '. Sample: ${summarizeChapters(chapters)}'}');
+    return SourcePage(chapters: chapters);
   }
 
   /// Chapter HTML, unsanitized.
   Future<String> parseChapter(String pluginId, String chapterPath) async {
     _require(pluginId, 'parseChapter');
+    final watch = Stopwatch()..start();
     final result = await _call(pluginId, 'parseChapter', [chapterPath]);
     if (result is! String) throw PluginOutputError(pluginId, 'parseChapter', 'Expected chapter HTML');
+    _log(pluginId, 'result', 'parseChapter $chapterPath → ${summarizeChapterHtml(result, watch.elapsed)}');
     return result;
   }
 
