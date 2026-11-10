@@ -6,14 +6,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:storage/storage.dart';
 
 import '../core/app_log.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
 import '../settings/app_settings.dart';
-import 'reader_settings_panel.dart';
+import '../router.dart';
 import 'content.dart';
+import 'reader_settings_panel.dart';
 
 /// One continuous column across chapters (see docs/architecture/reader.md):
 /// previous and next chapters preloaded, tap zones page by a screenful snapped
@@ -62,7 +64,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   final _readMarked = <int>{};
   final _spent = Stopwatch();
 
-  AppServices get _services => ref.read(servicesProvider);
+  // Kept, not read through ref each time: preloads and saves can finish
+  // after the screen is closed (e.g. "next chapter" replaces it), when ref
+  // can no longer be used. The services live as long as the app.
+  late final AppServices _services = ref.read(servicesProvider);
   ReaderSettings get _settings => ref.read(readerSettingsProvider).value ?? const ReaderSettings();
 
   @override
@@ -136,7 +141,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   }
 
   Future<void> _ensure(int index) async {
-    if (index < 0 || index >= _chapters.length || _loaded.containsKey(index)) return;
+    if (!mounted || index < 0 || index >= _chapters.length || _loaded.containsKey(index)) return;
     final slot = _loaded[index] = _Loaded();
     try {
       // Every fetched chapter (current or preloaded) is saved by the novel
@@ -368,9 +373,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   void _jumpToChapter(int index) {
     if (index < 0 || index >= _chapters.length) return;
     _save();
-    Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
-      builder: (_) => ReaderScreen(novelId: widget.novelId, chapterPath: _chapters[index].chapter.path),
-    ));
+    // Through the router, so Back still returns to the novel.
+    context.pushReplacement(readerLocation(widget.novelId, _chapters[index].chapter.path));
   }
 
   // --- notes ---

@@ -8,6 +8,8 @@ import 'novel/novel_screen.dart';
 import 'reader/reader_screen.dart';
 import 'settings/settings_screen.dart';
 import 'shell.dart';
+import 'settings/log_screen.dart';
+import 'settings/storage_screen.dart';
 import 'sources/browse_source_screen.dart';
 import 'sources/sources_screen.dart';
 import 'webview/webview_screen.dart';
@@ -25,7 +27,17 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
             StatefulShellBranch(routes: [GoRoute(path: '/library', builder: (_, _) => const LibraryScreen())]),
             StatefulShellBranch(routes: [GoRoute(path: '/history', builder: (_, _) => const HistoryScreen())]),
             StatefulShellBranch(routes: [GoRoute(path: '/browse', builder: (_, _) => const SourcesScreen())]),
-            StatefulShellBranch(routes: [GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen())]),
+            StatefulShellBranch(routes: [
+              GoRoute(
+                path: '/settings',
+                builder: (_, _) => const SettingsScreen(),
+                // Inside the tab, so Back returns to Settings.
+                routes: [
+                  GoRoute(path: 'log', builder: (_, _) => const LogScreen()),
+                  GoRoute(path: 'storage', builder: (_, _) => const StorageScreen()),
+                ],
+              ),
+            ]),
           ],
         ),
         GoRoute(

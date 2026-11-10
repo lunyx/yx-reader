@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plugin_host/plugin_host.dart';
@@ -203,6 +204,23 @@ void main() {
       expect(await host.parseChapter('demo', '/save'), 'saved');
       await expectLater(host.parseChapter('demo', '/hog'), throwsA(isA<PluginCrashed>()));
       expect(await host.parseChapter('demo', '/read'), 'kept');
+    });
+
+    test('a call that runs out of memory once is retried on a fresh runtime', () async {
+      await startHost(const PluginHostConfig(memoryLimitBytes: 48 * 1024 * 1024));
+      var attempts = 0;
+      services.routes['https://demo.example/attempt'] = (r) {
+        attempts++;
+        return BridgeResponse(status: 200, url: r.url, body: Uint8List.fromList(utf8.encode('$attempts')));
+      };
+      await host.load(plugin('''
+        parseChapter: async () => {
+          const n = await (await fetch('https://demo.example/attempt')).text();
+          if (n === '1') { globalThis.hog = []; for (;;) globalThis.hog.push('x'.repeat(1e5) + Math.random()); }
+          return 'ok on attempt ' + n;
+        },'''));
+      expect(await host.parseChapter('demo', '/c'), 'ok on attempt 2');
+      expect(attempts, 2);
     });
 
     test('plugin JS runs off the calling isolate', () async {

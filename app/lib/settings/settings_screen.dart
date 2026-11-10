@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../core/services.dart';
 import 'app_settings.dart';
-import 'log_screen.dart';
-import 'storage_screen.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -42,7 +41,7 @@ class SettingsScreen extends ConsumerWidget {
           title: const Text('Storage'),
           subtitle: const Text('Space used, limits and cleanup'),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const StorageScreen())),
+          onTap: () => context.push('/settings/storage'),
         ),
         // Debugging always stays last.
         const _Section('Debugging'),
@@ -62,7 +61,7 @@ class SettingsScreen extends ConsumerWidget {
           title: const Text('View log'),
           subtitle: const Text('Filter, copy, share or save'),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LogScreen())),
+          onTap: () => context.push('/settings/log'),
         ),
       ]),
     );

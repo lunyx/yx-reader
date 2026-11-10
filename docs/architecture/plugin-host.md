@@ -57,12 +57,16 @@ typedef HostCall = Future<HostReply> Function(
     String op, String jsonArgs, Uint8List? bytes);
 
 final class JsEngineOptions {
-  final int memoryLimitBytes;  // default 128 MB
+  final int memoryLimitBytes;  // default 1 GB: a safety net, see below
   final Duration syncTimeout;  // max uninterrupted JS execution, default 10 s
   final HostCall onHostCall;
   final void Function(String level, String message) onConsole;
 }
 ```
+
+**Memory cap** (user, Nov 10 2026). Each plugin's engine has a heap cap, so a runaway plugin fails with "out of memory" and its engine is recycled. Without a cap, Android would kill the whole app. The cap is a safety net, not a budget, so it's 1 GB:
+- Wuxia World's chapter list for a 7,000-chapter novel needs about 40 MB logged out, and went over the original 128 MB logged in.
+- A call that runs out of memory is retried once on a fresh engine before failing.
 
 `JsfEngine` implements it with jsf. It stays private to the package (under `lib/src`, not exported). Code never names it: everything depends on `JsEngine` and gets instances from one factory:
 

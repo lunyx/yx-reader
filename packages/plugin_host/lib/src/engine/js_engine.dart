@@ -19,11 +19,17 @@ typedef HostCall = Future<HostReply> Function(
 /// Receives JS console output. [level] is `log`, `info`, `warn`, `error` or `debug`.
 typedef ConsoleHandler = void Function(String level, String message);
 
+/// Default heap cap for one plugin's JS engine: a safety net against runaway
+/// plugins (without it, Android kills the whole app), set far above real use.
+/// Wuxia World's chapter list for a 7,000-chapter novel needs ~40 MB, more
+/// when logged in, and failed at 128 MB (user, Nov 10 2026).
+const defaultMemoryLimitBytes = 1024 * 1024 * 1024;
+
 final class JsEngineOptions {
   const JsEngineOptions({
     required this.onHostCall,
     this.onConsole,
-    this.memoryLimitBytes = 128 * 1024 * 1024,
+    this.memoryLimitBytes = defaultMemoryLimitBytes,
     this.syncTimeout = const Duration(seconds: 10),
   });
 

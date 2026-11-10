@@ -45,7 +45,7 @@ final class PluginRuntime {
     required PluginBridge bridge,
     required PluginRuntimeContext context,
     JsEngineFactory engineFactory = defaultJsEngineFactory,
-    int memoryLimitBytes = 128 * 1024 * 1024,
+    int memoryLimitBytes = defaultMemoryLimitBytes,
     Duration syncTimeout = const Duration(seconds: 10),
     ConsoleHandler? onConsole,
   }) {

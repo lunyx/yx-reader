@@ -43,7 +43,7 @@ final class PluginLogRecord {
 final class PluginHostConfig {
   const PluginHostConfig({
     this.callTimeout = const Duration(seconds: 60),
-    this.memoryLimitBytes = 128 * 1024 * 1024,
+    this.memoryLimitBytes = defaultMemoryLimitBytes,
     this.syncTimeout = const Duration(seconds: 10),
     this.idleTimeout = const Duration(minutes: 5),
   });
@@ -274,20 +274,25 @@ final class PluginHost {
   }
 
   Future<Object?> _call(String pluginId, String method, List<Object?> args) async {
-    try {
-      var worker = await _ensureWorker();
-      if (!_loadedInWorker.contains(pluginId)) {
-        // The worker was respawned: reload from the latest persisted state.
-        await _loadIntoWorker(_sources[pluginId]!);
-        worker = _worker!;
+    for (var attempt = 1;; attempt++) {
+      try {
+        var worker = await _ensureWorker();
+        if (!_loadedInWorker.contains(pluginId)) {
+          // The worker was respawned: reload from the latest persisted state.
+          await _loadIntoWorker(_sources[pluginId]!);
+          worker = _worker!;
+        }
+        return await worker.call(pluginId, method, args).timeout(_config.callTimeout);
+      } on TimeoutException {
+        throw PluginTimeout(pluginId, method, 'No result after ${_config.callTimeout.inSeconds} s');
+      } on WorkerFailure catch (f) {
+        // Out of memory: the runtime was recycled; try once more on the fresh
+        // one (plugin methods only read, so a retry is safe).
+        if (attempt == 1 && f.kind == FailureKind.outOfMemory && !f.workerDied) continue;
+        throw _convert(pluginId, method, f);
+      } on PluginLoadError catch (e) {
+        throw PluginCrashed(pluginId, method, 'Plugin could not be restarted: ${e.message}');
       }
-      return await worker.call(pluginId, method, args).timeout(_config.callTimeout);
-    } on TimeoutException {
-      throw PluginTimeout(pluginId, method, 'No result after ${_config.callTimeout.inSeconds} s');
-    } on WorkerFailure catch (f) {
-      throw _convert(pluginId, method, f);
-    } on PluginLoadError catch (e) {
-      throw PluginCrashed(pluginId, method, 'Plugin could not be restarted: ${e.message}');
     }
   }
 

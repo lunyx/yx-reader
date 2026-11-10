@@ -12,7 +12,7 @@ import 'worker_protocol.dart';
 final class WorkerConfig {
   const WorkerConfig({
     required this.engineFactory,
-    this.memoryLimitBytes = 128 * 1024 * 1024,
+    this.memoryLimitBytes = defaultMemoryLimitBytes,
     this.syncTimeout = const Duration(seconds: 10),
     this.idleTimeout = const Duration(minutes: 5),
   });
