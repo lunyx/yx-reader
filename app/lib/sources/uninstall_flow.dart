@@ -50,8 +50,7 @@ Future<void> offerUninstallIfUnused(BuildContext context, AppServices services, 
     context: context,
     builder: (c) => AlertDialog(
       title: Text('Uninstall ${installed.name}?'),
-      content: Text('That was the last novel in your library from ${installed.name}. Uninstall the source too?\n\n'
-          'You can install it again from Browse > Available.'),
+      content: Text('That was the last novel in your library from ${installed.name}. Uninstall the source too?'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep')),
         FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Uninstall')),
