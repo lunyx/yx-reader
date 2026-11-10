@@ -54,8 +54,8 @@ class _BrowseSourceScreenState extends ConsumerState<BrowseSourceScreen> {
       _meta ??= await services.plugins.ensureLoaded(widget.pluginId);
       final page = _page + 1;
       final items = _search != null
-          ? await services.novels.gate.run(() => services.host.searchNovels(widget.pluginId, _search!, page))
-          : await services.novels.gate.run(() => services.host.popularNovels(widget.pluginId, page, showLatest: _latest));
+          ? await services.host.searchNovels(widget.pluginId, _search!, page)
+          : await services.host.popularNovels(widget.pluginId, page, showLatest: _latest);
       if (generation != _generation || !mounted) return;
       final fresh = items.where((n) => _seen.add(n.path)).toList();
       setState(() {

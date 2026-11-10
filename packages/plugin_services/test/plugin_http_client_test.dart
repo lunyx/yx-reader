@@ -19,7 +19,6 @@ void main() {
     client = PluginHttpClient(
       cookies: MemoryCookieStore(),
       userAgent: () => 'YxReader-Test/1.0',
-      limiter: HostLimiter(maxPerHost: 2),
       onChallenge: challenges.add,
     );
     addTearDown(() async {
@@ -125,12 +124,6 @@ void main() {
     await expectLater(c.send(BridgeRequest(url: 'http://127.0.0.1:$port/x', method: 'GET', headers: const {})), throwsA(isA<NetworkFailure>()));
     expect(logs.where((e) => (e.error ?? '').contains('retrying')).length, 2);
     expect(logs.length, 3, reason: 'two retries, then the final failure');
-  });
-
-  test('per-host concurrency is limited', () async {
-    server.routes['/slow'] = (r) async => Future<void>.delayed(const Duration(milliseconds: 150));
-    await Future.wait([for (var i = 0; i < 6; i++) client.send(get(server.url('/slow')))]);
-    expect(server.maxActive, 2);
   });
 
   test('Cloudflare challenges are reported; network failures throw', () async {

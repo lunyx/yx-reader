@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:plugin_host/plugin_host.dart';
 import 'package:storage/storage.dart';
 
-import '../core/foreground_gate.dart';
 import '../sources/plugin_manager.dart';
 
 /// A chapter the account can't read yet: plugins mark these with 🔒 in the
@@ -15,12 +14,7 @@ bool isLockedChapter(String name) => name.contains('🔒');
 /// Fetching novels and chapters from plugins into the database and the
 /// download store.
 class NovelService {
-  NovelService({required this.db, required this.plugins, required this.downloadsDir, ForegroundGate? gate})
-      : gate = gate ?? ForegroundGate(grace: Duration.zero);
-
-  /// What the user is waiting for runs through this, so background work
-  /// (updates, downloads) waits its turn.
-  final ForegroundGate gate;
+  NovelService({required this.db, required this.plugins, required this.downloadsDir});
 
   final AppDatabase db;
   final PluginManager plugins;
@@ -35,17 +29,17 @@ class NovelService {
   PluginHost get _host => plugins.host;
 
   /// The stored novel for a source path, fetching it first if it's new.
-  Future<String> openNovel(String pluginId, String path) => gate.run(() async {
+  Future<String> openNovel(String pluginId, String path) async {
     final existing = await db.libraryDao.novelBySource(pluginId, path);
     if (existing != null) {
       await orderStoredChapters(existing.id);
       return existing.id;
     }
     return refreshNovel(pluginId, path);
-  });
+  }
 
   /// Re-fetches details and the chapter list; returns the novel id.
-  Future<String> refreshNovel(String pluginId, String path) => gate.run(() async => (await refreshAndCount(pluginId, path)).id);
+  Future<String> refreshNovel(String pluginId, String path) async => (await refreshAndCount(pluginId, path)).id;
 
   /// Like [refreshNovel], also returning how many chapters are new since the
   /// last fetch. For a library novel they're recorded for the Updates tab.
@@ -55,7 +49,7 @@ class NovelService {
     var chapters = n.chapters;
     if (meta.hasParsePage && (n.totalPages ?? 1) > 1) {
       // Paged chapter lists: fetch the remaining pages too.
-      // A few pages at a time: all at once would fill the site's connections.
+      // A few pages at a time rather than all at once, which would burst the site.
       final pages = <SourcePage>[];
       for (var from = 2; from <= n.totalPages!; from += _pageBatch) {
         pages.addAll(await Future.wait([
@@ -187,10 +181,8 @@ class NovelService {
       if (await file.exists()) return utf8.decode(gzip.decode(await file.readAsBytes()));
       await db.downloadsDao.removeDownloads(novel.id, [chapterPath]);
     }
-    final html = await gate.run(() async {
-      await plugins.ensureLoaded(novel.pluginId);
-      return _host.parseChapter(novel.pluginId, chapterPath);
-    });
+    await plugins.ensureLoaded(novel.pluginId);
+    final html = await _host.parseChapter(novel.pluginId, chapterPath);
     if (saveAsRead && !await _locked(novel.id, chapterPath)) {
       await saveChapter(novel.id, chapterPath, html, DownloadOrigin.read);
       onSavedAsRead?.call();

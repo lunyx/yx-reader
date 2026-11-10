@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:plugin_host/plugin_host.dart';
 
 import 'cookie_store.dart';
-import 'host_limiter.dart';
 
 /// A request failed at the network level (DNS, connection, TLS, timeout).
 class NetworkFailure implements Exception {
@@ -64,7 +63,6 @@ class PluginHttpClient {
   PluginHttpClient({
     required this.cookies,
     required this.userAgent,
-    HostLimiter? limiter,
     HttpClient? client,
     this.connectTimeout = const Duration(seconds: 20),
     this.firstByteTimeout = const Duration(seconds: 10),
@@ -73,8 +71,7 @@ class PluginHttpClient {
     this.maxRedirects = 8,
     this.onChallenge,
     this.onLog,
-  })  : limiter = limiter ?? HostLimiter(),
-        _client = _configure(client ?? HttpClient(), connectTimeout);
+  }) : _client = _configure(client ?? HttpClient(), connectTimeout);
 
   // Mobile networks silently drop idle connections, and a dropped one can't be
   // detected before use (it just never answers). Reuse only within a burst of
@@ -97,7 +94,6 @@ class PluginHttpClient {
 
   /// The app-wide user agent (also used by the WebView, which Cloudflare requires).
   final String Function() userAgent;
-  final HostLimiter limiter;
   final Duration connectTimeout;
 
   /// How long to wait for the response to start. A request sent on a
@@ -203,7 +199,7 @@ class PluginHttpClient {
     for (var attempt = 0;; attempt++) {
       final sw = Stopwatch()..start();
       try {
-        return await limiter.run(url.host, () => _once(url, method, headers, body, extraHeadersFor, fresh: fresh));
+        return await _once(url, method, headers, body, extraHeadersFor, fresh: fresh);
       } on _NotSent catch (e) {
         if (attempt >= notSentRetryDelays.length) throw NetworkFailure(e.message);
         final wait = notSentRetryDelays[attempt];

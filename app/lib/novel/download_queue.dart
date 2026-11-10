@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:storage/storage.dart';
 
 import '../core/app_log.dart';
-import '../core/foreground_gate.dart';
 
 /// Download progress for one novel.
 class NovelDownloadProgress {
@@ -48,17 +47,12 @@ class DownloadQueue extends ChangeNotifier {
     required AppLog log,
     this.maxConsecutiveFailures = 3,
     this.chapterTimeout = const Duration(minutes: 2),
-    ForegroundGate? gate,
   })
       : _download = download,
-        _log = log,
-        _gate = gate;
+        _log = log;
 
   final ChapterDownloader _download;
   final AppLog _log;
-
-  /// Downloads wait for what the user is loading (see [ForegroundGate]).
-  final ForegroundGate? _gate;
   final int maxConsecutiveFailures;
 
   /// Backstop so one chapter that never finishes (e.g. a plugin promise that
@@ -132,10 +126,6 @@ class DownloadQueue extends ChangeNotifier {
     _running = true;
     try {
       while (_pending.isNotEmpty && !_disposed) {
-        if (_gate?.busy ?? false) {
-          await _gate!.whenIdle();
-          if (_pending.isEmpty || _disposed) break;
-        }
         final (novel, path) = _pending.removeFirst();
         _queued[novel.id]?.remove(path);
         _current = (novel.id, path);
