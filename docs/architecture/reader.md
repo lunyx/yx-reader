@@ -88,7 +88,7 @@ The cleaner (`app/lib/reader/content.dart`) recognizes both:
 - **Linked notes:** a link with marker-like text ("[1]", "1", "*", "†", "¹") to a block element in the chapter. The note's back-links are dropped.
 - **Plain markers:** "[n]" pairs with the first "[n] …" paragraph after it.
 
-Markers are bold, slightly smaller and dotted-underlined, in a **note marker color** (user, Nov 10 2026). The color is automatic by default: a blue suited to the background with at least 3:1 contrast. It can be customized in Display > Note markers, and choosing a theme preset resets it to automatic. Tapping a marker shows the note in a popup in the reader's colors. There's deliberately **no jump to the note**: it would show other (later) notes, and the read rule could mark the chapter read.
+Markers are bold, slightly smaller and dotted-underlined, in a **note marker color** (user, Nov 10 2026). The color is automatic by default: a blue suited to the background with at least 3:1 contrast. It can be customized in Display > Note markers, and choosing a theme preset resets it to automatic. Tapping a marker shows the note in a popup in the reader's colors. Taps are forgiving: a tap within the marker's area plus 12 px on every side (at least 44 × 44) opens the note instead of turning the page, nearest marker first. The text layout is unchanged. The popup is at most 60% of the screen tall (520 px wide), and a longer note scrolls inside it. There's deliberately **no jump to the note**: it would show other (later) notes, and the read rule could mark the chapter read.
 
 **Hiding** ("Hide notes shown in popups", on by default): note blocks are left out of the text only when all hold:
 1. a marker refers to the note

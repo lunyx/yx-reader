@@ -358,7 +358,36 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     _scheduleSave();
   }
 
+  /// Smallest touch target for a note marker ("[1]" is ~20 px wide), so a
+  /// near miss opens the note instead of turning the page.
+  static const _noteTarget = 44.0;
+  static const _noteSlop = 12.0;
+
+  /// The note marker whose touch target contains [global], nearest first.
+  (int chapter, String noteId)? _noteNear(Offset global) {
+    (int, String)? best;
+    var bestDistance = double.infinity;
+    for (final b in _blocks.values) {
+      for (final (rect, id) in b.noteMarkers()) {
+        // The marker plus a fingertip's slop on every side, at least 44 x 44.
+        final grown = rect.inflate(_noteSlop);
+        final target = Rect.fromCenter(
+          center: rect.center,
+          width: math.max(grown.width, _noteTarget),
+          height: math.max(grown.height, _noteTarget),
+        );
+        if (!target.contains(global)) continue;
+        final distance = (rect.center - global).distance;
+        if (distance < bestDistance) (best, bestDistance) = ((b.chapterIndex, id), distance);
+      }
+    }
+    return best;
+  }
+
   void _onTapUp(TapUpDetails d, double width) {
+    final note = _noteNear(d.globalPosition);
+    final content = note == null ? null : _loaded[note.$1]?.content;
+    if (note != null && content != null) return _showNote(content, note.$2, _settings);
     final x = d.localPosition.dx / width;
     if (x < 1 / 3) {
       _page(-1);
@@ -727,6 +756,28 @@ class _BlockViewState extends State<_BlockView> {
     final pos = p.getPositionForOffset(Offset(1, local.dy));
     final caretTop = p.getOffsetForCaret(pos, Rect.zero).dy;
     return p.localToGlobal(Offset(0, caretTop)).dy;
+  }
+
+  /// On-screen rectangles of this block's note markers, with their note ids
+  /// (empty when hidden, not laid out, or without markers).
+  List<(Rect, String)> noteMarkers() {
+    final b = widget.block;
+    final p = _paragraph;
+    if (b is! TextBlock || widget.hidden || p == null || !b.runs.any((r) => r.noteId != null)) return const [];
+    final out = <(Rect, String)>[];
+    var offset = 0;
+    for (final r in b.runs) {
+      final end = offset + r.text.length;
+      if (r.noteId != null) {
+        final boxes = p.getBoxesForSelection(TextSelection(baseOffset: offset, extentOffset: end));
+        if (boxes.isNotEmpty) {
+          final local = boxes.map((x) => x.toRect()).reduce((a, c) => a.expandToInclude(c));
+          out.add((MatrixUtils.transformRect(p.getTransformTo(null), local), r.noteId!));
+        }
+      }
+      offset = end;
+    }
+    return out;
   }
 
   /// Distance from this block's top to the line holding [offset].

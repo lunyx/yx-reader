@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
@@ -170,6 +171,32 @@ void main() {
     await tester.tap(find.text('Close'));
     await settle(tester, 3);
     expect(find.text('Note'), findsNothing);
+
+    // A near miss (just right of the marker, in the page-turn zone) still opens the note.
+    final paragraph = tester
+        .renderObjectList<RenderParagraph>(find.byType(RichText))
+        .firstWhere((p) => p.text.toPlainText().contains('[1]'));
+    final start = paragraph.text.toPlainText().indexOf('[1]');
+    final box = paragraph
+        .getBoxesForSelection(TextSelection(baseOffset: start, extentOffset: start + 3))
+        .map((b) => b.toRect())
+        .reduce((a, c) => a.expandToInclude(c));
+    final markerRect = MatrixUtils.transformRect(paragraph.getTransformTo(null), box);
+    final nearMiss = markerRect.centerRight + const Offset(10, 4);
+    expect(markerRect.contains(nearMiss), isFalse, reason: 'the tap is outside the marker glyphs');
+    await tester.tapAt(nearMiss);
+    await settle(tester, 3);
+    expect(find.text('Note'), findsOneWidget, reason: 'opened from a near miss');
+    expect(tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels, scroll, reason: 'no page turn');
+    await tester.tap(find.text('Close'));
+    await settle(tester, 3);
+
+    // Far from any marker, a tap in the right third still turns the page.
+    final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+    await tester.tapAt(Offset(size.width * 0.9, size.height * 0.8));
+    await settle(tester, 3);
+    expect(find.text('Note'), findsNothing);
+    expect(tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels, greaterThan(scroll));
     await tearDownServices(tester);
   });
 
