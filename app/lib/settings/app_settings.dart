@@ -128,8 +128,6 @@ class ReaderSettings {
     if (json is! Map) return const ReaderSettings();
     const d = ReaderSettings();
     T read<T>(String k, T fallback) => json[k] is T ? json[k] as T : fallback;
-    // Older settings stored a preset name instead of colors.
-    final preset = ReaderTheme.values.where((t) => t.name == json['theme']).firstOrNull;
     return ReaderSettings(
       fontSize: (json['fontSize'] as num?)?.toDouble() ?? d.fontSize,
       lineHeight: (json['lineHeight'] as num?)?.toDouble() ?? d.lineHeight,
@@ -139,15 +137,14 @@ class ReaderSettings {
       maxLineChars: (json['maxLineChars'] as num?)?.toInt() ?? d.maxLineChars,
       serif: read('serif', d.serif),
       justify: read('justify', d.justify),
-      background: json['background'] is int ? Color(json['background'] as int) : preset?.background ?? d.background,
-      text: json['text'] is int ? Color(json['text'] as int) : preset?.text ?? d.text,
+      background: json['background'] is int ? Color(json['background'] as int) : d.background,
+      text: json['text'] is int ? Color(json['text'] as int) : d.text,
       disableScrolling: read('disableScrolling', d.disableScrolling),
       saveChaptersAsRead: read('saveChaptersAsRead', d.saveChaptersAsRead),
       fullscreen: read('fullscreen', d.fullscreen),
       showProgress: read('showProgress', d.showProgress),
       hideNotes: read('hideNotes', d.hideNotes),
-      // 'noteColor' before the accent color also covered search highlights.
-      accentColor: switch (json['accentColor'] ?? json['noteColor']) { final int v => Color(v), _ => null },
+      accentColor: json['accentColor'] is int ? Color(json['accentColor'] as int) : null,
     );
   }
 }
