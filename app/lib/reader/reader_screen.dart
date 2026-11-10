@@ -811,8 +811,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
             _Chrome(
               title: title,
               onBack: () => Navigator.of(context).maybePop(),
-              onPrevious: _current > 0 ? () => _jumpToChapter(_current - 1) : null,
-              onNext: _current < _chapters.length - 1 ? () => _jumpToChapter(_current + 1) : null,
               onChapters: _showChapters,
               onSearch: _openSearch,
               resumeLabel: _resumeIndex != null && _resumeIndex! > _current ? _shortName(_chapters[_resumeIndex!].chapter.name) : null,
@@ -1243,8 +1241,6 @@ class _Chrome extends StatelessWidget {
   const _Chrome({
     required this.title,
     required this.onBack,
-    required this.onPrevious,
-    required this.onNext,
     required this.onSettings,
     required this.onChapters,
     required this.onSearch,
@@ -1253,7 +1249,6 @@ class _Chrome extends StatelessWidget {
   });
   final String title;
   final VoidCallback onBack;
-  final VoidCallback? onPrevious, onNext;
   final VoidCallback onSettings;
   final VoidCallback onChapters;
   final VoidCallback onSearch;
@@ -1287,11 +1282,9 @@ class _Chrome extends StatelessWidget {
           child: SafeArea(
             top: false,
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-              IconButton(icon: const Icon(Icons.skip_previous), tooltip: 'Previous chapter', onPressed: onPrevious),
               IconButton(icon: const Icon(Icons.format_list_bulleted), tooltip: 'Chapters', onPressed: onChapters),
               IconButton(icon: const Icon(Icons.search), tooltip: 'Search', onPressed: onSearch),
               IconButton(icon: const Icon(Icons.settings_outlined), tooltip: 'Reader settings', onPressed: onSettings),
-              IconButton(icon: const Icon(Icons.skip_next), tooltip: 'Next chapter', onPressed: onNext),
             ]),
           ),
         ),

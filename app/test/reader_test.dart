@@ -144,8 +144,8 @@ void main() {
 
     await tester.tapAt(Offset(screen.width / 2, screen.height / 2)); // centre: show controls
     await settle(tester, 3);
-    final next = tester.getRect(find.byTooltip('Next chapter'));
-    expect(screen.height - next.bottom, closeTo(navBar, 8), reason: 'only the navigation bar (plus button padding) is below the buttons');
+    final bar = tester.getRect(find.byTooltip('Chapters'));
+    expect(screen.height - bar.bottom, closeTo(navBar, 8), reason: 'only the navigation bar (plus button padding) is below the buttons');
     await tearDownServices(tester);
   });
 
@@ -327,9 +327,11 @@ void main() {
     expect(find.textContaining('Chapter 3 paragraph 30.', findRichText: true).hitTestable(), findsOneWidget,
         reason: 'back at the saved spot');
 
-    // Previous/next chapter really change the chapter too.
+    // Picking another chapter in the list changes the chapter too.
     await showControls();
-    await tester.tap(find.byTooltip('Previous chapter'));
+    await tester.tap(find.byTooltip('Chapters'));
+    await settle(tester, 8);
+    await tester.tap(find.widgetWithText(ListTile, 'Chapter 2'));
     await settle(tester, 20);
     expect(find.textContaining('Chapter 3 paragraph 30.', findRichText: true).hitTestable(), findsNothing);
     await tearDownServices(tester);

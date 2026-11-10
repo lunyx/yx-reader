@@ -110,7 +110,7 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('reader: after "next chapter", Back returns to the novel', (tester) async {
+  testWidgets('reader: after jumping to another chapter, Back returns to the novel', (tester) async {
     await start(tester);
     router.of.push(novelLocation('p', '/n'));
     await settle(tester);
@@ -118,7 +118,9 @@ void main() {
     await settle(tester, 12);
     await tester.tapAt(tester.getCenter(find.byType(ReaderScreen))); // show controls
     await settle(tester, 3);
-    await tester.tap(find.byTooltip('Next chapter'));
+    await tester.tap(find.byTooltip('Chapters'));
+    await settle(tester, 8);
+    await tester.tap(find.widgetWithText(ListTile, 'Chapter 2'));
     await settle(tester, 12);
     expect(find.byType(ReaderScreen), findsOneWidget);
 
