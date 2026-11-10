@@ -81,7 +81,7 @@ A widget test unfolds and folds the view and checks the same paragraph stays at 
 ## Chapter notes (footnotes)
 
 Implemented (user, Nov 10 2026). The format depends on the novel, not the site. Emperor's Domination chapter 1, for example:
-- **Wuxia World:** `<a href="#footnote-x">[1]</a>` links to `<div id="footnote-x">1. note ☜</div>` at the end; numbering restarts where a chapter merges two originals.
+- **Wuxia World:** `<a href="#footnote-x">[1]</a>` links to `<div id="footnote-x">1. note ☜</div>` at the end. Numbering restarts partway (notes 1, 2, 1, 2), probably from a later edit (the fourth note mentions a renamed character); the links are by id, so the numbers are just labels.
 - **AllNovelFull:** a plain `[1]` in the sentence and `[1] note` paragraphs at the end.
 
 The cleaner (`app/lib/reader/content.dart`) recognizes both:

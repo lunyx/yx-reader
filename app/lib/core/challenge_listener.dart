@@ -64,11 +64,16 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
     super.dispose();
   }
 
+  /// Opens a notification's screen with a fresh, logical back stack:
+  /// Library, then the screen. What was open before is discarded, as Android
+  /// apps do for notifications, so Back goes to the Library (and then leaves
+  /// the app) rather than to an unrelated screen.
   void _openRoute(String route) {
     if (!mounted) return;
     final router = ref.read(routerProvider);
-    // Already there (e.g. tapped while on that novel's page): don't stack a copy.
+    // Already there (e.g. tapped while on that novel's page): leave it be.
     if (router.state.uri.toString() == route) return;
+    router.go('/library');
     router.push(route);
   }
 
