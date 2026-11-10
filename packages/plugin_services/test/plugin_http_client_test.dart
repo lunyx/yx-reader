@@ -196,6 +196,86 @@ void main() {
     });
   });
 
+  group('Cloudflare solver: remembering hosts and the prompt', () {
+    late List<HttpLogEntry> logs;
+    var clock = DateTime(2026, 11, 10, 12);
+    var asked = <String>[];
+    var solverAnswers = true;
+    var quiet = false;
+    late PluginHttpClient c;
+
+    setUp(() {
+      logs = [];
+      clock = DateTime(2026, 11, 10, 12);
+      asked = [];
+      solverAnswers = true;
+      quiet = false;
+      server.routes['/cf'] = (r) async {
+        r.response.statusCode = 403;
+        r.response.headers.set('cf-mitigated', 'challenge');
+        r.response.write('<title>Just a moment...</title>');
+      };
+      server.routes['/page'] = (r) async => r.response.write('direct');
+      c = PluginHttpClient(
+        cookies: MemoryCookieStore(),
+        userAgent: () => 'x',
+        onChallenge: challenges.add,
+        onLog: logs.add,
+        now: () => clock,
+        suppressPrompt: () async => quiet,
+        solver: (url) async {
+          asked.add(url.path);
+          return solverAnswers ? BridgeResponse(status: 200, url: url.toString(), body: Uint8List.fromList(utf8.encode('solved ${url.path}'))) : null;
+        },
+      );
+      addTearDown(c.close);
+    });
+
+    test('a host that needed the solver goes straight to it for a while; no direct request in between', () async {
+      await c.send(get(server.url('/cf')));
+      expect(server.requests.length, 1, reason: 'the first one was blocked directly');
+      final second = await c.send(get(server.url('/page')));
+      expect(utf8.decode(second.body), 'solved /page');
+      expect(server.requests.length, 1, reason: 'the direct request was skipped');
+      expect(logs.any((l) => '${l.note}'.contains('host remembered')), isTrue);
+
+      clock = clock.add(const Duration(minutes: 16));
+      final later = await c.send(get(server.url('/page')));
+      expect(utf8.decode(later.body), 'direct', reason: 'forgotten after a while: asked directly again');
+      expect(server.requests.length, 2);
+    });
+
+    test('files the solver cannot carry (images) and POSTs are not sent to it', () async {
+      server.routes['/cover.jpg'] = (r) async => r.response.write('bytes');
+      await c.send(get(server.url('/cf')));
+      final img = await c.send(get(server.url('/cover.jpg')));
+      expect(utf8.decode(img.body), 'bytes');
+      final post = await c.send(BridgeRequest(url: server.url('/page'), method: 'POST', headers: const {}, body: Uint8List.fromList([1])));
+      expect(utf8.decode(post.body), 'direct');
+      expect(asked, ['/cf']);
+    });
+
+    test('a remembered host whose solver stops answering is asked directly again, and forgotten', () async {
+      await c.send(get(server.url('/cf')));
+      solverAnswers = false;
+      final res = await c.send(get(server.url('/page')));
+      expect(utf8.decode(res.body), 'direct');
+      await c.send(get(server.url('/page')));
+      expect(asked.length, 2, reason: 'once for /cf, once for the remembered try; then forgotten');
+    });
+
+    test('an unanswered challenge asks the user, unless the prompt is suppressed (solver set but unreachable)', () async {
+      solverAnswers = false;
+      await c.send(get(server.url('/cf')), pluginId: 'p');
+      expect(challenges.length, 1);
+      quiet = true;
+      final res = await c.send(get(server.url('/cf')), pluginId: 'p');
+      expect(res.status, 403, reason: 'the plugin still gets the blocked response');
+      expect(challenges.length, 1, reason: 'no new prompt');
+      expect(logs.any((l) => '${l.note}'.contains('prompt skipped')), isTrue);
+    });
+  });
+
   test('the log names the cookies sent, never their values', () async {
     server.routes['/login'] = (r) async => r.response.cookies.add(Cookie('cf_clearance', 'secret-value')..path = '/');
     server.routes['/me'] = (r) async => r.response.write('ok');

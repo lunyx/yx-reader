@@ -130,6 +130,34 @@ void main() {
     await expectLater(CloudflareSolver.check('http://127.0.0.1:$port'), throwsA(isA<StateError>()));
   });
 
+  test('files are not carried: an image reply is not an answer', () async {
+    byparr.answer = (req) => {'status': 'ok', 'solution': {'url': req['url'], 'status': 200, 'headers': {'content-type': 'image/jpeg'}, 'response': '<html>viewer</html>'}};
+    expect(await solver().solve(Uri.parse('https://x/cover')), isNull);
+  });
+
+  test('set but unreachable: true during the backoff only; false when no address is set', () async {
+    final closed = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = closed.port;
+    await closed.close();
+    var now = DateTime(2026, 11, 10, 12);
+    final s = solver(url: 'http://127.0.0.1:$port', now: () => now);
+    expect(await s.setButUnreachable, isFalse, reason: 'nothing has failed yet');
+    await expectLater(s.solve(Uri.parse('https://x/')), throwsA(isA<StateError>()));
+    expect(await s.setButUnreachable, isTrue);
+    now = now.add(const Duration(seconds: 61));
+    expect(await s.setButUnreachable, isFalse);
+    expect(await CloudflareSolver(baseUrl: () async => null).setButUnreachable, isFalse);
+  });
+
+  test('settings: an address and the quiet option, quiet by default', () {
+    final d = SolverSettings.fromJson(null);
+    expect((d.url, d.quietWhenUnreachable), (null, true));
+    final s = SolverSettings.fromJson(const SolverSettings(url: 'http://x', quietWhenUnreachable: false).toJson());
+    expect((s.url, s.quietWhenUnreachable), ('http://x', false));
+    expect(SolverSettings.fromJson({'url': '  '}).url, isNull);
+    expect(SolverSettings.fromJson({'url': 'http://x'}).quietWhenUnreachable, isTrue, reason: 'an older value without the option');
+  });
+
   test('addresses are normalized: scheme added, trailing slashes dropped', () {
     expect(CloudflareSolver.normalize('byparr.home.luo.us'), 'http://byparr.home.luo.us');
     expect(CloudflareSolver.normalize(' http://x:8191/// '), 'http://x:8191');

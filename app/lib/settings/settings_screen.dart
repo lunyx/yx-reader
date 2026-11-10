@@ -18,6 +18,7 @@ class SettingsScreen extends ConsumerWidget {
     final mode = ref.watch(appThemeModeProvider).value ?? AppThemeMode.system;
     final reader = ref.watch(readerSettingsProvider).value ?? const ReaderSettings();
     final updates = ref.watch(updateSettingsProvider).value ?? const UpdateSettings();
+    final solver = ref.watch(solverSettingsProvider).value ?? const SolverSettings();
     void save(ReaderSettings s) => saveReaderSettings(ref, s);
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
@@ -83,16 +84,25 @@ class SettingsScreen extends ConsumerWidget {
         const _Section('Network'),
         ListTile(
           title: const Text('Cloudflare solver'),
-          subtitle: Text(ref.watch(solverUrlProvider).value ?? 'Off. A Byparr server that fetches pages Cloudflare blocks.'),
+          subtitle: Text(solver.url ?? 'Off. A Byparr server that fetches pages Cloudflare blocks.'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () async {
             final url = await showDialog<String>(
               context: context,
-              builder: (_) => _SolverDialog(initial: ref.read(solverUrlProvider).value ?? ''),
+              builder: (_) => _SolverDialog(initial: solver.url ?? ''),
             );
-            if (url != null) await saveSolverUrl(ref, url);
+            if (url != null) {
+              await saveSolverSettings(ref, SolverSettings(url: url.isEmpty ? null : url, quietWhenUnreachable: solver.quietWhenUnreachable));
+            }
           },
         ),
+        if (solver.url != null)
+          SwitchListTile(
+            title: const Text("Don't prompt while it's unreachable"),
+            subtitle: const Text('Skip the web view prompt on blocked requests when the solver can\'t be reached; it is used again when it can'),
+            value: solver.quietWhenUnreachable,
+            onChanged: (v) => saveSolverSettings(ref, SolverSettings(url: solver.url, quietWhenUnreachable: v)),
+          ),
         const _Section('About'),
         ListTile(
           title: const Text('yx reader'),

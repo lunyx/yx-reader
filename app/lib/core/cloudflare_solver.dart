@@ -5,8 +5,32 @@ import 'dart:typed_data';
 
 import 'package:plugin_host/plugin_host.dart';
 
-/// Where the solver's address is stored.
+/// Where the solver's settings are stored.
 const solverSettingKey = 'cloudflareSolver';
+
+/// The Cloudflare solver's settings.
+class SolverSettings {
+  const SolverSettings({this.url, this.quietWhenUnreachable = true});
+
+  /// The Byparr server's address; null when off.
+  final String? url;
+
+  /// While the solver is set but can't be reached (away from home, VPN off),
+  /// don't prompt for the web view on every blocked request: it works again
+  /// when it can be reached.
+  final bool quietWhenUnreachable;
+
+  Map<String, Object?> toJson() => {'url': url ?? '', 'quietWhenUnreachable': quietWhenUnreachable};
+
+  static SolverSettings fromJson(Object? json) {
+    if (json is! Map) return const SolverSettings();
+    final url = (json['url'] as String?)?.trim();
+    return SolverSettings(
+      url: url == null || url.isEmpty ? null : url,
+      quietWhenUnreachable: json['quietWhenUnreachable'] is bool ? json['quietWhenUnreachable'] as bool : true,
+    );
+  }
+}
 
 /// What a browser makes of a non-HTML reply (JSON, plain text): it shows the
 /// text inside a viewer page, with `<`, `>`, `&` and quotes escaped. Returns
@@ -62,6 +86,13 @@ class CloudflareSolver {
     return u;
   }
 
+  /// A solver is set but couldn't be reached a moment ago (so it isn't being asked).
+  Future<bool> get setButUnreachable async {
+    if (normalize(await _baseUrl()) == null) return false;
+    final until = _unreachableUntil;
+    return until != null && _now().isBefore(until);
+  }
+
   /// The page at [url] as the solver's browser saw it, or null when no solver
   /// is set or it was unreachable a moment ago. Throws when it was asked and failed.
   Future<BridgeResponse?> solve(Uri url) async {
@@ -78,6 +109,9 @@ class CloudflareSolver {
       final headers = <String, String>{
         for (final e in (solution['headers'] as Map? ?? const {}).entries) '${e.key}'.toLowerCase(): '${e.value}',
       }..removeWhere((k, _) => const {'content-length', 'content-encoding', 'transfer-encoding'}.contains(k));
+      // The solver returns text; it can't carry an image or other file.
+      final type = (headers['content-type'] ?? '').toLowerCase();
+      if (RegExp(r'^(image|audio|video|font)/|application/(octet-stream|pdf|zip)').hasMatch(type)) return null;
       final text = unwrapBrowserText('${solution['response'] ?? ''}', contentType: headers['content-type']);
       return BridgeResponse(
         status: (solution['status'] as num?)?.toInt() ?? 200,

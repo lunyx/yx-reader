@@ -81,12 +81,12 @@ class AppServices {
   }) async {
     final appLog = log ?? AppLog();
     final challenges = StreamController<CloudflareChallenge>.broadcast();
-    final solver = CloudflareSolver(baseUrl: () async {
-      final v = await db.settingsDao.getSetting(solverSettingKey);
-      return v is Map ? v['url'] as String? : null;
-    });
+    Future<SolverSettings> solverSettings() async => SolverSettings.fromJson(await db.settingsDao.getSetting(solverSettingKey));
+    final solver = CloudflareSolver(baseUrl: () async => (await solverSettings()).url);
     final http = PluginHttpClient(
       solver: solver.solve,
+      // Set but unreachable (away from home): skip the web view prompt if the user asked to.
+      suppressPrompt: () async => (await solver.setButUnreachable) && (await solverSettings()).quietWhenUnreachable,
       cookies: cookies,
       userAgent: defaultUserAgent,
       onChallenge: (c) {

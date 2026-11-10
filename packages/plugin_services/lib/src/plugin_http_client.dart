@@ -84,7 +84,11 @@ class PluginHttpClient {
     this.onChallenge,
     this.onLog,
     this.solver,
-  }) : _client = _configure(client ?? HttpClient(), connectTimeout);
+    this.suppressPrompt,
+    this.solverMemory = const Duration(minutes: 15),
+    DateTime Function()? now,
+  })  : _now = now ?? DateTime.now,
+        _client = _configure(client ?? HttpClient(), connectTimeout);
 
   // Mobile networks silently drop idle connections, and a dropped one can't be
   // detected before use (it just never answers). Reuse only within a burst of
@@ -128,6 +132,17 @@ class PluginHttpClient {
   /// answer is the response and no challenge is reported.
   final ChallengeSolver? solver;
 
+  /// Asked when a challenge went unanswered by the solver: true means don't
+  /// report it (a solver is set but unreachable, and the user chose not to be
+  /// prompted meanwhile).
+  final Future<bool> Function()? suppressPrompt;
+
+  /// How long a host that needed the solver goes straight to it (GET only),
+  /// skipping the direct request that would just be blocked again.
+  final Duration solverMemory;
+  final DateTime Function() _now;
+  final _needsSolver = <String, DateTime>{};
+
   /// Called for every request hop (including redirects and failures).
   final void Function(HttpLogEntry)? onLog;
   HttpClient _client;
@@ -147,6 +162,11 @@ class PluginHttpClient {
     var body = request.body;
     var redirected = false;
     var headers = request.headers;
+    if (solver != null && method == 'GET' && (body == null || body.isEmpty) && _isRemembered(url) && !_looksBinary(url)) {
+      final solved = await _solve(pluginId, url, remembered: true);
+      if (solved != null) return solved;
+      _needsSolver.remove(url.host); // not answering now: ask the site directly again
+    }
     for (var hop = 0;; hop++) {
       final hopHeaders = headers;
       final hopUrl = url, hopMethod = method;
@@ -194,7 +214,12 @@ class PluginHttpClient {
         if (challenged) {
           final solved = hopMethod == 'GET' && solver != null ? await _solve(pluginId, hopUrl) : null;
           if (solved != null) return solved;
-          onChallenge?.call(CloudflareChallenge(pluginId, url));
+          if (suppressPrompt != null && await suppressPrompt!()) {
+            onLog?.call(HttpLogEntry(
+                pluginId: pluginId, method: hopMethod, url: hopUrl, duration: Duration.zero, note: 'solver unreachable: web view prompt skipped'));
+          } else {
+            onChallenge?.call(CloudflareChallenge(pluginId, url));
+          }
         }
         return BridgeResponse(
           status: response.status,
@@ -341,7 +366,19 @@ class PluginHttpClient {
   }
 
   /// Asks the solver; any failure just means "not solved".
-  Future<BridgeResponse?> _solve(String? pluginId, Uri url) async {
+  bool _isRemembered(Uri url) {
+    final at = _needsSolver[url.host];
+    if (at == null) return false;
+    if (_now().difference(at) < solverMemory) return true;
+    _needsSolver.remove(url.host);
+    return false;
+  }
+
+  /// Images, fonts and other files the solver (which returns text) can't carry.
+  static bool _looksBinary(Uri url) => RegExp(r'\.(jpe?g|png|gif|webp|avif|bmp|ico|svg|woff2?|ttf|otf|mp3|mp4|webm|pdf|zip)$', caseSensitive: false)
+      .hasMatch(url.path);
+
+  Future<BridgeResponse?> _solve(String? pluginId, Uri url, {bool remembered = false}) async {
     final sw = Stopwatch()..start();
     try {
       final r = await solver!(url);
@@ -352,8 +389,13 @@ class PluginHttpClient {
         duration: sw.elapsed,
         status: r?.status,
         bytes: r?.body.length,
-        note: r == null ? 'solver did not answer' : 'answered by the Cloudflare solver',
+        note: r == null
+            ? 'solver did not answer'
+            : remembered
+                ? 'answered by the Cloudflare solver (host remembered, direct request skipped)'
+                : 'answered by the Cloudflare solver',
       ));
+      if (r != null) _needsSolver[url.host] = _now();
       return r;
     } catch (e) {
       onLog?.call(HttpLogEntry(pluginId: pluginId, method: 'GET', url: url, duration: sw.elapsed, error: 'solver failed: $e'));
