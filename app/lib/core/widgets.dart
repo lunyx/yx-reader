@@ -59,6 +59,8 @@ String _detail(String message) => message.replaceFirst(RegExp(r'^Failed to fetch
 String describeError(Object e) => switch (e) {
       PluginNetworkError(:final message) => 'Network error. Check your connection, or open the site in the browser.\n\n${_detail(message)}',
       PluginTimeout() => 'The source took too long to respond.',
+      PluginScriptError(:final message) when message.contains("token: '<'") || message.contains('Unexpected token <') =>
+        'The site returned a web page instead of data (a block page, Cloudflare check or site error). Open it in the browser to see which.',
       PluginScriptError(:final message) => 'The source failed: $message',
       PluginOutputError(:final message) => 'The source returned something unexpected: $message',
       PluginCrashed() => 'The source stopped unexpectedly. Try again.',

@@ -118,6 +118,12 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
     super.dispose();
   }
 
+  Future<void> _openSite(SourceResults r) async {
+    final services = ref.read(servicesProvider);
+    final site = (await services.plugins.ensureLoaded(r.plugin.pluginId)).site;
+    if (mounted) context.push(webViewLocation(site, pluginId: r.plugin.pluginId));
+  }
+
   @override
   Widget build(BuildContext context) {
     final library = ref.watch(libraryProvider).value ?? const <LibraryNovel>[];
@@ -173,10 +179,15 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
       for (final r in failed)
         ListTile(
           dense: true,
+          isThreeLine: true,
           leading: Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error),
           title: Text(r.plugin.name),
-          subtitle: Text(describeError(r.error!), maxLines: 2, overflow: TextOverflow.ellipsis),
-          trailing: TextButton(onPressed: () => _search.retry(r), child: const Text('Retry')),
+          subtitle: Text(describeError(r.error!), maxLines: 3, overflow: TextOverflow.ellipsis),
+          onTap: () => _openSite(r),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            IconButton(tooltip: 'Open in browser', icon: const Icon(Icons.public), onPressed: () => _openSite(r)),
+            TextButton(onPressed: () => _search.retry(r), child: const Text('Retry')),
+          ]),
         ),
       if (empty.isNotEmpty && !s.searching)
         Padding(

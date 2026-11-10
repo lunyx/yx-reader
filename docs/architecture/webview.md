@@ -10,3 +10,7 @@ Needed for:
 - capturing the auth headers a site's own code sends, for [session mirroring](../priority-plugins.md#proposal-session-mirroring).
 
 Package not chosen yet; it needs to support Android and desktop, script injection, and messages from JS to Dart.
+
+## Cookie precedence and failed sources
+
+When the plugin-response cookie jar and the WebView hold a cookie with the same name, the WebView's value wins (`mergeCookies`): it holds what the user just earned (solved Cloudflare check, login), and a stale jar value must not shadow it. Failed rows in global search can be opened in the in-app web view (row tap or the globe button) for any error type, to tell an app problem from a site problem.

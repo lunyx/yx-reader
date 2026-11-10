@@ -1,6 +1,19 @@
 import 'package:plugin_services/plugin_services.dart';
 import 'package:webview_all/webview_all.dart';
 
+/// Merges the plugin-response jar with the WebView's cookies. The WebView wins
+/// on a name clash: it holds what the user just earned (a solved Cloudflare
+/// check, a login), while the jar may hold a stale value from an earlier
+/// response that would otherwise keep shadowing it.
+List<CookiePair> mergeCookies(List<CookiePair> memory, List<CookiePair> webView) {
+  final fresh = {for (final c in webView) c.name};
+  return [
+    for (final c in memory)
+      if (!fresh.contains(c.name)) c,
+    ...webView,
+  ];
+}
+
 /// Cookies shared between plugin HTTP and the in-app WebView. The WebView's
 /// store persists across restarts and holds Cloudflare clearance and site
 /// logins; cookies set on plugin responses are written back to it. Cookies are
@@ -21,12 +34,10 @@ class WebViewCookieStore implements CookieStore {
     } catch (_) {
       fromWebView = const [];
     }
-    final names = {for (final c in fromMemory) c.name};
-    return [
-      ...fromMemory,
+    return mergeCookies(fromMemory, [
       for (final c in fromWebView)
-        if (c.name.isNotEmpty && !names.contains(c.name)) (name: c.name, value: c.value),
-    ];
+        if (c.name.isNotEmpty) (name: c.name, value: c.value),
+    ]);
   }
 
   @override
