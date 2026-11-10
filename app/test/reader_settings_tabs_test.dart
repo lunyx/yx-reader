@@ -32,11 +32,12 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('background, text and accent each reset to their default', (tester) async {
+  testWidgets('background and text reset to the selected preset; accent to automatic; a preset clears overrides', (tester) async {
     tester.view.physicalSize = const Size(360, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    var settings = const ReaderSettings(background: Color(0xFF123456), text: Color(0xFFEEEEEE), accentColor: Color(0xFFFF0000));
+    var settings = const ReaderSettings(
+        theme: ReaderTheme.sepia, customBackground: Color(0xFF123456), customText: Color(0xFFEEEEEE), accentColor: Color(0xFFFF0000));
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: StatefulBuilder(
@@ -46,18 +47,25 @@ void main() {
         ),
       ),
     ));
-    expect(find.byTooltip('Default'), findsNWidgets(2));
+    expect(find.byTooltip('Sepia color'), findsNWidgets(2));
     expect(find.byTooltip('Automatic'), findsOneWidget);
-    await tester.tap(find.byTooltip('Default').first);
+    await tester.tap(find.byTooltip('Sepia color').first);
     await tester.pump();
-    expect(settings.background, const ReaderSettings().background);
-    await tester.tap(find.byTooltip('Default'));
+    expect(settings.background, ReaderTheme.sepia.background);
+    await tester.tap(find.byTooltip('Sepia color'));
     await tester.pump();
-    expect(settings.text, const ReaderSettings().text);
+    expect(settings.text, ReaderTheme.sepia.text);
     await tester.tap(find.byTooltip('Automatic'));
     await tester.pump();
     expect(settings.accentColor, isNull);
-    expect(find.byTooltip('Default'), findsNothing, reason: 'no reset shown when already default');
-    expect(find.text('Accent'), findsOneWidget);
+    expect(find.byTooltip('Sepia color'), findsNothing, reason: 'no reset shown when already the preset color');
+    expect(find.textContaining('From Sepia'), findsNWidgets(2));
+
+    // Choosing another preset selects it and clears overrides.
+    settings = settings.copyWith(customText: const Color(0xFF00FF00));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Black'));
+    await tester.pump();
+    expect((settings.theme, settings.customText), (ReaderTheme.black, null));
+    expect(settings.text, ReaderTheme.black.text);
   });
 }

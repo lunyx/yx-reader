@@ -4,14 +4,23 @@ import 'package:yx_reader/settings/app_settings.dart';
 
 void main() {
   test('reader settings round-trip', () {
-    const s = ReaderSettings(background: Color(0xFF102030), text: Color(0xFFEEDDCC), fullscreen: false, showProgress: false, horizontalPadding: 12, verticalPadding: 40);
+    const s = ReaderSettings(theme: ReaderTheme.sepia, customBackground: Color(0xFF102030), fullscreen: false, showProgress: false, horizontalPadding: 12, verticalPadding: 40);
     final back = ReaderSettings.fromJson(s.toJson());
     expect(back.background, s.background);
     expect(back.text, s.text);
     expect((back.fullscreen, back.showProgress), (false, false));
     expect((back.horizontalPadding, back.verticalPadding), (12, 40));
     expect(ReaderSettings.fromJson({'horizontalPadding': 20}).verticalPadding, 0, reason: 'settings saved before the option existed');
+  });
 
+  test('colors: the selected preset, with optional overrides that reset to the preset (not the app default)', () {
+    const s = ReaderSettings(theme: ReaderTheme.sepia, customText: Color(0xFF000000));
+    expect(s.background, ReaderTheme.sepia.background, reason: 'from the preset');
+    expect(s.text, const Color(0xFF000000), reason: 'overridden');
+    final reset = s.copyWith(presetText: true);
+    expect(reset.text, ReaderTheme.sepia.text, reason: "back to Sepia's text color, not Dark's");
+    final back = ReaderSettings.fromJson(s.toJson());
+    expect((back.theme, back.customText, back.customBackground), (ReaderTheme.sepia, const Color(0xFF000000), null));
   });
 
   test('accent (note markers, search highlights): automatic color stands out on every preset; custom saves and resets', () {

@@ -24,8 +24,6 @@ class ReaderSettingsTabs extends StatelessWidget {
       );
 }
 
-const _defaults = ReaderSettings();
-
 /// How the text looks: colors, font, spacing, what's shown on screen.
 class ReaderDisplaySettings extends StatelessWidget {
   const ReaderDisplaySettings({super.key, required this.settings, required this.onChanged});
@@ -42,8 +40,9 @@ class ReaderDisplaySettings extends StatelessWidget {
           for (final t in ReaderTheme.values)
             ChoiceChip(
               label: Text(t.label),
-              selected: s.background == t.background && s.text == t.text,
-              onSelected: (_) => onChanged(s.copyWith(background: t.background, text: t.text, automaticAccent: true)),
+              selected: s.theme == t,
+              // Selecting a preset clears color overrides.
+              onSelected: (_) => onChanged(s.copyWith(theme: t, presetBackground: true, presetText: true, automaticAccent: true)),
               avatar: CircleAvatar(backgroundColor: t.background, child: Text('A', style: TextStyle(color: t.text, fontSize: 12))),
             ),
         ]),
@@ -51,20 +50,23 @@ class ReaderDisplaySettings extends StatelessWidget {
       _ColorTile(
         label: 'Background',
         color: s.background,
-        onReset: s.background == _defaults.background ? null : () => onChanged(s.copyWith(background: _defaults.background)),
+        trailingNote: s.customBackground == null ? 'From ${s.theme.label}' : 'Custom',
+        onReset: s.customBackground == null ? null : () => onChanged(s.copyWith(presetBackground: true)),
+        resetTooltip: '${s.theme.label} color',
         onTap: () async {
           final c = await pickColor(context, title: 'Background color', initial: s.background, against: s.text, isBackground: true);
-          if (c != null) onChanged(s.copyWith(background: c));
+          if (c != null) onChanged(s.copyWith(customBackground: c));
         },
       ),
       _ColorTile(
         label: 'Text',
         color: s.text,
-        onReset: s.text == _defaults.text ? null : () => onChanged(s.copyWith(text: _defaults.text)),
-        trailingNote: 'Contrast ${contrastRatio(s.background, s.text).toStringAsFixed(1)}:1',
+        trailingNote: '${s.customText == null ? 'From ${s.theme.label}' : 'Custom'} · contrast ${contrastRatio(s.background, s.text).toStringAsFixed(1)}:1',
+        onReset: s.customText == null ? null : () => onChanged(s.copyWith(presetText: true)),
+        resetTooltip: '${s.theme.label} color',
         onTap: () async {
           final c = await pickColor(context, title: 'Text color', initial: s.text, against: s.background, isBackground: false);
-          if (c != null) onChanged(s.copyWith(text: c));
+          if (c != null) onChanged(s.copyWith(customText: c));
         },
       ),
       _ColorTile(

@@ -88,7 +88,9 @@ Long lines are hard to read: around 45–75 characters per line is comfortable. 
 ## Display options (user feedback, Nov 9 2026)
 
 - **Chapter progress footer** (on by default): current chapter name, a thin progress line and a percentage, derived from the position anchor (`offset / length`). It updates as you scroll and as soon as a saved position is restored.
-- **Colors:** custom background, text and accent colors (hue/saturation/brightness sliders and hex), with presets as starting points. Each has a reset: background and text to the defaults, the accent to automatic. The picker shows the WCAG contrast ratio and warns below 4.5:1.
+- **Colors:** a selected **preset** (Light, Sepia, Gray, Dark, Black), with optional background and text **overrides** (hue/saturation/brightness sliders and hex) and an accent (user, Nov 10 2026).
+  - Resetting an override returns to the selected preset's color, and the accent resets to automatic.
+  - Choosing a preset clears the overrides. The picker shows the WCAG contrast ratio and warns below 4.5:1.
 - **Margins:** side margins and top/bottom margins are separate settings. Top/bottom margins shrink the window the text scrolls in (text is clipped at its edges), and tap paging and the current-position logic measure that window. Default 0. The progress footer sits below the bottom margin.
 - **Fullscreen** (on by default): hides the status and navigation bars while reading. Off keeps the text inside the safe area, clear of the bars and camera cutouts, and tints the bars with the reader background.
 

@@ -16,8 +16,9 @@ class ReaderSettings {
     this.maxLineChars = 70,
     this.serif = false,
     this.justify = false,
-    this.background = const Color(0xFF1E1E1E),
-    this.text = const Color(0xFFD6D6D6),
+    this.theme = ReaderTheme.dark,
+    this.customBackground,
+    this.customText,
     this.disableScrolling = false,
     this.saveChaptersAsRead = true,
     this.fullscreen = true,
@@ -40,8 +41,14 @@ class ReaderSettings {
   final int maxLineChars;
   final bool serif;
   final bool justify;
-  final Color background;
-  final Color text;
+  /// The selected color preset; [customBackground] / [customText] override
+  /// its colors, and resetting one goes back to the preset's.
+  final ReaderTheme theme;
+  final Color? customBackground;
+  final Color? customText;
+
+  Color get background => customBackground ?? theme.background;
+  Color get text => customText ?? theme.text;
 
   /// Only taps move the text.
   final bool disableScrolling;
@@ -72,8 +79,6 @@ class ReaderSettings {
     int? maxLineChars,
     bool? serif,
     bool? justify,
-    Color? background,
-    Color? text,
     bool? disableScrolling,
     bool? saveChaptersAsRead,
     bool? fullscreen,
@@ -81,6 +86,11 @@ class ReaderSettings {
     bool? hideNotes,
     Color? accentColor,
     bool automaticAccent = false,
+    ReaderTheme? theme,
+    Color? customBackground,
+    Color? customText,
+    bool presetBackground = false,
+    bool presetText = false,
   }) =>
       ReaderSettings(
         fontSize: fontSize ?? this.fontSize,
@@ -91,8 +101,9 @@ class ReaderSettings {
         maxLineChars: maxLineChars ?? this.maxLineChars,
         serif: serif ?? this.serif,
         justify: justify ?? this.justify,
-        background: background ?? this.background,
-        text: text ?? this.text,
+        theme: theme ?? this.theme,
+        customBackground: presetBackground ? null : customBackground ?? this.customBackground,
+        customText: presetText ? null : customText ?? this.customText,
         disableScrolling: disableScrolling ?? this.disableScrolling,
         saveChaptersAsRead: saveChaptersAsRead ?? this.saveChaptersAsRead,
         fullscreen: fullscreen ?? this.fullscreen,
@@ -114,8 +125,9 @@ class ReaderSettings {
         'maxLineChars': maxLineChars,
         'serif': serif,
         'justify': justify,
-        'background': background.toARGB32(),
-        'text': text.toARGB32(),
+        'theme': theme.name,
+        'customBackground': customBackground?.toARGB32(),
+        'customText': customText?.toARGB32(),
         'disableScrolling': disableScrolling,
         'saveChaptersAsRead': saveChaptersAsRead,
         'fullscreen': fullscreen,
@@ -137,8 +149,9 @@ class ReaderSettings {
       maxLineChars: (json['maxLineChars'] as num?)?.toInt() ?? d.maxLineChars,
       serif: read('serif', d.serif),
       justify: read('justify', d.justify),
-      background: json['background'] is int ? Color(json['background'] as int) : d.background,
-      text: json['text'] is int ? Color(json['text'] as int) : d.text,
+      theme: ReaderTheme.values.where((t) => t.name == json['theme']).firstOrNull ?? d.theme,
+      customBackground: json['customBackground'] is int ? Color(json['customBackground'] as int) : null,
+      customText: json['customText'] is int ? Color(json['customText'] as int) : null,
       disableScrolling: read('disableScrolling', d.disableScrolling),
       saveChaptersAsRead: read('saveChaptersAsRead', d.saveChaptersAsRead),
       fullscreen: read('fullscreen', d.fullscreen),
