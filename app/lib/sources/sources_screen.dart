@@ -7,6 +7,7 @@ import '../core/app_log.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
 import 'blocked_sources.dart';
+import 'hide_source.dart';
 import 'plugin_manager.dart';
 import 'uninstall_flow.dart';
 
@@ -157,16 +158,15 @@ class _AvailableState extends ConsumerState<_Available> {
                     leading: SizedBox.square(dimension: 40, child: Cover(url: p.iconUrl)),
                     title: Text(p.name),
                     subtitle: Text('${p.lang} · ${p.version}${hasUpdate ? ' (installed ${have.version})' : ''}'),
-                    onLongPress: have == null ? () => setSourceBlocked(ref, p.id, true) : null,
+                    onLongPress: have == null ? () => confirmHideSource(context, ref, p.id, p.name) : null,
                     trailing: _busy.contains(p.id)
                         ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2))
                         : have == null
                             ? Row(mainAxisSize: MainAxisSize.min, children: [
-                                PopupMenuButton<String>(
-                                  tooltip: 'More',
-                                  onSelected: (_) => setSourceBlocked(ref, p.id, true),
-                                  itemBuilder: (_) => const [PopupMenuItem(value: 'hide', child: Text('Hide this source'))],
-                                ),
+                                IconButton(
+                                    icon: const Icon(Icons.visibility_off_outlined),
+                                    tooltip: 'Hide this source',
+                                    onPressed: () => confirmHideSource(context, ref, p.id, p.name)),
                                 IconButton(icon: const Icon(Icons.download), tooltip: 'Install', onPressed: () => _install(p)),
                               ])
                             : hasUpdate

@@ -9,6 +9,7 @@ import '../core/services.dart';
 import '../core/widgets.dart';
 import '../router.dart';
 import '../sources/blocked_sources.dart';
+import '../sources/hide_source.dart';
 import '../sources/plugin_manager.dart';
 import '../sources/sources_screen.dart' show availablePluginsProvider, installedPluginsProvider;
 import '../sources/source_preview_screen.dart';
@@ -247,7 +248,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
             iconUrl: r.plugin.iconUrl,
             novels: r.novels,
             inLibrary: const {},
-            onHide: () => setSourceBlocked(ref, r.plugin.id, true),
+            onHide: () => confirmHideSource(context, ref, r.plugin.id, r.plugin.name),
             onOpen: (n) => context.push(previewLocation,
                 extra: SourcePreviewArgs(plugin: r.plugin, path: n.path, name: n.name, cover: n.cover)),
           ),
@@ -258,7 +259,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
             error: r.error!,
             onOpenSite: () => context.push(webViewLocation(r.plugin.site, pluginId: r.plugin.id)),
             onRetry: () => u.retry(r),
-            onHide: () => setSourceBlocked(ref, r.plugin.id, true),
+            onHide: () => confirmHideSource(context, ref, r.plugin.id, r.plugin.name),
           ),
       ]),
     );
@@ -348,7 +349,7 @@ class FailedSourceTile extends StatelessWidget {
           ]),
           Padding(
             padding: const EdgeInsets.only(left: 32, top: 2),
-            child: Text(describeError(error), style: theme.textTheme.bodySmall, maxLines: 4, overflow: TextOverflow.ellipsis),
+            child: Text(describeError(error), style: theme.textTheme.bodySmall),
           ),
           Align(
             alignment: Alignment.centerRight,
@@ -381,7 +382,7 @@ class _SourceSection extends StatelessWidget {
   final String? pluginId;
   final void Function(NovelItem novel) onOpen;
 
-  /// Offers "Hide this source" (sources that aren't installed).
+  /// Offers hiding the source (sources that aren't installed).
   final VoidCallback? onHide;
 
   @override
@@ -394,12 +395,7 @@ class _SourceSection extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(child: Text(title, style: Theme.of(context).textTheme.titleSmall, overflow: TextOverflow.ellipsis)),
           Text('${novels.length} result${novels.length == 1 ? '' : 's'}', style: Theme.of(context).textTheme.bodySmall),
-          if (onHide != null)
-            PopupMenuButton<String>(
-              tooltip: 'More',
-              onSelected: (_) => onHide!(),
-              itemBuilder: (_) => const [PopupMenuItem(value: 'hide', child: Text('Hide this source'))],
-            ),
+          if (onHide != null) IconButton(tooltip: 'Hide this source', icon: const Icon(Icons.visibility_off_outlined, size: 20), onPressed: onHide),
         ]),
       ),
       SingleChildScrollView(

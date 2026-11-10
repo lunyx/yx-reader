@@ -1,9 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/core/services.dart';
+import 'package:yx_reader/sources/blocked_sources.dart';
+import 'package:yx_reader/sources/hide_source.dart';
 import 'package:yx_reader/sources/uninstall_flow.dart';
 
 const _code = '''
@@ -92,5 +95,45 @@ void main() {
     await pumpDialog(tester);
     await tester.runAsync(() => again);
     expect(await tester.runAsync(() => services.db.sourcesDao.installedPluginById('demo')), isNull);
+  });
+
+  testWidgets('hiding a source asks first, naming it; Cancel hides nothing', (tester) async {
+    await tester.runAsync(() async {
+      final dir = await Directory.systemTemp.createTemp('yx_hide_test');
+      services = await AppServices.create(db: AppDatabase.memory(), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false);
+    });
+    late WidgetRef ref;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [servicesProvider.overrideWithValue(services)],
+      child: MaterialApp(home: Consumer(builder: (c, r, _) {
+        ref = r;
+        context = c;
+        return const Scaffold();
+      })),
+    ));
+    Future<Set<String>> blocked() async {
+      final v = await tester.runAsync<Object?>(() => services.db.settingsDao.getSetting(blockedSourcesKey));
+      return parseBlocked(v);
+    }
+
+    final first = confirmHideSource(context, ref, 'arcane', 'Arcane Translations');
+    await pumpDialog(tester);
+    expect(find.text('Hide Arcane Translations?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await pumpDialog(tester);
+    await first;
+    expect(await blocked(), isEmpty);
+
+    final second = confirmHideSource(context, ref, 'arcane', 'Arcane Translations');
+    await pumpDialog(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Hide'));
+    await pumpDialog(tester);
+    await tester.runAsync(() => second);
+    expect(await blocked(), {'arcane'});
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3));
+    await pumpDialog(tester);
+    await tester.runAsync(() => services.dispose());
+    await tester.pump();
   });
 }

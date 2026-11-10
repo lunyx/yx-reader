@@ -63,6 +63,9 @@ void main() {
     expect(buttons, greaterThan(tester.getBottomLeft(find.text('Archive Of Our Own (not installed)')).dy), reason: 'actions below the text');
     await tester.tap(find.text('Hide'));
     expect(hid, isTrue);
+    final error = tester.widget<Text>(find.textContaining('Bad state'));
+    expect(error.maxLines, isNull, reason: 'the error is shown in full, not cut off');
+    expect(error.overflow, isNot(TextOverflow.ellipsis));
   });
 
   testWidgets('library covers: novels whose source is not installed are marked', (tester) async {
