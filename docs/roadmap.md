@@ -25,7 +25,11 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
   - Runs in the background and **notifies on new chapters** (user, Nov 9 2026). On Android this means scheduled background work (WorkManager), separate from the download service, which only runs while the app is alive.
 - Library search (user, Nov 9 2026; done Nov 10 2026): a search icon on Library opens a search screen that filters the library as you type (title, custom title, author, artist). A "Search all sources" action (the main content when nothing matches, a footer otherwise) searches every installed source at once, each as its own action: results appear per source as they arrive (horizontal covers, "In library" marked), a failing source is listed with Retry, sources with no results are summarized. Tap a result to open the novel and add it from there.
 - Source health (user, Nov 9 2026): detect when an installed source stops working, e.g. after the site or the plugin repository changes. Approach not decided; see [open decisions](open-decisions.md#scope).
-- Reader extras: swipe gestures, tap to scroll, volume buttons (Android), auto-scroll, fullscreen, keep screen on, battery/time, custom reader themes, find/replace/remove text rules, remove extra paragraph spacing.
+- Reader extras (reviewed with the user, Nov 10 2026; not built yet):
+  - Done: fullscreen; custom colors (presets plus background, text and accent overrides, so saving named themes is dropped).
+  - To build, in this order: **keep screen on** (not implemented; setting, on by default), **find/replace/remove text rules** (junk lines in translated novels; global and per source), optionally **volume buttons for paging** (Android).
+  - Cut: battery/time (pointless, fullscreen can be turned off and the system bar shows them), swipe gestures (swipe scrolls; continuous cross-chapter scrolling replaces chapter swipes), tap to scroll (whole-page tap paging is better).
+  - Low priority: auto-scroll, paragraph spacing slider (remove extra paragraph spacing).
 - Novel screen extras: multi-select, jump to chapter (done in 0.1.4), bulk download (done in 0.1.4), edit info, custom cover, scanlator filter, continue reading.
 - Library extras: badges, novels per row, multi-select actions, incognito mode, downloaded-only mode.
 - Local export/import, download cooldown, user agent setting, data management (clear updates).
