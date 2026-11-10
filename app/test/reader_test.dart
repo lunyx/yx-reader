@@ -1,6 +1,7 @@
 // Reader behaviour with an in-memory database and pre-downloaded chapters
 // (no network, no plugin calls).
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -197,6 +198,74 @@ void main() {
     await settle(tester, 3);
     expect(find.text('Note'), findsNothing);
     expect(tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels, greaterThan(scroll));
+    await tearDownServices(tester);
+  });
+
+  testWidgets('tap paging shows whole pages: no half lines, nothing shown twice, cover lifts on scroll', (tester) async {
+    await setUpServices(tester);
+    await pumpReader(tester, '/c/0');
+    final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+    Rect vp() => tester.getRect(find.byType(CustomScrollView));
+    double offset() => tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels;
+    // The text line at global y: (top, bottom), like the reader computes it.
+    (double, double)? lineAt(double y) {
+      for (final p in tester.renderObjectList<RenderParagraph>(find.byType(RichText))) {
+        if (!p.attached || !p.hasSize) continue;
+        final local = p.globalToLocal(Offset(0, y)).dy;
+        if (local < 0 || local >= p.size.height) continue;
+        for (final b in p.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: p.text.toPlainText().length),
+            boxHeightStyle: ui.BoxHeightStyle.includeLineSpacingMiddle)) {
+          if (local >= b.top && local < b.bottom) {
+            final o = p.localToGlobal(Offset.zero).dy;
+            return (o + b.top, o + b.bottom);
+          }
+        }
+      }
+      return null;
+    }
+
+    Future<void> tapSide(double x) async {
+      await tester.tapAt(Offset(size.width * x, size.height * 0.5));
+      await settle(tester, 4);
+    }
+
+    final cover = find.byKey(const ValueKey('page-end-cover'));
+    // Forward: the first line not fully shown becomes the top line.
+    final before = vp();
+    final cut = lineAt(before.bottom - 0.5);
+    final expected = cut != null && cut.$2 > before.bottom + 0.5 ? cut.$1 : before.bottom;
+    final o1 = offset();
+    await tapSide(0.9);
+    expect(offset() - o1, closeTo(expected - before.top, 1));
+    expect(lineAt(vp().top + 0.5)?.$1 ?? vp().top, closeTo(vp().top, 1), reason: 'top line whole');
+
+    // Anything below the last full line is covered, starting at a line top.
+    expect(cover, findsOneWidget, reason: 'this layout cuts a line at the bottom edge');
+    {
+      final coverTop = tester.getRect(cover).top;
+      expect(lineAt(coverTop + 0.5)?.$1 ?? coverTop, closeTo(coverTop, 1), reason: 'cover starts at a line');
+      expect((lineAt(coverTop - 0.5)?.$2 ?? coverTop) <= coverTop + 1, isTrue, reason: 'last shown line is whole');
+      // Next page starts exactly at the covered line.
+      final o2 = offset();
+      await tapSide(0.9);
+      expect(offset() - o2, closeTo(coverTop - vp().top, 1));
+    }
+
+    // Backward: the previous page ends where this one started, its top line whole.
+    final oldTop = vp().top;
+    final o3 = offset();
+    await tapSide(0.1);
+    final moved = offset() - o3;
+    expect(moved, lessThan(0));
+    expect(lineAt(vp().top + 0.5)?.$1 ?? vp().top, closeTo(vp().top, 1), reason: 'top line whole after going back');
+    final oldTopNow = oldTop - moved; // where the page we left now starts
+    final visibleEnd = cover.evaluate().isEmpty ? vp().bottom : tester.getRect(cover).top;
+    expect(visibleEnd, lessThanOrEqualTo(oldTopNow + 1), reason: 'nothing from the page we left is shown');
+
+    // Scrolling by hand shows everything again.
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -40));
+    await settle(tester, 3);
+    expect(cover, findsNothing);
     await tearDownServices(tester);
   });
 

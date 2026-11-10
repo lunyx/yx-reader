@@ -37,6 +37,7 @@ Unlike LNReader, which shows one chapter at a time with a separate page mode:
 - **Tap paging always works.** Tapping the right side of the screen advances one screenful; tapping the left side goes back one. The center toggles the reader UI.
   - A screenful is the viewport height minus a small overlap, **snapped to a line boundary** (from Flutter's line metrics), so no line is ever cut in half or skipped.
   - Tap zones are configurable (e.g. both sides advance, for one-handed reading).
+  - **Whole pages** (user, Nov 10 2026). Forward, the first line not fully shown becomes the top line. Backward, the previous page ends exactly where the current one started, with its own top line whole. After a tap-turn, anything below the page's last full line is covered in the background color: a cut line, or going back, the start of the page just left. Each tap then shows one page and nothing is read twice. Scrolling by hand removes the cover. Covered text doesn't count as visible for the read rule. Lines are measured from the laid-out text, after the scroll's final frame.
 - **Setting: disable scrolling.** Swipe scrolling is turned off and only taps move the text. That gives page-turn behavior on the same continuous column, with no separate page mode to maintain.
 - **Preloading:** the current chapter plus the **previous and next** chapters are kept loaded, giving the illusion of one endless text.
   - When the reader moves into the next chapter, the one after it starts loading and the chapter two behind is dropped.

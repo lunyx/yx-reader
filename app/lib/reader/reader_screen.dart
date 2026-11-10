@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -236,7 +237,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       final p = length == 0 ? 1.0 : ((content.starts[top.block] + top.inBlock) / length).clamp(0.0, 1.0);
       if ((p - _progress).abs() > 0.002 || top.chapter != _current) setState(() => _progress = p);
     }
-    final vp = _viewportRect()!;
+    final full = _viewportRect()!;
+    // Text covered after a tap-turn doesn't count as visible.
+    final vp = _pageEnd == null ? full : Rect.fromLTRB(full.left, full.top, full.right, full.top + _pageEnd!);
     // Read rule: the next chapter's text is visible.
     final nextVisible = _blocks.values.any((s) {
       if (s.chapterIndex != top.chapter + 1 || s.blockIndex < 0) return false;
@@ -335,25 +338,65 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
 
   double get _lineHeight => _settings.fontSize * _settings.lineHeight;
 
-  /// Moves by a screenful, snapped so the first new line is fully visible.
+  /// Where the current tap-turned page ends, relative to the top of the
+  /// viewport: text below it belongs to the next page and is covered until
+  /// the user scrolls. Null when nothing is covered.
+  double? _pageEnd;
+  var _paging = false;
+
+  /// The text line at global [y], if [y] is on one.
+  (double, double)? _lineAt(double y) {
+    for (final b in _blocks.values) {
+      final r = b.globalRect();
+      if (r == null || y < r.top || y >= r.bottom) continue;
+      return b.lineSpanAt(y);
+    }
+    return null;
+  }
+
+  /// Turns a page. Pages are whole lines: forward, the first line not fully
+  /// shown becomes the top line; backward, the previous page ends exactly
+  /// where this one starts, with its own top line aligned. Afterwards
+  /// anything below the page's last full line is covered, so each tap shows
+  /// one page and nothing is read twice.
   Future<void> _page(int direction) async {
     final vp = _viewportRect();
     if (vp == null || !_scroll.hasClients) return;
-    final step = vp.height - _lineHeight;
-    var delta = step * direction;
+    double newTop;
+    double? previousPageEnd; // global, before scrolling (backward only)
     if (direction > 0) {
-      // The line crossing the bottom edge becomes the new top line.
-      final edge = vp.bottom - 1;
-      for (final s in _blocks.values) {
-        final r = s.globalRect();
-        if (r == null || r.top > edge || r.bottom <= edge) continue;
-        final lineTop = s.lineTopAt(edge);
-        if (lineTop != null && lineTop - vp.top > _lineHeight) delta = lineTop - vp.top;
-        break;
-      }
+      final bottom = _pageEnd == null ? vp.bottom : vp.top + _pageEnd!;
+      final cut = _lineAt(bottom - 0.5);
+      newTop = cut != null && cut.$2 > bottom + 0.5 ? cut.$1 : bottom;
+      if (newTop - vp.top < _lineHeight) newTop = vp.bottom; // always move on
+    } else {
+      // A line cut at the top belongs to the previous page.
+      final first = _lineAt(vp.top + 0.5);
+      final end = first != null && first.$1 < vp.top - 0.5 ? first.$2 : vp.top;
+      previousPageEnd = end;
+      final y0 = end - vp.height;
+      final atTop = _lineAt(y0 + 0.5);
+      newTop = atTop != null && atTop.$1 < y0 - 0.5 ? atTop.$2 : y0; // no half line at the top
     }
-    final target = (_scroll.offset + delta).clamp(_scroll.position.minScrollExtent, _scroll.position.maxScrollExtent);
-    await _scroll.animateTo(target, duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
+    final from = _scroll.offset;
+    final target = (from + newTop - vp.top).clamp(_scroll.position.minScrollExtent, _scroll.position.maxScrollExtent);
+    _paging = true;
+    try {
+      await _scroll.animateTo(target, duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
+      // Measure the final layout, not the frame before it.
+      await WidgetsBinding.instance.endOfFrame;
+    } finally {
+      _paging = false;
+    }
+    if (!mounted) return;
+    final now = _viewportRect();
+    if (now != null) {
+      final moved = _scroll.offset - from;
+      final cut = _lineAt(now.bottom - 0.5);
+      var end = cut != null && cut.$2 > now.bottom + 0.5 ? cut.$1 : now.bottom;
+      if (previousPageEnd != null) end = math.min(end, previousPageEnd - moved);
+      setState(() => _pageEnd = end < now.bottom - 0.5 ? end - now.top : null);
+    }
     _updateAfterLayout();
     _scheduleSave();
   }
@@ -541,6 +584,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     return LayoutBuilder(builder: (context, c) {
         // Reflow detection: width or text settings changed -> return to the same line.
         final signature = (c.maxWidth.round(), settings.layoutSignature);
+        if (_layoutSignature != null && _layoutSignature != signature) _pageEnd = null; // page breaks moved
         if (_layoutSignature != null && _layoutSignature != signature && _lastTop != null && !_reanchoring) {
           final pos = _lastTop!;
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -556,6 +600,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
             onTapUp: (d) => _onTapUp(d, c.maxWidth),
             child: NotificationListener<ScrollNotification>(
               onNotification: (n) {
+                // Scrolling by hand shows everything again.
+                if (n is ScrollUpdateNotification && !_paging && _pageEnd != null) setState(() => _pageEnd = null);
                 if (n is ScrollUpdateNotification) _onScroll();
                 if (n is ScrollEndNotification) {
                   _updateAfterLayout();
@@ -574,7 +620,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                     scrollbars: false,
                     dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.mouse, PointerDeviceKind.stylus, PointerDeviceKind.trackpad},
                   ),
-                  child: CustomScrollView(
+                  child: Stack(children: [
+                  CustomScrollView(
                     controller: _scroll,
                     center: _centerKey,
                     scrollCacheExtent: ScrollCacheExtent.pixels(c.maxHeight * 1.5),
@@ -590,6 +637,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                       if (after.isEmpty || after.last == _chapters.length - 1) SliverToBoxAdapter(child: _EndMarker(color: theme.text)),
                     ],
                   ),
+                  // After a tap-turn: hide text that belongs to the next page.
+                  if (_pageEnd != null)
+                    Positioned(
+                      key: const ValueKey('page-end-cover'),
+                      left: 0,
+                      right: 0,
+                      top: _pageEnd,
+                      bottom: 0,
+                      child: IgnorePointer(child: ColoredBox(color: theme.background)),
+                    ),
+                  ]),
                 ),
               ),
               ),
@@ -756,6 +814,28 @@ class _BlockViewState extends State<_BlockView> {
     final pos = p.getPositionForOffset(Offset(1, local.dy));
     final caretTop = p.getOffsetForCaret(pos, Rect.zero).dy;
     return p.localToGlobal(Offset(0, caretTop)).dy;
+  }
+
+  /// Global top and bottom of the text line at [globalY], from the laid-out
+  /// text; null if [globalY] isn't on a line of this block's text
+  /// (e.g. in the spacing below a paragraph).
+  (double, double)? lineSpanAt(double globalY) {
+    final p = _paragraph;
+    if (p == null || widget.hidden) return null;
+    final y = p.globalToLocal(Offset(0, globalY)).dy;
+    if (y < 0 || y >= p.size.height) return null;
+    // One box per line, stretched over the line spacing so lines tile.
+    final boxes = p.getBoxesForSelection(
+      TextSelection(baseOffset: 0, extentOffset: p.text.toPlainText().length),
+      boxHeightStyle: ui.BoxHeightStyle.includeLineSpacingMiddle,
+    );
+    for (final b in boxes) {
+      if (y >= b.top && y < b.bottom) {
+        final origin = p.localToGlobal(Offset.zero).dy;
+        return (origin + b.top, origin + b.bottom);
+      }
+    }
+    return null;
   }
 
   /// On-screen rectangles of this block's note markers, with their note ids
