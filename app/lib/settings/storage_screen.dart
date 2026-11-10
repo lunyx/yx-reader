@@ -33,6 +33,7 @@ class StorageScreen extends ConsumerStatefulWidget {
 class _StorageScreenState extends ConsumerState<StorageScreen> {
   StorageUsage? _usage;
   List<NovelDownloadUsage> _novels = const [];
+  Map<String, String> _sources = const {}; // plugin id -> source name
   int? _limitMb;
   var _busy = false;
 
@@ -48,10 +49,12 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
     final usage = await _storage.usage();
     final novels = await ref.read(servicesProvider).db.downloadsDao.usageByNovel();
     final limit = await _storage.savedLimitMb();
+    final plugins = await ref.read(servicesProvider).db.sourcesDao.watchInstalledPlugins().first;
     if (!mounted) return;
     setState(() {
       _usage = usage;
       _novels = novels;
+      _sources = {for (final p in plugins) p.pluginId: p.name};
       _limitMb = limit;
     });
   }
@@ -103,17 +106,17 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                 const _Section('Chapters'),
                 ListTile(
                   title: const Text('Downloaded'),
-                  subtitle: Text('${_chapters(u.downloadedChapters)} · never removed automatically'),
+                  subtitle: Text('${_chapters(u.downloadedChapters)} you downloaded · never removed automatically'),
                   trailing: Text(formatBytes(u.downloadedBytes)),
                 ),
                 ListTile(
-                  title: const Text('Saved as you read'),
-                  subtitle: Text(_chapters(u.savedChapters)),
+                  title: const Text('Auto-saved while reading'),
+                  subtitle: Text('${_chapters(u.savedChapters)} kept by "Save chapters as you read"'),
                   trailing: Text(formatBytes(u.savedBytes)),
                 ),
                 ListTile(
-                  title: const Text('Limit for saved chapters'),
-                  subtitle: const Text('Over the limit, the oldest saved chapters are removed first'),
+                  title: const Text('Limit for auto-saved chapters'),
+                  subtitle: const Text('Over the limit, the oldest auto-saved chapters are removed first'),
                   trailing: DropdownButton<int?>(
                     value: _limitChoices.contains(_limitMb) ? _limitMb : null,
                     onChanged: _busy
@@ -124,7 +127,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                             if (mounted) setState(() => _busy = false);
                             await _load();
                             if (removed > 0 && context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Removed $removed saved chapters')));
+                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Removed $removed auto-saved chapters')));
                             }
                           },
                     items: [
@@ -135,12 +138,12 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                 ),
                 ListTile(
                   leading: const Icon(Icons.delete_sweep_outlined),
-                  title: const Text('Delete saved chapters'),
+                  title: const Text('Delete auto-saved chapters'),
                   subtitle: const Text('Downloads are kept'),
                   enabled: !_busy && u.savedChapters > 0,
                   onTap: () => _run(
-                    'Delete saved chapters?',
-                    'Deletes ${_chapters(u.savedChapters)} saved as you read (${formatBytes(u.savedBytes)}). They are fetched again when you open them.',
+                    'Delete auto-saved chapters?',
+                    'Deletes ${_chapters(u.savedChapters)} auto-saved while reading (${formatBytes(u.savedBytes)}). Downloads are kept. They are fetched again when you open them.',
                     'Delete',
                     () async => 'Deleted ${_chapters(await _storage.deleteSavedChapters())}',
                   ),
@@ -148,11 +151,11 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                 ListTile(
                   leading: const Icon(Icons.done_all),
                   title: const Text('Delete read chapters'),
-                  subtitle: const Text('Downloaded and saved copies of chapters marked read'),
+                  subtitle: const Text('Downloaded and auto-saved copies of chapters marked read'),
                   enabled: !_busy && u.downloadedChapters + u.savedChapters > 0,
                   onTap: () => _run(
                     'Delete read chapters?',
-                    'Deletes the downloaded and saved copies of every chapter marked read, in all novels.',
+                    'Deletes the downloaded and auto-saved copies of every chapter marked read, in all novels.',
                     'Delete',
                     () async => 'Deleted ${_chapters(await _storage.deleteReadChapters())}',
                   ),
@@ -181,11 +184,12 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                   for (final n in _novels)
                     ListTile(
                       title: Text(n.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(n.manualChapters == n.chapters
+                      // The source tells apart the same novel from different sites.
+                      subtitle: Text('${_sources[n.pluginId] ?? n.pluginId} · ${n.manualChapters == n.chapters
                           ? '${_chapters(n.chapters)} downloaded'
                           : n.manualChapters == 0
-                              ? '${_chapters(n.chapters)} saved'
-                              : '${n.manualChapters} downloaded, ${n.chapters - n.manualChapters} saved'),
+                              ? '${_chapters(n.chapters)} auto-saved'
+                              : '${n.manualChapters} downloaded, ${n.chapters - n.manualChapters} auto-saved'}'),
                       trailing: Text(formatBytes(n.bytes)),
                       enabled: !_busy,
                       onTap: () => _novelActions(n),
@@ -202,7 +206,9 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
       context: context,
       builder: (c) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(title: Text(n.name, maxLines: 2, overflow: TextOverflow.ellipsis), subtitle: Text(formatBytes(n.bytes))),
+          ListTile(
+              title: Text(n.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+              subtitle: Text('${_sources[n.pluginId] ?? n.pluginId} · ${formatBytes(n.bytes)}')),
           ListTile(leading: const Icon(Icons.menu_book_outlined), title: const Text('Open novel'), onTap: () => Navigator.pop(c, 'open')),
           ListTile(
               leading: const Icon(Icons.delete_outline), title: const Text('Delete its chapters'), onTap: () => Navigator.pop(c, 'delete')),
@@ -215,7 +221,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
         await context.push(novelLocation(n.pluginId, n.path));
         await _load();
       case 'delete':
-        await _run('Delete chapters of ${n.name}?', 'Deletes ${_chapters(n.chapters)} (${formatBytes(n.bytes)}), downloaded and saved.',
+        await _run('Delete chapters of ${n.name}?', 'Deletes ${_chapters(n.chapters)} (${formatBytes(n.bytes)}), downloaded and auto-saved.',
             'Delete', () async {
           ref.read(servicesProvider).downloads.cancel(n.novelId);
           return 'Deleted ${_chapters(await ref.read(servicesProvider).novels.deleteDownloads(n.novelId))}';

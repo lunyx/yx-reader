@@ -22,7 +22,8 @@ void main() {
       dir = await Directory.systemTemp.createTemp('yx_storage_screen');
       services = await AppServices.create(
           db: AppDatabase.memory(), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false);
-      final id = await services.db.libraryDao.upsertNovel(const NovelInput(pluginId: 'p', path: '/n', name: 'Emperor’s Domination'));
+      await services.db.sourcesDao.savePlugin(pluginId: 'wuxiaworld', name: 'Wuxia World', version: '1', code: '');
+      final id = await services.db.libraryDao.upsertNovel(const NovelInput(pluginId: 'wuxiaworld', path: '/n', name: 'Emperor’s Domination'));
       await services.novels.saveChapter(id, '/1', '<p>one</p>', DownloadOrigin.manual);
       await services.novels.saveChapter(id, '/2', '<p>two</p>', DownloadOrigin.read);
       await services.novels.saveChapter(id, '/3', '<p>three</p>', DownloadOrigin.read);
@@ -42,18 +43,18 @@ void main() {
       child: const MaterialApp(home: StorageScreen()),
     ));
     await settle();
-    expect(find.textContaining('1 chapter · never removed automatically'), findsOneWidget);
-    expect(find.text('2 chapters'), findsOneWidget);
+    expect(find.textContaining('1 chapter you downloaded · never removed automatically'), findsOneWidget);
+    expect(find.text('2 chapters kept by "Save chapters as you read"'), findsOneWidget);
     expect(find.text('Emperor’s Domination'), findsOneWidget);
-    expect(find.text('1 downloaded, 2 saved'), findsOneWidget);
+    expect(find.text('Wuxia World · 1 downloaded, 2 auto-saved'), findsOneWidget, reason: 'the source tells apart the same novel from different sites');
 
-    await tester.tap(find.text('Delete saved chapters'));
+    await tester.tap(find.text('Delete auto-saved chapters'));
     await settle(3);
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await settle();
     expect(find.text('Deleted 2 chapters'), findsOneWidget);
-    expect(find.text('0 chapters'), findsOneWidget);
-    expect(find.text('1 chapter downloaded'), findsOneWidget);
+    expect(find.text('0 chapters kept by "Save chapters as you read"'), findsOneWidget);
+    expect(find.text('Wuxia World · 1 chapter downloaded'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 5)); // snackbar timers
