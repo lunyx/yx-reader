@@ -60,12 +60,13 @@ void main() {
     test('plugins see the LNReader module surface; unknown modules warn', () async {
       final r = await run('''
         const names = ['htmlparser2', 'cheerio', 'dayjs', 'urlencode', '@libs/novelStatus', '@libs/fetch',
-          '@libs/isAbsoluteUrl', '@libs/filterInputs', '@libs/defaultCover', '@libs/aes', '@libs/utils', '@libs/storage'];
+          '@libs/isAbsoluteUrl', '@libs/filterInputs', '@libs/defaultCover', '@libs/aes', '@libs/utils', '@libs/storage', '@/types/constants'];
         return Object.fromEntries(names.map((n) => [n, typeof require(n)]).concat([['nope', typeof require('nope')]]));
       ''', preamble: 'var require0 = null;');
       expect(r, containsPair('cheerio', 'object'));
       expect(r, containsPair('dayjs', 'function'));
       expect(r, containsPair('@libs/storage', 'object'));
+      expect(r, containsPair('@/types/constants', 'object'), reason: 'novelfire and novelphoenix require it');
       expect(r, containsPair('nope', 'undefined'));
       expect(console, contains(('warn', 'plugin requested unknown module "nope"')));
     });

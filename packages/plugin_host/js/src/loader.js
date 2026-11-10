@@ -9,6 +9,9 @@ import { fetchApi, fetchText, fetchProto } from './libs/fetch.js';
 import { NovelStatus, FilterTypes, defaultCover, isUrlAbsolute } from './libs/constants.js';
 import { Storage, LocalStorage, SessionStorage } from './libs/storage.js';
 
+// `defaultCover` as the plugins repository's src/types/constants.ts defines it (differs from @libs/defaultCover).
+const PLUGIN_REPO_DEFAULT_COVER = 'https://github.com/LNReader/lnreader-plugins/blob/main/icons/src/coverNotAvailable.jpg?raw=true';
+
 // The module surface LNReader exposes to plugins (src/plugins/pluginManager.ts).
 const modules = Object.freeze({
   'htmlparser2': { Parser },
@@ -22,6 +25,10 @@ const modules = Object.freeze({
   '@libs/defaultCover': { defaultCover },
   '@libs/aes': { gcm },
   '@libs/utils': { utf8ToBytes, bytesToUtf8 },
+  // The plugins repository's own `src/types/constants.ts` (a TS path alias that two multisrc plugins,
+  // novelfire and novelphoenix, still `require` at runtime). Not in LNReader's list, where those
+  // plugins get `undefined` and fail on a novel without a cover.
+  '@/types/constants': { NovelStatus, defaultCover: PLUGIN_REPO_DEFAULT_COVER },
 });
 
 const METHODS = new Set(['popularNovels', 'searchNovels', 'parseNovel', 'parsePage', 'parseChapter', 'resolveUrl']);

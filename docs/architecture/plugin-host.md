@@ -193,7 +193,7 @@ This part is not a choice: it's what existing plugins expect. From `src/plugins/
 - Optional: `parsePage(path, page)`, `resolveUrl(path, isNovel)`, `filters`, `pluginSettings`, `imageRequestInit` (headers for cover images), `webStorageUtilized`, repo-provided `customJS`/`customCSS` (injected into the reader).
 - Filter types: `Text`, `Picker`, `Checkbox`, `Switch`, `XCheckbox` (include/exclude).
 - Setting types: `Text`, `Switch`, `Select`, `CheckboxGroup`.
-- Modules available to `require`: `cheerio`, `htmlparser2`, `dayjs`, `urlencode`, `@libs/fetch` (`fetchApi`, `fetchText`, `fetchProto`), `@libs/storage` (`storage`, `localStorage`, `sessionStorage`), `@libs/novelStatus`, `@libs/filterInputs`, `@libs/defaultCover`, `@libs/isAbsoluteUrl`, `@libs/aes` (`gcm`), `@libs/utils` (`utf8ToBytes`, `bytesToUtf8`).
+- Modules available to `require`: `cheerio`, `htmlparser2`, `dayjs`, `urlencode`, `@libs/fetch` (`fetchApi`, `fetchText`, `fetchProto`), `@libs/storage` (`storage`, `localStorage`, `sessionStorage`), `@libs/novelStatus`, `@libs/filterInputs`, `@libs/defaultCover`, `@libs/isAbsoluteUrl`, `@libs/aes` (`gcm`), `@libs/utils` (`utf8ToBytes`, `bytesToUtf8`), and `@/types/constants` (`NovelStatus`, `defaultCover`; the plugins repository's own TS path alias, which only novelfire and novelphoenix `require`; not in LNReader's list, where they'd get `undefined`). A scan of all 327 plugins in the v3.0.0 index (Nov 10 2026) found no other module outside this list.
 
 ## Compatibility test suite
 
