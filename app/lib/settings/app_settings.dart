@@ -23,7 +23,7 @@ class ReaderSettings {
     this.fullscreen = true,
     this.showProgress = true,
     this.hideNotes = true,
-    this.noteColor,
+    this.accentColor,
   });
 
   final double fontSize;
@@ -57,11 +57,11 @@ class ReaderSettings {
   /// Leave out chapter notes whose markers open them in a popup.
   final bool hideNotes;
 
-  /// Color of footnote markers like [1]; null picks one automatically from
-  /// the background ([autoNoteColor]).
-  final Color? noteColor;
+  /// Accent for note markers like [1] and search highlights; null picks one
+  /// automatically from the background ([autoAccentColor]).
+  final Color? accentColor;
 
-  Color get noteMarkerColor => noteColor ?? autoNoteColor(background, text);
+  Color get accent => accentColor ?? autoAccentColor(background, text);
 
   ReaderSettings copyWith({
     double? fontSize,
@@ -79,8 +79,8 @@ class ReaderSettings {
     bool? fullscreen,
     bool? showProgress,
     bool? hideNotes,
-    Color? noteColor,
-    bool automaticNoteColor = false,
+    Color? accentColor,
+    bool automaticAccent = false,
   }) =>
       ReaderSettings(
         fontSize: fontSize ?? this.fontSize,
@@ -98,7 +98,7 @@ class ReaderSettings {
         fullscreen: fullscreen ?? this.fullscreen,
         showProgress: showProgress ?? this.showProgress,
         hideNotes: hideNotes ?? this.hideNotes,
-        noteColor: automaticNoteColor ? null : noteColor ?? this.noteColor,
+        accentColor: automaticAccent ? null : accentColor ?? this.accentColor,
       );
 
   /// Settings that change how text wraps; changing any of them reflows the
@@ -121,7 +121,7 @@ class ReaderSettings {
         'fullscreen': fullscreen,
         'showProgress': showProgress,
         'hideNotes': hideNotes,
-        'noteColor': noteColor?.toARGB32(),
+        'accentColor': accentColor?.toARGB32(),
       };
 
   static ReaderSettings fromJson(Object? json) {
@@ -146,7 +146,8 @@ class ReaderSettings {
       fullscreen: read('fullscreen', d.fullscreen),
       showProgress: read('showProgress', d.showProgress),
       hideNotes: read('hideNotes', d.hideNotes),
-      noteColor: json['noteColor'] is int ? Color(json['noteColor'] as int) : null,
+      // 'noteColor' before the accent color also covered search highlights.
+      accentColor: switch (json['accentColor'] ?? json['noteColor']) { final int v => Color(v), _ => null },
     );
   }
 }
@@ -166,10 +167,10 @@ enum ReaderTheme {
 }
 
 /// WCAG contrast ratio between two colors (1–21; 4.5+ is comfortable for body text).
-/// A blue that stands out from the text on [background]: light on dark
+/// The automatic accent: a blue that stands out from the text on [background]: light on dark
 /// backgrounds, deep on light ones, with at least 3:1 contrast (the usual
 /// minimum for small accents); else the text color.
-Color autoNoteColor(Color background, Color text) {
+Color autoAccentColor(Color background, Color text) {
   final dark = background.computeLuminance() < 0.3;
   final candidates = dark
       ? const [Color(0xFF8AB4F8), Color(0xFFA8C7FA), Color(0xFFD3E3FD)]

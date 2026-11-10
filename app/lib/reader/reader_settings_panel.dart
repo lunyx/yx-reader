@@ -24,6 +24,8 @@ class ReaderSettingsTabs extends StatelessWidget {
       );
 }
 
+const _defaults = ReaderSettings();
+
 /// How the text looks: colors, font, spacing, what's shown on screen.
 class ReaderDisplaySettings extends StatelessWidget {
   const ReaderDisplaySettings({super.key, required this.settings, required this.onChanged});
@@ -41,7 +43,7 @@ class ReaderDisplaySettings extends StatelessWidget {
             ChoiceChip(
               label: Text(t.label),
               selected: s.background == t.background && s.text == t.text,
-              onSelected: (_) => onChanged(s.copyWith(background: t.background, text: t.text, automaticNoteColor: true)),
+              onSelected: (_) => onChanged(s.copyWith(background: t.background, text: t.text, automaticAccent: true)),
               avatar: CircleAvatar(backgroundColor: t.background, child: Text('A', style: TextStyle(color: t.text, fontSize: 12))),
             ),
         ]),
@@ -49,6 +51,7 @@ class ReaderDisplaySettings extends StatelessWidget {
       _ColorTile(
         label: 'Background',
         color: s.background,
+        onReset: s.background == _defaults.background ? null : () => onChanged(s.copyWith(background: _defaults.background)),
         onTap: () async {
           final c = await pickColor(context, title: 'Background color', initial: s.background, against: s.text, isBackground: true);
           if (c != null) onChanged(s.copyWith(background: c));
@@ -57,6 +60,7 @@ class ReaderDisplaySettings extends StatelessWidget {
       _ColorTile(
         label: 'Text',
         color: s.text,
+        onReset: s.text == _defaults.text ? null : () => onChanged(s.copyWith(text: _defaults.text)),
         trailingNote: 'Contrast ${contrastRatio(s.background, s.text).toStringAsFixed(1)}:1',
         onTap: () async {
           final c = await pickColor(context, title: 'Text color', initial: s.text, against: s.background, isBackground: false);
@@ -64,14 +68,15 @@ class ReaderDisplaySettings extends StatelessWidget {
         },
       ),
       _ColorTile(
-        label: 'Note markers',
-        color: s.noteMarkerColor,
-        trailingNote: '${s.noteColor == null ? 'Automatic' : 'Custom'} · contrast ${contrastRatio(s.background, s.noteMarkerColor).toStringAsFixed(1)}:1',
+        label: 'Accent',
+        color: s.accent,
+        trailingNote: 'Note markers and search highlights · ${s.accentColor == null ? 'automatic' : 'custom'} · contrast ${contrastRatio(s.background, s.accent).toStringAsFixed(1)}:1',
         onTap: () async {
-          final c = await pickColor(context, title: 'Note marker color', initial: s.noteMarkerColor, against: s.background, isBackground: false);
-          if (c != null) onChanged(s.copyWith(noteColor: c));
+          final c = await pickColor(context, title: 'Accent color', initial: s.accent, against: s.background, isBackground: false);
+          if (c != null) onChanged(s.copyWith(accentColor: c));
         },
-        onReset: s.noteColor == null ? null : () => onChanged(s.copyWith(automaticNoteColor: true)),
+        onReset: s.accentColor == null ? null : () => onChanged(s.copyWith(automaticAccent: true)),
+        resetTooltip: 'Automatic',
       ),
       _Slider('Font size', s.fontSize, 12, 32, (v) => onChanged(s.copyWith(fontSize: v)), divisions: 20),
       _Slider('Line height', s.lineHeight, 1.1, 2.4, (v) => onChanged(s.copyWith(lineHeight: v)), divisions: 13),
@@ -122,21 +127,22 @@ class ReaderBehaviorSettings extends StatelessWidget {
 }
 
 class _ColorTile extends StatelessWidget {
-  const _ColorTile({required this.label, required this.color, required this.onTap, this.trailingNote, this.onReset});
+  const _ColorTile({required this.label, required this.color, required this.onTap, this.trailingNote, this.onReset, this.resetTooltip = 'Default'});
   final String label;
   final Color color;
   final VoidCallback onTap;
   final String? trailingNote;
 
-  /// Shown as a reset button when set (e.g. back to an automatic color).
+  /// Shown as a reset button when set (back to the default or automatic color).
   final VoidCallback? onReset;
+  final String resetTooltip;
   @override
   Widget build(BuildContext context) => ListTile(
         title: Text(label),
         subtitle: trailingNote == null ? null : Text(trailingNote!),
         onTap: onTap,
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (onReset != null) IconButton(icon: const Icon(Icons.restart_alt), tooltip: 'Automatic', onPressed: onReset),
+          if (onReset != null) IconButton(icon: const Icon(Icons.restart_alt), tooltip: resetTooltip, onPressed: onReset),
           Container(
             width: 36,
             height: 36,

@@ -934,16 +934,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
 
 /// Inline style of a run; note markers are small, bold and dotted-underlined
 /// so they read as tappable.
-TextStyle _runStyle(TextRun r, TextStyle base, {Color? noteColor}) => TextStyle(
+TextStyle _runStyle(TextRun r, TextStyle base, {Color? accent}) => TextStyle(
       fontWeight: r.bold || r.noteId != null ? FontWeight.bold : null,
       fontStyle: r.italic ? FontStyle.italic : null,
-      color: r.noteId != null ? noteColor : null,
+      color: r.noteId != null ? accent : null,
       decoration: TextDecoration.combine([
         if (r.underline || r.noteId != null) TextDecoration.underline,
         if (r.strike) TextDecoration.lineThrough,
       ]),
       decorationStyle: r.noteId != null ? TextDecorationStyle.dotted : null,
-      decorationColor: r.noteId != null ? noteColor : null,
+      decorationColor: r.noteId != null ? accent : null,
       fontSize: r.sup || r.sub || r.noteId != null ? base.fontSize! * 0.8 : null,
       fontFeatures: [if (r.sup) const FontFeature.superscripts(), if (r.sub) const FontFeature.subscripts()],
     );
@@ -1101,12 +1101,12 @@ class _BlockViewState extends State<_BlockView> {
   /// The block's runs as spans, split where search matches start and end so
   /// matches get a background (the current one stronger).
   List<TextSpan> _spans(TextBlock b) {
-    final noteColor = widget.settings.noteMarkerColor;
+    final accent = widget.settings.accent;
     final marks = widget.highlights;
     final out = <TextSpan>[];
     var offset = 0;
     for (final r in b.runs) {
-      final style = _runStyle(r, widget.style, noteColor: noteColor);
+      final style = _runStyle(r, widget.style, accent: accent);
       final recognizer = r.noteId != null && widget.onNote != null ? _tapNote(r.noteId!) : null;
       final end = offset + r.text.length;
       // Cut points inside this run.
@@ -1121,7 +1121,7 @@ class _BlockViewState extends State<_BlockView> {
         final mark = marks.where((m) => m.$1 <= from && to <= m.$2).firstOrNull;
         out.add(TextSpan(
           text: r.text.substring(from - offset, to - offset),
-          style: mark == null ? style : style.copyWith(backgroundColor: noteColor.withValues(alpha: mark.$3 ? 0.55 : 0.22)),
+          style: mark == null ? style : style.copyWith(backgroundColor: accent.withValues(alpha: mark.$3 ? 0.55 : 0.22)),
           recognizer: recognizer,
         ));
       }

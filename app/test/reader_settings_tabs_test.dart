@@ -31,4 +31,33 @@ void main() {
     expect(settings.disableScrolling, isTrue);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('background, text and accent each reset to their default', (tester) async {
+    tester.view.physicalSize = const Size(360, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var settings = const ReaderSettings(background: Color(0xFF123456), text: Color(0xFFEEEEEE), accentColor: Color(0xFFFF0000));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: StatefulBuilder(
+          builder: (context, setState) => ListView(children: [
+            ReaderDisplaySettings(settings: settings, onChanged: (s) => setState(() => settings = s)),
+          ]),
+        ),
+      ),
+    ));
+    expect(find.byTooltip('Default'), findsNWidgets(2));
+    expect(find.byTooltip('Automatic'), findsOneWidget);
+    await tester.tap(find.byTooltip('Default').first);
+    await tester.pump();
+    expect(settings.background, const ReaderSettings().background);
+    await tester.tap(find.byTooltip('Default'));
+    await tester.pump();
+    expect(settings.text, const ReaderSettings().text);
+    await tester.tap(find.byTooltip('Automatic'));
+    await tester.pump();
+    expect(settings.accentColor, isNull);
+    expect(find.byTooltip('Default'), findsNothing, reason: 'no reset shown when already default');
+    expect(find.text('Accent'), findsOneWidget);
+  });
 }

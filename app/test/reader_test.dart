@@ -161,7 +161,7 @@ void main() {
       });
     }
     const settings = ReaderSettings();
-    expect(marker?.style?.color, settings.noteMarkerColor);
+    expect(marker?.style?.color, settings.accent);
     expect(marker?.style?.color, isNot(settings.text));
 
     await tester.tapOnText(find.textRange.ofSubstring('[1]'));

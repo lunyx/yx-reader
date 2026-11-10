@@ -69,7 +69,7 @@ Added at the user's request, Nov 10 2026: "look for references of a specific nam
 - **Scope:** it searches the **loaded** chapters (the current one and its neighbours), ignoring case. Notes hidden from the text are skipped.
 - **Read text only** (user, Nov 10 2026). Results past the furthest point reached aren't shown, highlighted or reachable, so there are no spoilers and jumping can't mark chapters read or move "Continue". The furthest point is the saved spot in the furthest chapter, or the current position if further, and text on screen counts as read. They're only counted: "2 of 5 · 3 unread", or "Only in unread text (3)".
 - **Order:** results are numbered in reading order, and a new search starts at the first one at or after the current position. With 4 matches before and 8 after, it starts at "5 of 12" (user, Nov 10 2026). ▲/▼ move through them and wrap around.
-- **Display:** every match is highlighted, the current one more strongly, in a tint of the note marker color. Going to a result puts its line at the top.
+- **Display:** every match is highlighted, the current one more strongly, in a tint of the accent color. Going to a result puts its line at the top.
 - **Crossing chapters:** a result in another chapter makes that chapter current, which loads its neighbours. The search re-runs over the new set and keeps the current result.
 - **Later:** a search across all downloaded chapters (a full-text index) belongs with the [reading companion](../ideas/reading-companion.md) idea.
 
@@ -88,7 +88,7 @@ Long lines are hard to read: around 45–75 characters per line is comfortable. 
 ## Display options (user feedback, Nov 9 2026)
 
 - **Chapter progress footer** (on by default): current chapter name, a thin progress line and a percentage, derived from the position anchor (`offset / length`). It updates as you scroll and as soon as a saved position is restored.
-- **Colors:** custom background and text colors (hue/saturation/brightness sliders and hex), with presets as starting points. The picker shows the WCAG contrast ratio and warns below 4.5:1.
+- **Colors:** custom background, text and accent colors (hue/saturation/brightness sliders and hex), with presets as starting points. Each has a reset: background and text to the defaults, the accent to automatic. The picker shows the WCAG contrast ratio and warns below 4.5:1.
 - **Margins:** side margins and top/bottom margins are separate settings. Top/bottom margins shrink the window the text scrolls in (text is clipped at its edges), and tap paging and the current-position logic measure that window. Default 0. The progress footer sits below the bottom margin.
 - **Fullscreen** (on by default): hides the status and navigation bars while reading. Off keeps the text inside the safe area, clear of the bars and camera cutouts, and tints the bars with the reader background.
 
@@ -111,7 +111,7 @@ The cleaner (`app/lib/reader/content.dart`) recognizes both:
 - **Linked notes:** a link with marker-like text ("[1]", "1", "*", "†", "¹") to a block element in the chapter. The note's back-links are dropped.
 - **Plain markers:** "[n]" pairs with the first "[n] …" paragraph after it. It also pairs with an "n. …" or "n) …" paragraph, but only in the notes area at the end of the chapter (trailing note-like paragraphs, ignoring scene breaks and headings), so a numbered list in the story never counts. AllNovelFull's Emperor's Domination ch. 4460 has `[1]` … `<hr><p>1. note ☜</p>`. A trailing back-link glyph (☜ ↩ ^) is dropped from the popup, and a rule right before hidden notes is hidden with them.
 
-Markers are bold, slightly smaller and dotted-underlined, in a **note marker color** (user, Nov 10 2026). The color is automatic by default: a blue suited to the background with at least 3:1 contrast. It can be customized in Display > Note markers, and choosing a theme preset resets it to automatic. Tapping a marker shows the note in a popup in the reader's colors. Taps are forgiving: a tap within the marker's area plus 12 px on every side (at least 44 × 44) opens the note instead of turning the page, nearest marker first. The text layout is unchanged. The popup is at most 60% of the screen tall (520 px wide), and a longer note scrolls inside it. There's deliberately **no jump to the note**: it would show other (later) notes, and the read rule could mark the chapter read.
+Markers are bold, slightly smaller and dotted-underlined, in the reader's **accent color** (user, Nov 10 2026), which search highlights also use. The accent is automatic by default: a blue suited to the background with at least 3:1 contrast. It can be customized in Display > Accent, and choosing a theme preset resets it to automatic. Tapping a marker shows the note in a popup in the reader's colors. Taps are forgiving: a tap within the marker's area plus 12 px on every side (at least 44 × 44) opens the note instead of turning the page, nearest marker first. The text layout is unchanged. The popup is at most 60% of the screen tall (520 px wide), and a longer note scrolls inside it. There's deliberately **no jump to the note**: it would show other (later) notes, and the read rule could mark the chapter read.
 
 **Hiding** ("Hide notes shown in popups", on by default): note blocks are left out of the text only when all hold:
 1. a marker refers to the note

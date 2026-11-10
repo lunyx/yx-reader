@@ -17,19 +17,21 @@ void main() {
     expect(legacy.fontSize, 20);
   });
 
-  test('note markers: automatic color stands out on every preset; custom color saves and resets', () {
+  test('accent (note markers, search highlights): automatic color stands out on every preset; custom saves and resets', () {
     for (final t in ReaderTheme.values) {
-      final c = autoNoteColor(t.background, t.text);
+      final c = autoAccentColor(t.background, t.text);
       expect(contrastRatio(c, t.background), greaterThanOrEqualTo(3), reason: t.label);
       expect(c, isNot(t.text), reason: '${t.label}: a different color from the text');
     }
-    const custom = ReaderSettings(noteColor: Color(0xFFFF8800));
-    expect(ReaderSettings.fromJson(custom.toJson()).noteColor, const Color(0xFFFF8800));
-    expect(custom.noteMarkerColor, const Color(0xFFFF8800));
-    final auto = custom.copyWith(automaticNoteColor: true);
-    expect(auto.noteColor, isNull);
-    expect(auto.noteMarkerColor, autoNoteColor(auto.background, auto.text));
-    expect(ReaderSettings.fromJson(auto.toJson()).noteColor, isNull);
+    const custom = ReaderSettings(accentColor: Color(0xFFFF8800));
+    expect(ReaderSettings.fromJson(custom.toJson()).accentColor, const Color(0xFFFF8800));
+    expect(custom.accent, const Color(0xFFFF8800));
+    final auto = custom.copyWith(automaticAccent: true);
+    expect(auto.accentColor, isNull);
+    expect(auto.accent, autoAccentColor(auto.background, auto.text));
+    expect(ReaderSettings.fromJson(auto.toJson()).accentColor, isNull);
+    expect(ReaderSettings.fromJson({'noteColor': 0xFF00AA00}).accentColor, const Color(0xFF00AA00),
+        reason: 'saved before it was renamed accent');
   });
 
   test('contrast ratio', () {
