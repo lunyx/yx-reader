@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/cloudflare_solver.dart' show solverSettingKey;
 import '../core/services.dart';
 
 enum AppThemeMode { system, light, dark, amoled }
@@ -304,3 +305,14 @@ final librarySortProvider = StreamProvider<LibrarySort>(
 
 Future<void> saveLibrarySort(WidgetRef ref, LibrarySort s) =>
     ref.read(servicesProvider).db.settingsDao.setSetting(librarySortKey, s.toJson());
+
+/// The address of the Cloudflare solver (a Byparr server), or null when off.
+final solverUrlProvider = StreamProvider<String?>((ref) => ref
+    .watch(servicesProvider)
+    .db
+    .settingsDao
+    .watchSetting(solverSettingKey)
+    .map((v) => v is Map && (v['url'] as String?)?.trim().isNotEmpty == true ? (v['url'] as String).trim() : null));
+
+Future<void> saveSolverUrl(WidgetRef ref, String? url) =>
+    ref.read(servicesProvider).db.settingsDao.setSetting(solverSettingKey, {'url': url?.trim() ?? ''});

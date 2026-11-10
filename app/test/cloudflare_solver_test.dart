@@ -1,0 +1,139 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yx_reader/core/cloudflare_solver.dart';
+
+/// A stand-in for a Byparr server.
+class FakeByparr {
+  FakeByparr._(this._server);
+  final HttpServer _server;
+  String get url => 'http://127.0.0.1:${_server.port}';
+  var active = 0, peak = 0, calls = 0;
+  Duration delay = Duration.zero;
+  Map<String, Object?> Function(Map<String, dynamic> request)? answer;
+
+  static Future<FakeByparr> start() async {
+    final s = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final f = FakeByparr._(s);
+    s.listen((r) async {
+      if (r.uri.path == '/health') {
+        r.response
+          ..headers.contentType = ContentType.json
+          ..write('{"msg":"Byparr is working!","version":"3.0.4"}');
+        await r.response.close();
+        return;
+      }
+      f.calls++;
+      f.active++;
+      if (f.active > f.peak) f.peak = f.active;
+      final request = jsonDecode(await utf8.decoder.bind(r).join()) as Map<String, dynamic>;
+      await Future<void>.delayed(f.delay);
+      final reply = f.answer?.call(request) ??
+          {
+            'status': 'ok',
+            'message': 'Success',
+            'solution': {
+              'url': request['url'],
+              'status': 200,
+              'headers': {'content-type': 'application/json', 'content-length': '999', 'x-other': 'y'},
+              'response': '<html><head></head><body><pre>{\n  &quot;a&quot;: &quot;x &amp; y&quot;\n}</pre></body></html>',
+            },
+          };
+      r.response
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode(reply));
+      await r.response.close();
+      f.active--;
+    });
+    return f;
+  }
+
+  Future<void> close() => _server.close(force: true);
+}
+
+void main() {
+  late FakeByparr byparr;
+  setUp(() async => byparr = await FakeByparr.start());
+  tearDown(() => byparr.close());
+
+  CloudflareSolver solver({String? url, int max = 3, DateTime Function()? now}) =>
+      CloudflareSolver(baseUrl: () async => url ?? byparr.url, maxConcurrent: max, now: now, requestTimeout: const Duration(seconds: 5));
+
+  test('unwrapBrowserText: a viewer page around JSON or text becomes the original text; real HTML is left alone', () {
+    const wrapped = '<html><head><link rel="stylesheet" href="x.css"></head><body><pre>{\n  "a": "&lt;b&gt; &amp; c"\n}</pre></body></html>';
+    expect(unwrapBrowserText(wrapped, contentType: 'application/json'), '{\n  "a": "<b> & c"\n}');
+    expect(unwrapBrowserText(wrapped, contentType: 'text/html; charset=utf-8'), wrapped, reason: 'a real HTML page');
+    expect(unwrapBrowserText(wrapped), wrapped, reason: 'type unknown: leave it');
+    expect(unwrapBrowserText('plain', contentType: 'application/json'), 'plain');
+  });
+
+  test('a solved page comes back as a response: status, unwrapped JSON body, headers without the stale length', () async {
+    final r = await solver().solve(Uri.parse('https://site.example/api?q=1'));
+    expect(r!.status, 200);
+    expect(utf8.decode(r.body), '{\n  "a": "x & y"\n}');
+    expect(r.headers['content-type'], 'application/json');
+    expect(r.headers['x-other'], 'y');
+    expect(r.headers.containsKey('content-length'), isFalse);
+  });
+
+  test('the request asks for a GET of the exact URL', () async {
+    Map<String, dynamic>? seen;
+    byparr.answer = (req) {
+      seen = req;
+      return {'status': 'ok', 'solution': {'url': req['url'], 'status': 200, 'headers': {}, 'response': 'x'}};
+    };
+    await solver().solve(Uri.parse('https://site.example/a?b=c'));
+    expect(seen!['cmd'], 'request.get');
+    expect(seen!['url'], 'https://site.example/a?b=c');
+  });
+
+  test('no address set: nothing is asked', () async {
+    final s = CloudflareSolver(baseUrl: () async => '  ');
+    expect(await s.solve(Uri.parse('https://x/')), isNull);
+    expect(byparr.calls, 0);
+  });
+
+  test('the solver reporting an error is thrown with its message', () async {
+    byparr.answer = (_) => {'status': 'error', 'message': 'Timeout solving'};
+    await expectLater(solver().solve(Uri.parse('https://x/')), throwsA(isA<StateError>().having((e) => e.message, 'message', contains('Timeout solving'))));
+  });
+
+  test('unreachable: the failure is thrown once, then it is not tried again until the backoff passes', () async {
+    final closed = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = closed.port;
+    await closed.close();
+    var now = DateTime(2026, 11, 10, 12);
+    final s = solver(url: 'http://127.0.0.1:$port', now: () => now);
+    await expectLater(s.solve(Uri.parse('https://x/')), throwsA(isA<StateError>()));
+    expect(await s.solve(Uri.parse('https://x/')), isNull, reason: 'backing off: no wait for another failure');
+    now = now.add(const Duration(seconds: 61));
+    await expectLater(s.solve(Uri.parse('https://x/')), throwsA(isA<StateError>()), reason: 'tried again after the backoff');
+  });
+
+  test('at most the allowed number of solves run at once; the rest wait their turn', () async {
+    byparr.delay = const Duration(milliseconds: 150);
+    final s = solver(max: 2);
+    final results = await Future.wait([for (var i = 0; i < 6; i++) s.solve(Uri.parse('https://x/$i'))]);
+    expect(results.every((r) => r != null), isTrue);
+    expect(byparr.peak, 2);
+    expect(byparr.calls, 6);
+  });
+
+  test('the test button: the version of a Byparr server, a clear error otherwise', () async {
+    expect(await CloudflareSolver.check(byparr.url), 'Byparr 3.0.4');
+    expect(await CloudflareSolver.check('${byparr.url}/'), 'Byparr 3.0.4', reason: 'a trailing slash is fine');
+    await expectLater(CloudflareSolver.check(''), throwsA(isA<StateError>()));
+    final closed = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = closed.port;
+    await closed.close();
+    await expectLater(CloudflareSolver.check('http://127.0.0.1:$port'), throwsA(isA<StateError>()));
+  });
+
+  test('addresses are normalized: scheme added, trailing slashes dropped', () {
+    expect(CloudflareSolver.normalize('byparr.home.luo.us'), 'http://byparr.home.luo.us');
+    expect(CloudflareSolver.normalize(' http://x:8191/// '), 'http://x:8191');
+    expect(CloudflareSolver.normalize(''), isNull);
+    expect(CloudflareSolver.normalize(null), isNull);
+  });
+}

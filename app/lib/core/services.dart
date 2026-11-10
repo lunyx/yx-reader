@@ -12,6 +12,7 @@ import '../novel/download_queue.dart';
 import '../novel/novel_service.dart';
 import 'activity_notification.dart';
 import 'app_log.dart';
+import 'cloudflare_solver.dart';
 import 'cover_cache.dart';
 import 'keep_alive.dart';
 import 'storage_manager.dart';
@@ -80,7 +81,12 @@ class AppServices {
   }) async {
     final appLog = log ?? AppLog();
     final challenges = StreamController<CloudflareChallenge>.broadcast();
+    final solver = CloudflareSolver(baseUrl: () async {
+      final v = await db.settingsDao.getSetting(solverSettingKey);
+      return v is Map ? v['url'] as String? : null;
+    });
     final http = PluginHttpClient(
+      solver: solver.solve,
       cookies: cookies,
       userAgent: defaultUserAgent,
       onChallenge: (c) {
@@ -93,8 +99,10 @@ class AppServices {
         if (e.error != null) {
           appLog.warn(LogSource.network, '$who${e.method} ${e.url} failed after $ms ms', details: e.error);
         } else {
-          final level = (e.status ?? 0) >= 400 ? LogLevel.warn : LogLevel.debug;
-          appLog.add(level, LogSource.network, '$who${e.method} ${e.url} → ${e.status} in $ms ms, ${e.bytes} bytes');
+          final level = (e.status ?? 0) >= 400 || e.note != null ? LogLevel.warn : LogLevel.debug;
+          final cookies = e.cookieNames.isEmpty ? '' : ', cookies sent: ${e.cookieNames.join(', ')}';
+          final note = e.note == null ? '' : ' (${e.note})';
+          appLog.add(level, LogSource.network, '$who${e.method} ${e.url} → ${e.status} in $ms ms, ${e.bytes} bytes$cookies$note');
         }
       },
     );

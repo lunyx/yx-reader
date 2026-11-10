@@ -24,6 +24,8 @@ class HttpLogEntry {
     this.status,
     this.bytes,
     this.error,
+    this.cookieNames = const [],
+    this.note,
   });
   final String? pluginId;
   final String method;
@@ -32,6 +34,12 @@ class HttpLogEntry {
   final int? status;
   final int? bytes;
   final String? error;
+
+  /// Names (never values) of the cookies sent, to see whether a clearance cookie went along.
+  final List<String> cookieNames;
+
+  /// Extra context: a Cloudflare challenge with its headers, or that a solver answered.
+  final String? note;
 }
 
 /// The connection died before a response arrived (retryable for safe requests).
@@ -56,6 +64,10 @@ class CloudflareChallenge {
   final Uri url;
 }
 
+/// Answers a request that Cloudflare blocked (e.g. through a Byparr/FlareSolverr
+/// server), or returns null when it can't. Only GET requests are offered.
+typedef ChallengeSolver = Future<BridgeResponse?> Function(Uri url);
+
 /// HTTP for plugin requests: shared cookies, the app's user agent, session
 /// headers, per-host limits, manual redirects (so cookies and session headers
 /// are re-evaluated per host), timeouts and Cloudflare detection.
@@ -71,6 +83,7 @@ class PluginHttpClient {
     this.maxRedirects = 8,
     this.onChallenge,
     this.onLog,
+    this.solver,
   }) : _client = _configure(client ?? HttpClient(), connectTimeout);
 
   // Mobile networks silently drop idle connections, and a dropped one can't be
@@ -111,6 +124,10 @@ class PluginHttpClient {
   final int maxRedirects;
   final void Function(CloudflareChallenge)? onChallenge;
 
+  /// Tried when a GET is blocked by a Cloudflare check; if it answers, that
+  /// answer is the response and no challenge is reported.
+  final ChallengeSolver? solver;
+
   /// Called for every request hop (including redirects and failures).
   final void Function(HttpLogEntry)? onLog;
   HttpClient _client;
@@ -134,9 +151,10 @@ class PluginHttpClient {
       final hopHeaders = headers;
       final hopUrl = url, hopMethod = method;
       final sw = Stopwatch()..start();
+      final sent = <String>[];
       BridgeResponse response;
       try {
-        response = await _hop(pluginId, url, method, hopHeaders, body, extraHeadersFor);
+        response = await _hop(pluginId, url, method, hopHeaders, body, extraHeadersFor, sent: sent);
       } on _ConnectionLost catch (e) {
         // A reused connection had died (common on mobile networks). Safe
         // requests are retried once on a fresh connection, as browsers do.
@@ -148,7 +166,7 @@ class PluginHttpClient {
           ..reset()
           ..start();
         try {
-          response = await _hop(pluginId, url, method, hopHeaders, body, extraHeadersFor, fresh: true);
+          response = await _hop(pluginId, url, method, hopHeaders, body, extraHeadersFor, fresh: true, sent: sent);
         } catch (e) {
           onLog?.call(HttpLogEntry(pluginId: pluginId, method: hopMethod, url: hopUrl, duration: sw.elapsed, error: '$e'));
           throw e is _ConnectionLost ? NetworkFailure(e.message) : e;
@@ -157,12 +175,27 @@ class PluginHttpClient {
         onLog?.call(HttpLogEntry(pluginId: pluginId, method: hopMethod, url: hopUrl, duration: sw.elapsed, error: '$e'));
         rethrow;
       }
-      onLog?.call(HttpLogEntry(
-          pluginId: pluginId, method: hopMethod, url: hopUrl, duration: sw.elapsed, status: response.status, bytes: response.body.length));
       final location = response.headers['location'];
       final isRedirect = const {301, 302, 303, 307, 308}.contains(response.status) && location != null;
+      final challenged = (!isRedirect || !request.followRedirects) && _isChallenge(response);
+      onLog?.call(HttpLogEntry(
+        pluginId: pluginId,
+        method: hopMethod,
+        url: hopUrl,
+        duration: sw.elapsed,
+        status: response.status,
+        bytes: response.body.length,
+        cookieNames: sent,
+        note: challenged
+            ? 'Cloudflare challenge (cf-mitigated: ${response.headers['cf-mitigated'] ?? '-'}, server: ${response.headers['server'] ?? '-'})'
+            : null,
+      ));
       if (!isRedirect || !request.followRedirects) {
-        _detectChallenge(pluginId, url, response);
+        if (challenged) {
+          final solved = hopMethod == 'GET' && solver != null ? await _solve(pluginId, hopUrl) : null;
+          if (solved != null) return solved;
+          onChallenge?.call(CloudflareChallenge(pluginId, url));
+        }
         return BridgeResponse(
           status: response.status,
           statusText: response.statusText,
@@ -195,11 +228,11 @@ class PluginHttpClient {
   /// One request, retried after [notSentRetryDelays] while it fails before
   /// anything was sent.
   Future<BridgeResponse> _hop(String? pluginId, Uri url, String method, Map<String, String> headers, Uint8List? body,
-      Future<Map<String, String>> Function(Uri url)? extraHeadersFor, {bool fresh = false}) async {
+      Future<Map<String, String>> Function(Uri url)? extraHeadersFor, {bool fresh = false, List<String>? sent}) async {
     for (var attempt = 0;; attempt++) {
       final sw = Stopwatch()..start();
       try {
-        return await _once(url, method, headers, body, extraHeadersFor, fresh: fresh);
+        return await _once(url, method, headers, body, extraHeadersFor, fresh: fresh, sent: sent);
       } on _NotSent catch (e) {
         if (attempt >= notSentRetryDelays.length) throw NetworkFailure(e.message);
         final wait = notSentRetryDelays[attempt];
@@ -211,7 +244,7 @@ class PluginHttpClient {
   }
 
   Future<BridgeResponse> _once(Uri url, String method, Map<String, String> pluginHeaders, Uint8List? body,
-      Future<Map<String, String>> Function(Uri url)? extraHeadersFor, {bool fresh = false}) async {
+      Future<Map<String, String>> Function(Uri url)? extraHeadersFor, {bool fresh = false, List<String>? sent}) async {
     try {
       final HttpClientRequest req;
       try {
@@ -239,6 +272,10 @@ class PluginHttpClient {
         final fromJar = jar.map((c) => '${c.name}=${c.value}').join('; ');
         headers['cookie'] = headers.containsKey('cookie') ? '${headers['cookie']}; $fromJar' : fromJar;
       }
+      sent?.addAll([
+        for (final part in (headers['cookie'] ?? '').split(';'))
+          if (part.contains('=')) part.substring(0, part.indexOf('=')).trim(),
+      ]);
       headers.forEach(req.headers.set);
       req.headers.set(HttpHeaders.acceptEncodingHeader, 'gzip, deflate');
       if (body != null && body.isNotEmpty) {
@@ -294,11 +331,34 @@ class PluginHttpClient {
     }
   }
 
-  void _detectChallenge(String? pluginId, Uri url, BridgeResponse r) {
-    if (onChallenge == null || (r.status != 403 && r.status != 503)) return;
+  /// The response looks like a Cloudflare challenge.
+  bool _isChallenge(BridgeResponse r) {
+    if (onChallenge == null && solver == null) return false;
+    if (r.status != 403 && r.status != 503) return false;
     final mitigated = r.headers['cf-mitigated']?.contains('challenge') ?? false;
     final server = r.headers['server']?.toLowerCase().contains('cloudflare') ?? false;
-    if (mitigated || (server && _looksLikeChallenge(r.body))) onChallenge!(CloudflareChallenge(pluginId, url));
+    return mitigated || (server && _looksLikeChallenge(r.body));
+  }
+
+  /// Asks the solver; any failure just means "not solved".
+  Future<BridgeResponse?> _solve(String? pluginId, Uri url) async {
+    final sw = Stopwatch()..start();
+    try {
+      final r = await solver!(url);
+      onLog?.call(HttpLogEntry(
+        pluginId: pluginId,
+        method: 'GET',
+        url: url,
+        duration: sw.elapsed,
+        status: r?.status,
+        bytes: r?.body.length,
+        note: r == null ? 'solver did not answer' : 'answered by the Cloudflare solver',
+      ));
+      return r;
+    } catch (e) {
+      onLog?.call(HttpLogEntry(pluginId: pluginId, method: 'GET', url: url, duration: sw.elapsed, error: 'solver failed: $e'));
+      return null;
+    }
   }
 
   static bool _looksLikeChallenge(Uint8List body) {

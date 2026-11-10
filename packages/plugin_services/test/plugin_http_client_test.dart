@@ -142,6 +142,72 @@ void main() {
     await expectLater(client.send(get('http://127.0.0.1:$port/')), throwsA(isA<NetworkFailure>()));
   });
 
+  group('Cloudflare solver', () {
+    void blocked() => server.routes['/cf'] = (r) async {
+          r.response.statusCode = 403;
+          r.response.headers.set('cf-mitigated', 'challenge');
+          r.response.write('<title>Just a moment...</title>');
+        };
+
+    PluginHttpClient withSolver(ChallengeSolver solver, List<HttpLogEntry> logs) => PluginHttpClient(
+          cookies: MemoryCookieStore(),
+          userAgent: () => 'YxReader-Test/1.0',
+          onChallenge: challenges.add,
+          onLog: logs.add,
+          solver: solver,
+        );
+
+    test('a blocked GET is answered by the solver: no challenge is reported', () async {
+      blocked();
+      final logs = <HttpLogEntry>[];
+      final c = withSolver((url) async => BridgeResponse(status: 200, url: url.toString(), body: Uint8List.fromList(utf8.encode('real page'))), logs);
+      addTearDown(c.close);
+      final res = await c.send(get(server.url('/cf')), pluginId: 'p');
+      expect(res.status, 200);
+      expect(utf8.decode(res.body), 'real page');
+      expect(challenges, isEmpty, reason: 'solved, nothing for the user to do');
+      expect(logs.any((l) => l.note == 'answered by the Cloudflare solver'), isTrue);
+      expect(logs.first.note, contains('Cloudflare challenge'), reason: 'the challenge itself is logged with its headers');
+    });
+
+    test('POST is never sent to the solver; a solver that cannot answer or fails leaves the original response and the challenge', () async {
+      blocked();
+      var asked = 0;
+      final logs = <HttpLogEntry>[];
+      final c = withSolver((url) async {
+        asked++;
+        return null;
+      }, logs);
+      addTearDown(c.close);
+      final post = await c.send(BridgeRequest(url: server.url('/cf'), method: 'POST', headers: const {}, body: Uint8List.fromList([1])), pluginId: 'p');
+      expect(post.status, 403);
+      expect(asked, 0);
+      expect(challenges.length, 1);
+
+      final res = await c.send(get(server.url('/cf')), pluginId: 'p');
+      expect(asked, 1);
+      expect(res.status, 403, reason: 'the plugin still gets the original response');
+      expect(challenges.length, 2);
+
+      final broken = withSolver((url) async => throw StateError('down'), logs);
+      addTearDown(broken.close);
+      expect((await broken.send(get(server.url('/cf')))).status, 403);
+      expect(logs.any((l) => '${l.error}'.contains('solver failed')), isTrue);
+    });
+  });
+
+  test('the log names the cookies sent, never their values', () async {
+    server.routes['/login'] = (r) async => r.response.cookies.add(Cookie('cf_clearance', 'secret-value')..path = '/');
+    server.routes['/me'] = (r) async => r.response.write('ok');
+    final logs = <HttpLogEntry>[];
+    final c = PluginHttpClient(cookies: MemoryCookieStore(), userAgent: () => 'x', onLog: logs.add);
+    addTearDown(c.close);
+    await c.send(get(server.url('/login')));
+    await c.send(get(server.url('/me')));
+    expect(logs[0].cookieNames, isEmpty);
+    expect(logs[1].cookieNames, ['cf_clearance']);
+  });
+
   test('cookies with values dart:io rejects still work (quotes, commas, spaces)', () async {
     server.routes['/set'] = (r) async {
       r.response.headers.add('set-cookie', 'weird="a b,c"; Path=/');

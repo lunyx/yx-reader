@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/app_info.dart';
+import '../core/cloudflare_solver.dart';
 import '../core/services.dart';
 import 'app_settings.dart';
 
@@ -79,6 +80,19 @@ class SettingsScreen extends ConsumerWidget {
           value: updates.skipNotStarted,
           onChanged: (v) => saveUpdateSettings(ref, updates.copyWith(skipNotStarted: v)),
         ),
+        const _Section('Network'),
+        ListTile(
+          title: const Text('Cloudflare solver'),
+          subtitle: Text(ref.watch(solverUrlProvider).value ?? 'Off. A Byparr server that fetches pages Cloudflare blocks.'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () async {
+            final url = await showDialog<String>(
+              context: context,
+              builder: (_) => _SolverDialog(initial: ref.read(solverUrlProvider).value ?? ''),
+            );
+            if (url != null) await saveSolverUrl(ref, url);
+          },
+        ),
         const _Section('About'),
         ListTile(
           title: const Text('yx reader'),
@@ -122,5 +136,75 @@ class _Section extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
         child: Text(title, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary)),
+      );
+}
+
+/// Sets the Cloudflare solver's address, with a test against its health check.
+class _SolverDialog extends StatefulWidget {
+  const _SolverDialog({required this.initial});
+  final String initial;
+
+  @override
+  State<_SolverDialog> createState() => _SolverDialogState();
+}
+
+class _SolverDialogState extends State<_SolverDialog> {
+  late final _controller = TextEditingController(text: widget.initial);
+  String? _result;
+  var _ok = false;
+  var _testing = false;
+
+  Future<void> _test() async {
+    setState(() {
+      _testing = true;
+      _result = null;
+    });
+    try {
+      final what = await CloudflareSolver.check(_controller.text);
+      if (mounted) {
+        setState(() {
+          _ok = true;
+          _result = what;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _ok = false;
+          _result = e is StateError ? e.message : '$e';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Cloudflare solver'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('When a site blocks a request with a Cloudflare check, the page is fetched through this Byparr server instead. Only GET requests can be sent.'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(hintText: 'http://byparr.example.com', border: OutlineInputBorder()),
+          ),
+          if (_result != null) ...[
+            const SizedBox(height: 8),
+            Text(_result!, style: TextStyle(color: _ok ? null : Theme.of(context).colorScheme.error)),
+          ],
+        ]),
+        actions: [
+          TextButton(onPressed: _testing ? null : _test, child: Text(_testing ? 'Testing…' : 'Test')),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, _controller.text.trim()), child: const Text('Save')),
+        ],
       );
 }
