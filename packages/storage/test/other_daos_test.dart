@@ -78,6 +78,24 @@ void main() {
     expect((await d.oldestReadDownloads(10)).map((r) => r.chapterPath), ['/1']);
   });
 
+  test('downloads: usage per novel (largest first) and downloads of read chapters', () async {
+    final d = env.db.downloadsDao;
+    final lib = env.db.libraryDao;
+    final a = await lib.upsertNovel(novelInput('/a'));
+    final b = await lib.upsertNovel(novelInput('/b'));
+    Future<void> rec(String novel, String path, DownloadOrigin o, int size) =>
+        d.recordDownload(novelId: novel, chapterPath: path, filePath: '$novel$path', sizeBytes: size, origin: o);
+    await rec(a, '/1', DownloadOrigin.manual, 100);
+    await rec(a, '/2', DownloadOrigin.read, 50);
+    await rec(b, '/1', DownloadOrigin.read, 500);
+    final usage = await d.usageByNovel();
+    expect(usage.map((u) => (u.novelId, u.chapters, u.bytes, u.manualChapters)), [(b, 1, 500, 0), (a, 2, 150, 1)]);
+
+    await lib.setRead(a, ['/1'], read: true);
+    await lib.setRead(b, ['/2'], read: true); // not downloaded
+    expect((await d.downloadsOfReadChapters()).map((r) => (r.novelId, r.chapterPath)), [(a, '/1')]);
+  });
+
   test('plugin storage, web storage and site sessions', () async {
     final p = env.db.pluginDataDao;
     await p.writeStorage('wuxiaworld', {'a': '{"value":1}', 'b': '{"value":2}'});

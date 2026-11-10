@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/services.dart';
 import 'app_settings.dart';
 import 'log_screen.dart';
+import 'storage_screen.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -36,6 +37,12 @@ class SettingsScreen extends ConsumerWidget {
           subtitle: const Text('Keeps opened chapters for offline reading'),
           value: reader.saveChaptersAsRead,
           onChanged: (v) => save(reader.copyWith(saveChaptersAsRead: v)),
+        ),
+        ListTile(
+          title: const Text('Storage'),
+          subtitle: const Text('Space used, limits and cleanup'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const StorageScreen())),
         ),
         // Debugging always stays last.
         const _Section('Debugging'),

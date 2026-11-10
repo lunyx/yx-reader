@@ -84,6 +84,29 @@ class CoverCache {
     return jpeg || png || gif || webp;
   }
 
+  /// Bytes used by cached covers.
+  Future<int> sizeBytes() async {
+    if (!await dir.exists()) return 0;
+    var total = 0;
+    await for (final e in dir.list()) {
+      if (e is File) total += await e.length();
+    }
+    return total;
+  }
+
+  /// Deletes every cached cover (they're downloaded again when shown).
+  Future<void> clear() async {
+    _present.clear();
+    if (!await dir.exists()) return;
+    await for (final e in dir.list()) {
+      try {
+        await e.delete();
+      } on FileSystemException {
+        // In use or already gone.
+      }
+    }
+  }
+
   /// Deletes least recently used covers until the cache fits [maxBytes].
   Future<void> trim() async {
     if (!await dir.exists()) return;

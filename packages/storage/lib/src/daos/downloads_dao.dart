@@ -1,13 +1,25 @@
 import 'package:drift/drift.dart';
 
 import '../database.dart';
+import '../tables/library.dart';
 import '../tables/local.dart';
 
 part 'downloads_dao.g.dart';
 
+/// Downloaded chapters of one novel, for the storage screen.
+typedef NovelDownloadUsage = ({
+  String novelId,
+  String name,
+  String pluginId,
+  String path,
+  int chapters,
+  int bytes,
+  int manualChapters,
+});
+
 /// Index of downloaded chapter files. The files themselves are managed by the
 /// app's download service.
-@DriftAccessor(tables: [Download])
+@DriftAccessor(tables: [Download, Novel, ChapterState])
 class DownloadsDao extends DatabaseAccessor<AppDatabase> with _$DownloadsDaoMixin {
   DownloadsDao(super.db);
 
@@ -63,4 +75,31 @@ class DownloadsDao extends DatabaseAccessor<AppDatabase> with _$DownloadsDaoMixi
       .get();
 
   Future<List<DownloadRow>> allDownloads() => select(download).get();
+
+  /// Per-novel download counts and sizes, largest first.
+  Future<List<NovelDownloadUsage>> usageByNovel() => customSelect(
+        'SELECT d.novel_id, COALESCE(n.custom_name, n.name) AS name, n.plugin_id, n.path, '
+        'COUNT(*) AS chapters, SUM(d.size_bytes) AS bytes, '
+        "SUM(CASE WHEN d.origin = 'manual' THEN 1 ELSE 0 END) AS manual_chapters "
+        'FROM download d JOIN novel n ON n.id = d.novel_id '
+        'GROUP BY d.novel_id ORDER BY bytes DESC',
+        readsFrom: {download, novel},
+      )
+          .map((r) => (
+                novelId: r.read<String>('novel_id'),
+                name: r.read<String>('name'),
+                pluginId: r.read<String>('plugin_id'),
+                path: r.read<String>('path'),
+                chapters: r.read<int>('chapters'),
+                bytes: r.read<int>('bytes'),
+                manualChapters: r.read<int>('manual_chapters'),
+              ))
+          .get();
+
+  /// Downloads (manual or saved as read) of chapters marked read.
+  Future<List<DownloadRow>> downloadsOfReadChapters() => customSelect(
+        'SELECT d.* FROM download d JOIN chapter_state s '
+        'ON s.novel_id = d.novel_id AND s.chapter_path = d.chapter_path WHERE s.read = 1',
+        readsFrom: {download, chapterState},
+      ).asyncMap((r) => download.mapFromRow(r)).get();
 }

@@ -6,6 +6,7 @@ part of 'downloads_dao.dart';
 mixin _$DownloadsDaoMixin on DatabaseAccessor<AppDatabase> {
   $NovelTable get novel => attachedDatabase.novel;
   $DownloadTable get download => attachedDatabase.download;
+  $ChapterStateTable get chapterState => attachedDatabase.chapterState;
   DownloadsDaoManager get managers => DownloadsDaoManager(this);
 }
 
@@ -16,4 +17,6 @@ class DownloadsDaoManager {
       $$NovelTableTableManager(_db.attachedDatabase, _db.novel);
   $$DownloadTableTableManager get download =>
       $$DownloadTableTableManager(_db.attachedDatabase, _db.download);
+  $$ChapterStateTableTableManager get chapterState =>
+      $$ChapterStateTableTableManager(_db.attachedDatabase, _db.chapterState);
 }

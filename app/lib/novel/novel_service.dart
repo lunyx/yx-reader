@@ -15,6 +15,9 @@ class NovelService {
   final PluginManager plugins;
   final Directory downloadsDir;
 
+  /// Called after a chapter is saved as read (the storage limit is enforced there).
+  void Function()? onSavedAsRead;
+
   PluginHost get _host => plugins.host;
 
   /// The stored novel for a source path, fetching it first if it's new.
@@ -80,7 +83,10 @@ class NovelService {
     }
     await plugins.ensureLoaded(novel.pluginId);
     final html = await _host.parseChapter(novel.pluginId, chapterPath);
-    if (saveAsRead) await saveChapter(novel.id, chapterPath, html, DownloadOrigin.read);
+    if (saveAsRead) {
+      await saveChapter(novel.id, chapterPath, html, DownloadOrigin.read);
+      onSavedAsRead?.call();
+    }
     return html;
   }
 

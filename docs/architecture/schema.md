@@ -192,5 +192,5 @@ CREATE TABLE site_session (
   - Delete novels that were never added to the library and have no reading state (browse-only cache), once untouched for 30 days.
   - Drop the cached chapter list of non-library novels not opened for 30 days. It's re-fetched if they're opened again.
   - Remove download files with no `download` row, and vice versa.
-  - If the user sets a storage limit for saved-as-read chapters, evict the oldest `origin = 'read'` files first. Manual downloads are never removed automatically.
+  - If the user sets a storage limit for saved-as-read chapters, evict the oldest `origin = 'read'` files first. Manual downloads are never removed automatically. Implemented in `app/lib/core/storage_manager.dart`: enforced at startup cleanup and after saves (at most once a minute); stray files are only removed when older than 10 minutes, so a save in progress is safe.
   - Tombstones are kept for now; they get purged once sync exists and the server has confirmed them.

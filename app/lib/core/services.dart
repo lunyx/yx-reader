@@ -13,6 +13,7 @@ import '../novel/novel_service.dart';
 import 'app_log.dart';
 import 'cover_cache.dart';
 import 'keep_alive.dart';
+import 'storage_manager.dart';
 import '../sources/plugin_manager.dart';
 import 'user_agent.dart';
 import 'webview_cookie_store.dart';
@@ -21,7 +22,7 @@ export 'package:plugin_services/plugin_services.dart' show CookieStore, MemoryCo
 
 /// Everything long-lived, created once at startup.
 class AppServices {
-  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this._downloadNotification, this.keepAlive);
+  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this._downloadNotification, this.keepAlive, this.storage);
 
   final AppDatabase db;
   final PluginHost host;
@@ -47,12 +48,17 @@ class AppServices {
   /// Background keep-alive and notifications (taps open routes in the app).
   final BackgroundKeepAlive keepAlive;
 
+  /// Disk usage and cleanup (Settings > Storage).
+  final StorageManager storage;
+
   String get userAgent => defaultUserAgent();
 
   static Future<AppServices> start() async {
     final dataDir = await getApplicationSupportDirectory();
+    final dbFile = File('${dataDir.path}/yx_reader.db');
     return create(
-      db: AppDatabase.open(File('${dataDir.path}/yx_reader.db')),
+      db: AppDatabase.open(dbFile),
+      databaseFile: dbFile,
       dataDir: dataDir,
       cookies: WebViewCookieStore(),
     );
@@ -63,6 +69,7 @@ class AppServices {
     required AppDatabase db,
     required Directory dataDir,
     required CookieStore cookies,
+    File? databaseFile,
     bool scheduleCleanup = true,
     AppLog? log,
     BackgroundKeepAlive? keepAlive,
@@ -108,18 +115,26 @@ class AppServices {
     final downloadNotification = DownloadNotification(downloads, alive, appLog);
     final covers = CoverCache(dir: Directory('${dataDir.path}/covers'), http: http);
     await covers.warm();
+    final storage = StorageManager(db: db, novels: novels, covers: covers, databaseFile: databaseFile, log: appLog);
+    novels.onSavedAsRead = storage.noteSaved;
     if ((await db.sourcesDao.watchRepositories().first).isEmpty) {
       await db.sourcesDao.addRepository(PluginManager.officialRepository);
     }
     if (scheduleCleanup) {
       // Background cleanup shortly after start (see docs/architecture/schema.md).
-      Timer(const Duration(minutes: 1), () {
-        db.maintenanceDao.cleanUp();
-        covers.trim();
+      Timer(const Duration(minutes: 1), () async {
+        try {
+          await db.maintenanceDao.cleanUp();
+          await covers.trim();
+          await storage.cleanOrphans();
+          await storage.enforceSavedLimit();
+        } catch (e, st) {
+          appLog.error(LogSource.app, 'Background cleanup failed', error: e, stack: st);
+        }
       });
     }
     appLog.info(LogSource.app, 'Started');
-    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, downloadNotification, alive);
+    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, downloadNotification, alive, storage);
   }
 
   Future<void> dispose() async {
