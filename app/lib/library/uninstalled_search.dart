@@ -39,6 +39,7 @@ class UninstalledSearch extends ChangeNotifier {
   int get total => sources.length;
   int get finished => sources.where((s) => s.state == UninstalledState.done || s.state == UninstalledState.failed).length;
   List<UninstalledResult> get withResults => [for (final s in sources) if (s.state == UninstalledState.done && s.novels.isNotEmpty) s];
+  List<UninstalledResult> get failed => [for (final s in sources) if (s.state == UninstalledState.failed) s];
   int get failedCount => sources.where((s) => s.state == UninstalledState.failed).length;
   int get skippedCount => sources.where((s) => s.state == UninstalledState.skipped).length;
 
@@ -75,6 +76,29 @@ class UninstalledSearch extends ChangeNotifier {
     await Future.wait([for (var i = 0; i < concurrency; i++) worker()]);
     if (generation != _generation || _disposed) return;
     _running = false;
+    notifyListeners();
+  }
+
+  /// Searches one source again (after a failure), apart from the running window.
+  Future<void> retry(UninstalledResult s) async {
+    final generation = _generation;
+    s
+      ..state = UninstalledState.searching
+      ..error = null;
+    notifyListeners();
+    try {
+      final found = await _search(s.plugin, query);
+      if (generation != _generation || _disposed) return;
+      s
+        ..novels = found
+        ..state = UninstalledState.done;
+    } catch (e, st) {
+      onError?.call(s.plugin, query, e, st);
+      if (generation != _generation || _disposed) return;
+      s
+        ..error = e
+        ..state = UninstalledState.failed;
+    }
     notifyListeners();
   }
 

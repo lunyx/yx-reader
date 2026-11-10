@@ -12,8 +12,10 @@ class YxReaderApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(appThemeModeProvider).value ?? AppThemeMode.system;
     const seed = Colors.indigo;
-    final light = ThemeData(colorSchemeSeed: seed, useMaterial3: true);
-    final dark = ThemeData(colorSchemeSeed: seed, useMaterial3: true, brightness: Brightness.dark);
+    // Snack bars can always be closed (and time out even with an action button).
+    const snackBars = SnackBarThemeData(showCloseIcon: true);
+    final light = ThemeData(colorSchemeSeed: seed, useMaterial3: true, snackBarTheme: snackBars);
+    final dark = ThemeData(colorSchemeSeed: seed, useMaterial3: true, brightness: Brightness.dark, snackBarTheme: snackBars);
     final amoled = dark.copyWith(
       scaffoldBackgroundColor: Colors.black,
       colorScheme: dark.colorScheme.copyWith(surface: Colors.black),

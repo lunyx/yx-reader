@@ -195,6 +195,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
     final text = Theme.of(context).textTheme;
     final available = ref.watch(availablePluginsProvider);
     final blocked = ref.watch(blockedSourcesProvider).value ?? <String>{};
+    final hidden = blocked; // sources hidden while results are showing disappear from them
     final installedList = ref.watch(installedPluginsProvider).value; // null until known: then nothing is searched
     final installedIds = {for (final p in installedList ?? <InstalledPluginRow>[]) p.pluginId};
     return Padding(
@@ -240,14 +241,24 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
             style: text.bodySmall,
           ),
         ],
-        for (final r in u.withResults)
+        for (final r in u.withResults.where((r) => !hidden.contains(r.plugin.id)))
           _SourceSection(
             title: '${r.plugin.name} (not installed)',
             iconUrl: r.plugin.iconUrl,
             novels: r.novels,
             inLibrary: const {},
+            onHide: () => setSourceBlocked(ref, r.plugin.id, true),
             onOpen: (n) => context.push(previewLocation,
                 extra: SourcePreviewArgs(plugin: r.plugin, path: n.path, name: n.name, cover: n.cover)),
+          ),
+        // Failed sources, with the error: check the site in the browser, retry, or hide a source that is out of date.
+        for (final r in u.failed.where((r) => !hidden.contains(r.plugin.id)))
+          _FailedSourceTile(
+            name: '${r.plugin.name} (not installed)',
+            error: r.error!,
+            onOpenSite: () => context.push(webViewLocation(r.plugin.site, pluginId: r.plugin.id)),
+            onRetry: () => u.retry(r),
+            onHide: () => setSourceBlocked(ref, r.plugin.id, true),
           ),
       ]),
     );
@@ -295,17 +306,11 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           title: Text(r.plugin.name),
         ),
       for (final r in failed)
-        ListTile(
-          dense: true,
-          isThreeLine: true,
-          leading: Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error),
-          title: Text(r.plugin.name),
-          subtitle: Text(describeError(r.error!), maxLines: 3, overflow: TextOverflow.ellipsis),
-          onTap: () => _openSite(r),
-          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            IconButton(tooltip: 'Open in browser', icon: const Icon(Icons.public), onPressed: () => _openSite(r)),
-            TextButton(onPressed: () => _search.retry(r), child: const Text('Retry')),
-          ]),
+        _FailedSourceTile(
+          name: r.plugin.name,
+          error: r.error!,
+          onOpenSite: () => _openSite(r),
+          onRetry: () => _search.retry(r),
         ),
       if (empty.isNotEmpty && !s.searching)
         Padding(
@@ -317,6 +322,37 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   }
 }
 
+/// A source whose search failed: the error, the site in the browser (to tell
+/// an app problem from a site problem), Retry, and, for sources that aren't
+/// installed, Hide.
+class _FailedSourceTile extends StatelessWidget {
+  const _FailedSourceTile({required this.name, required this.error, required this.onOpenSite, required this.onRetry, this.onHide});
+  final String name;
+  final Object error;
+  final VoidCallback onOpenSite, onRetry;
+  final VoidCallback? onHide;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+        dense: true,
+        isThreeLine: true,
+        leading: Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error),
+        title: Text(name),
+        subtitle: Text(describeError(error), maxLines: 3, overflow: TextOverflow.ellipsis),
+        onTap: onOpenSite,
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          IconButton(tooltip: 'Open in browser', icon: const Icon(Icons.public), onPressed: onOpenSite),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
+          if (onHide != null)
+            PopupMenuButton<String>(
+              tooltip: 'More',
+              onSelected: (_) => onHide!(),
+              itemBuilder: (_) => const [PopupMenuItem(value: 'hide', child: Text('Hide this source'))],
+            ),
+        ]),
+      );
+}
+
 class _SourceSection extends StatelessWidget {
   const _SourceSection({
     required this.title,
@@ -325,6 +361,7 @@ class _SourceSection extends StatelessWidget {
     required this.inLibrary,
     required this.onOpen,
     this.pluginId,
+    this.onHide,
   });
   final String title;
   final String? iconUrl;
@@ -332,6 +369,9 @@ class _SourceSection extends StatelessWidget {
   final Set<String> inLibrary;
   final String? pluginId;
   final void Function(NovelItem novel) onOpen;
+
+  /// Offers "Hide this source" (sources that aren't installed).
+  final VoidCallback? onHide;
 
   @override
   Widget build(BuildContext context) {
@@ -343,6 +383,12 @@ class _SourceSection extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(child: Text(title, style: Theme.of(context).textTheme.titleSmall, overflow: TextOverflow.ellipsis)),
           Text('${novels.length} result${novels.length == 1 ? '' : 's'}', style: Theme.of(context).textTheme.bodySmall),
+          if (onHide != null)
+            PopupMenuButton<String>(
+              tooltip: 'More',
+              onSelected: (_) => onHide!(),
+              itemBuilder: (_) => const [PopupMenuItem(value: 'hide', child: Text('Hide this source'))],
+            ),
         ]),
       ),
       SingleChildScrollView(

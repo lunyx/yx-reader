@@ -60,6 +60,23 @@ void main() {
       expect(errors, ['bad:x']);
     });
 
+    test('a failed source lists its error and can be retried on its own', () async {
+      var calls = 0;
+      final search = UninstalledSearch(
+        search: (p, term) async {
+          calls++;
+          if (p.id == 'flaky' && calls <= 2) throw StateError('site down');
+          return [NovelItem(name: 'n', path: '/n')];
+        },
+      );
+      await search.run('x', [plugin('flaky'), plugin('fine')]);
+      expect(search.failed.map((r) => r.plugin.id), ['flaky']);
+      expect('${search.failed.single.error}', contains('site down'));
+      await search.retry(search.failed.single);
+      expect(search.failed, isEmpty);
+      expect(search.withResults.map((r) => r.plugin.id).toSet(), {'flaky', 'fine'});
+    });
+
     test('cancel skips the sources that have not started and ignores those still searching', () async {
       final gate = Completer<void>();
       final started = <String>[];
