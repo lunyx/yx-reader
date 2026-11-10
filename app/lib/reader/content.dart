@@ -1,17 +1,32 @@
+import 'dart:math' as math;
+
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
 
 /// A styled run of text inside a block.
 class TextRun {
-  const TextRun(this.text, {this.bold = false, this.italic = false, this.underline = false, this.strike = false, this.sup = false, this.sub = false, this.href});
+  const TextRun(this.text,
+      {this.bold = false, this.italic = false, this.underline = false, this.strike = false, this.sup = false, this.sub = false, this.href, this.noteId});
   final String text;
   final bool bold, italic, underline, strike, sup, sub;
   final String? href;
 
+  /// Set on a footnote marker ("[1]"): the key of its note in [ChapterContent.notes].
+  final String? noteId;
+
   TextRun withText(String t) =>
-      TextRun(t, bold: bold, italic: italic, underline: underline, strike: strike, sup: sup, sub: sub, href: href);
+      TextRun(t, bold: bold, italic: italic, underline: underline, strike: strike, sup: sup, sub: sub, href: href, noteId: noteId);
+  TextRun withNote(String? id) =>
+      TextRun(text, bold: bold, italic: italic, underline: underline, strike: strike, sup: sup, sub: sub, href: href, noteId: id);
   bool sameStyle(TextRun o) =>
-      bold == o.bold && italic == o.italic && underline == o.underline && strike == o.strike && sup == o.sup && sub == o.sub && href == o.href;
+      bold == o.bold &&
+      italic == o.italic &&
+      underline == o.underline &&
+      strike == o.strike &&
+      sup == o.sup &&
+      sub == o.sub &&
+      href == o.href &&
+      noteId == o.noteId;
 }
 
 enum TextKind { paragraph, heading, quote, listItem }
@@ -48,10 +63,30 @@ class ImageBlock extends Block {
   String get text => '';
 }
 
+/// A footnote / translator's note, shown in a popup when its marker is tapped.
+class Note {
+  const Note({required this.label, required this.body, required this.blocks});
+
+  /// The marker as written, e.g. "[1]".
+  final String label;
+
+  /// The note's text, without its leading number.
+  final List<TextBlock> body;
+
+  /// Where the note sits in the chapter ([start, end) block indices).
+  final (int, int) blocks;
+
+  String get text => body.map((b) => b.text).join('\n');
+}
+
 /// A chapter reduced to clean blocks. Its normalized text (block texts joined
 /// with '\n') is what text anchors index into; see docs/architecture/local-data.md.
+///
+/// Notes stay in [blocks] (so anchors don't depend on display settings);
+/// [hideable] lists the note blocks the reader may leave out because their
+/// markers open them in a popup.
 class ChapterContent {
-  ChapterContent(this.blocks) {
+  ChapterContent(this.blocks, {this.notes = const {}, this.hideable = const {}}) {
     var offset = 0;
     for (final b in blocks) {
       starts.add(offset);
@@ -63,8 +98,13 @@ class ChapterContent {
   final List<Block> blocks;
   final List<int> starts = [];
   late final String normalizedText;
+  final Map<String, Note> notes;
+  final Set<int> hideable;
 
   int get length => normalizedText.length;
+
+  /// Length up to the hideable notes (always at the end), for progress.
+  int get readableLength => hideable.isEmpty ? length : math.max(0, starts[hideable.reduce(math.min)] - 1);
 
   /// Block containing normalized-text [offset], and the offset within it.
   (int block, int inBlock) locate(int offset) {
@@ -83,10 +123,35 @@ const _blocks = {'p', 'div', 'section', 'article', 'main', 'header', 'footer', '
 final _sceneBreak = RegExp(r'^[\s*~#=_\-—–•·◇◆○●❖✦✧☆★◈※]{3,}$');
 final _spaces = RegExp(r'[ \t\r\n\f ​]+');
 
+/// Text of a footnote marker: [1], (1), 1, *, †, ¹.
+final _markerText = RegExp(r'^(\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}|\*{1,3}|[†‡]|[¹²³⁴⁵⁶⁷⁸⁹⁰]{1,3}|\[[a-z]\])$');
+
+/// A plain-text marker in story text, and a note paragraph it can refer to.
+final _plainMarker = RegExp(r'\[(\d{1,3})\]');
+final _plainNote = RegExp(r'^\[(\d{1,3})\]\s*\S');
+
+/// A note's leading number, dropped in the popup ("1. ", "[1] ", "* ").
+final _noteLabel = RegExp(r'^\s*(\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.):]|\*{1,3}|[†‡]|[¹²³⁴⁵⁶⁷⁸⁹⁰]{1,3})\s*');
+
+/// A heading line for a notes section ("TL Note:", "Translator's Notes").
+final _notesHeading = RegExp(r"^(tl|t/n|tn|translator'?s?|author'?s?|editor'?s?)\s*notes?\s*:?$", caseSensitive: false);
+
 /// Cleans a plugin's chapter HTML into blocks: keeps structure, drops site
 /// styling, scripts, embeds and empty markup. [junkRules] removes matching
 /// paragraphs (e.g. "read this on our site").
 ChapterContent cleanChapter(String source, {List<RegExp> junkRules = const []}) {
+  final doc = html.parseFragment(source);
+
+  // Linked notes: <a href="#id">[1]</a> pointing at a block element in the chapter.
+  final byId = <String, dom.Element>{for (final e in doc.querySelectorAll('[id]')) e.id: e};
+  final noteTargets = <String>{
+    for (final a in doc.querySelectorAll('a[href^="#"]'))
+      if (byId[_fragment(a.attributes['href']!)] case final t?)
+        if (_markerText.hasMatch(a.text.trim()) && _blocks.contains(t.localName) && !_contains(t, a)) t.id,
+  };
+  final noteRanges = <String, (int, int)>{};
+  var inNote = 0;
+
   final out = <Block>[];
   var runs = <TextRun>[];
   var kind = TextKind.paragraph;
@@ -130,6 +195,30 @@ ChapterContent cleanChapter(String source, {List<RegExp> junkRules = const []}) 
     if (node is! dom.Element) return;
     final tag = node.localName ?? '';
     if (_skip.contains(tag)) return;
+    final href = node.attributes['href'];
+    if (tag == 'a' && href != null && href.startsWith('#')) {
+      final target = _fragment(href);
+      if (noteTargets.contains(target) && _markerText.hasMatch(node.text.trim()) && inNote == 0) {
+        kind = blockKind;
+        level = headingLevel;
+        runs.add(style.withText(node.text.trim()).withNote(target));
+        return;
+      }
+      // A note's link back to its marker (often just an icon).
+      if (inNote > 0) return;
+    }
+    if (noteTargets.contains(node.id)) {
+      flush();
+      final start = out.length;
+      inNote++;
+      for (final child in node.nodes) {
+        walk(child, style, blockKind, headingLevel);
+      }
+      inNote--;
+      flush();
+      noteRanges[node.id] = (start, out.length);
+      return;
+    }
     if (tag == 'br') return flush();
     if (tag == 'hr') {
       flush();
@@ -171,7 +260,6 @@ ChapterContent cleanChapter(String source, {List<RegExp> junkRules = const []}) 
     if (isBlock) flush();
   }
 
-  final doc = html.parseFragment(source);
   for (final n in doc.nodes) {
     walk(n, const TextRun(''), TextKind.paragraph, 0);
   }
@@ -179,5 +267,126 @@ ChapterContent cleanChapter(String source, {List<RegExp> junkRules = const []}) 
   while (out.isNotEmpty && out.last is SceneBreak) {
     out.removeLast();
   }
-  return ChapterContent(out);
+  return _withNotes(out, noteRanges);
+}
+
+String _fragment(String href) => Uri.decodeComponent(href.substring(1));
+
+bool _contains(dom.Element ancestor, dom.Element e) {
+  for (dom.Node? n = e; n != null; n = n.parent) {
+    if (identical(n, ancestor)) return true;
+  }
+  return false;
+}
+
+/// Pairs plain-text "[n]" markers with "[n] …" note paragraphs, builds the
+/// notes, and works out which note blocks the reader may hide.
+ChapterContent _withNotes(List<Block> blocks, Map<String, (int, int)> linked) {
+  final ranges = {...linked};
+  final inLinkedNote = <int>{for (final (a, b) in linked.values) for (var i = a; i < b; i++) i};
+
+  // Plain markers pair with the first matching note paragraph after them
+  // (numbering may restart when a chapter merges several originals).
+  final notePara = <int, int>{}; // block -> number
+  for (var i = 0; i < blocks.length; i++) {
+    final b = blocks[i];
+    if (b is TextBlock && !inLinkedNote.contains(i)) {
+      final m = _plainNote.firstMatch(b.text);
+      if (m != null) notePara[i] = int.parse(m[1]!);
+    }
+  }
+  if (notePara.isNotEmpty) {
+    for (var i = 0; i < blocks.length; i++) {
+      final b = blocks[i];
+      if (b is! TextBlock || notePara.containsKey(i) || inLinkedNote.contains(i)) continue;
+      var changed = false;
+      final runs = <TextRun>[];
+      for (final r in b.runs) {
+        if (r.noteId != null) {
+          runs.add(r);
+          continue;
+        }
+        var at = 0;
+        for (final m in _plainMarker.allMatches(r.text)) {
+          final n = int.parse(m[1]!);
+          final target = notePara.entries.where((e) => e.key > i && e.value == n).firstOrNull?.key;
+          if (target == null) continue;
+          if (m.start > at) runs.add(r.withText(r.text.substring(at, m.start)));
+          runs.add(r.withText(m[0]!).withNote('p$target'));
+          ranges['p$target'] = (target, target + 1);
+          at = m.end;
+          changed = true;
+        }
+        if (at < r.text.length) runs.add(at == 0 ? r : r.withText(r.text.substring(at)));
+      }
+      if (changed) blocks[i] = TextBlock(b.kind, runs, level: b.level);
+    }
+  }
+
+  // Build notes; a note with no text left after its number isn't one.
+  final notes = <String, Note>{};
+  final markers = <String, String>{};
+  var lastMarker = -1;
+  for (var i = 0; i < blocks.length; i++) {
+    final b = blocks[i];
+    if (b is! TextBlock) continue;
+    for (final r in b.runs) {
+      if (r.noteId == null) continue;
+      markers[r.noteId!] ??= r.text;
+      lastMarker = i;
+    }
+  }
+  for (final MapEntry(key: id, value: (start, end)) in ranges.entries) {
+    final body = [
+      for (var i = start; i < end; i++)
+        if (blocks[i] case final TextBlock b) b,
+    ];
+    if (body.isNotEmpty) {
+      final first = body.first;
+      final stripped = [...first.runs];
+      stripped[0] = stripped[0].withText(stripped[0].text.replaceFirst(_noteLabel, ''));
+      body[0] = TextBlock(first.kind, stripped.where((r) => r.text.isNotEmpty).toList(), level: first.level);
+    }
+    if (markers.containsKey(id) && body.any((b) => b.text.trim().isNotEmpty)) {
+      notes[id] = Note(label: markers[id]!, body: body, blocks: (start, end));
+    }
+  }
+  // Markers whose note didn't hold up become plain text again.
+  for (var i = 0; i < blocks.length; i++) {
+    final b = blocks[i];
+    if (b is TextBlock && b.runs.any((r) => r.noteId != null && !notes.containsKey(r.noteId))) {
+      blocks[i] = TextBlock(b.kind, [for (final r in b.runs) notes.containsKey(r.noteId) ? r : r.withNote(null)], level: b.level);
+    }
+  }
+
+  // Hideable: note blocks after every marker and after the last story block,
+  // plus a "TL Note:" heading right before them.
+  final noteBlocks = <int>{for (final n in notes.values) for (var i = n.blocks.$1; i < n.blocks.$2; i++) i};
+  var lastStory = -1;
+  for (var i = 0; i < blocks.length; i++) {
+    final b = blocks[i];
+    if (noteBlocks.contains(i) || b is SceneBreak) continue;
+    if (b is TextBlock && _notesHeading.hasMatch(b.text.trim())) continue;
+    if (b is TextBlock && b.text.trim().isEmpty) continue;
+    lastStory = i;
+  }
+  final hideable = <int>{
+    for (final i in noteBlocks)
+      if (i > lastMarker && i > lastStory) i,
+  };
+  if (hideable.isNotEmpty) {
+    final first = hideable.reduce(math.min);
+    final before = first - 1;
+    if (before >= 0) {
+      final h = blocks[before];
+      if (h is TextBlock && _notesHeading.hasMatch(h.text.trim())) hideable.add(before);
+    }
+    // Everything from the first hidden block on must be hideable (notes are a tail).
+    for (var i = hideable.reduce(math.min); i < blocks.length; i++) {
+      if (!hideable.contains(i) && blocks[i] is! SceneBreak) {
+        hideable.removeWhere((h) => h < i);
+      }
+    }
+  }
+  return ChapterContent(blocks, notes: notes, hideable: hideable);
 }

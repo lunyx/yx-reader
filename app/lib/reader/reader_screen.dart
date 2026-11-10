@@ -223,7 +223,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     _lastTop = top;
     final content = _loaded[top.chapter]?.content;
     if (content != null && content.length > 0) {
-      final p = ((content.starts[top.block] + top.inBlock) / content.length).clamp(0.0, 1.0);
+      // Hidden notes at the end don't count, so the last line reads 100%.
+      final length = _settings.hideNotes ? content.readableLength : content.length;
+      final p = length == 0 ? 1.0 : ((content.starts[top.block] + top.inBlock) / length).clamp(0.0, 1.0);
       if ((p - _progress).abs() > 0.002 || top.chapter != _current) setState(() => _progress = p);
     }
     final vp = _viewportRect()!;
@@ -366,6 +368,57 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
       builder: (_) => ReaderScreen(novelId: widget.novelId, chapterPath: _chapters[index].chapter.path),
     ));
+  }
+
+  // --- notes ---
+
+  /// Shows a chapter note in a popup (no jumping: avoids spoilers from other
+  /// notes and doesn't touch reading position or read state).
+  void _showNote(ChapterContent content, String id, ReaderSettings settings) {
+    final note = content.notes[id];
+    if (note == null) return;
+    _services.log.debug(LogSource.reader, 'Opened note ${note.label}');
+    final base = TextStyle(color: settings.text, fontSize: settings.fontSize * 0.9, height: settings.lineHeight);
+    showDialog<void>(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: settings.background,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16), side: BorderSide(color: settings.text.withValues(alpha: 0.25))),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: 520, maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Note ${note.label}',
+                  style: base.copyWith(fontWeight: FontWeight.bold, fontSize: settings.fontSize * 0.8, color: settings.text.withValues(alpha: 0.7))),
+              const SizedBox(height: 8),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    for (final b in note.body)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text.rich(TextSpan(style: base, children: [for (final r in b.runs) TextSpan(text: r.text, style: _runStyle(r, base))])),
+                      ),
+                  ]),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  style: TextButton.styleFrom(foregroundColor: settings.text),
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Close'),
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
   }
 
   // --- building ---
@@ -552,19 +605,51 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
           block: content.blocks[b],
           style: style,
           settings: settings,
+          hidden: settings.hideNotes && content.hideable.contains(b),
+          onNote: (id) => _showNote(content, id, settings),
         ));
       },
     );
   }
 }
 
+/// Inline style of a run; note markers are small, bold and dotted-underlined
+/// so they read as tappable.
+TextStyle _runStyle(TextRun r, TextStyle base) => TextStyle(
+      fontWeight: r.bold || r.noteId != null ? FontWeight.bold : null,
+      fontStyle: r.italic ? FontStyle.italic : null,
+      decoration: TextDecoration.combine([
+        if (r.underline || r.noteId != null) TextDecoration.underline,
+        if (r.strike) TextDecoration.lineThrough,
+      ]),
+      decorationStyle: r.noteId != null ? TextDecorationStyle.dotted : null,
+      fontSize: r.sup || r.sub || r.noteId != null ? base.fontSize! * 0.75 : null,
+      fontFeatures: [if (r.sup) const FontFeature.superscripts(), if (r.sub) const FontFeature.subscripts()],
+    );
+
 class _BlockView extends StatefulWidget {
-  const _BlockView({super.key, required this.registry, required this.chapterIndex, required this.blockIndex, required this.block, required this.style, required this.settings});
+  const _BlockView({
+    super.key,
+    required this.registry,
+    required this.chapterIndex,
+    required this.blockIndex,
+    required this.block,
+    required this.style,
+    required this.settings,
+    this.hidden = false,
+    this.onNote,
+  });
   final Map<_BlockId, _BlockViewState> registry;
   final int chapterIndex, blockIndex;
   final Block block;
   final TextStyle style;
   final ReaderSettings settings;
+
+  /// A note shown in popups instead (see [ReaderSettings.hideNotes]).
+  final bool hidden;
+
+  /// A note marker in this block was tapped.
+  final void Function(String noteId)? onNote;
 
   @override
   State<_BlockView> createState() => _BlockViewState();
@@ -583,8 +668,24 @@ class _BlockViewState extends State<_BlockView> {
     widget.registry[(chapterIndex, blockIndex)] = this;
   }
 
+  final _recognizers = <TapGestureRecognizer>[];
+
+  void _disposeRecognizers() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  TapGestureRecognizer _tapNote(String id) {
+    final r = TapGestureRecognizer()..onTap = () => widget.onNote?.call(id);
+    _recognizers.add(r);
+    return r;
+  }
+
   @override
   void dispose() {
+    _disposeRecognizers();
     if (identical(widget.registry[(chapterIndex, blockIndex)], this)) widget.registry.remove((chapterIndex, blockIndex));
     super.dispose();
   }
@@ -631,6 +732,8 @@ class _BlockViewState extends State<_BlockView> {
   @override
   Widget build(BuildContext context) {
     final s = widget.settings;
+    _disposeRecognizers();
+    if (widget.hidden) return const SizedBox.shrink();
     final pad = EdgeInsets.fromLTRB(s.horizontalPadding, 0, s.horizontalPadding, s.fontSize * s.paragraphSpacing);
     return switch (widget.block) {
       SceneBreak() => Padding(
@@ -659,13 +762,8 @@ class _BlockViewState extends State<_BlockView> {
                 for (final r in b.runs)
                   TextSpan(
                     text: r.text,
-                    style: TextStyle(
-                      fontWeight: r.bold ? FontWeight.bold : null,
-                      fontStyle: r.italic ? FontStyle.italic : null,
-                      decoration: TextDecoration.combine([if (r.underline) TextDecoration.underline, if (r.strike) TextDecoration.lineThrough]),
-                      fontSize: r.sup || r.sub ? widget.style.fontSize! * 0.7 : null,
-                      fontFeatures: [if (r.sup) const FontFeature.superscripts(), if (r.sub) const FontFeature.subscripts()],
-                    ),
+                    style: _runStyle(r, widget.style),
+                    recognizer: r.noteId != null && widget.onNote != null ? _tapNote(r.noteId!) : null,
                   ),
               ],
             ),

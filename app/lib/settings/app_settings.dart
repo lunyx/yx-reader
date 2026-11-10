@@ -22,6 +22,7 @@ class ReaderSettings {
     this.saveChaptersAsRead = true,
     this.fullscreen = true,
     this.showProgress = true,
+    this.hideNotes = true,
   });
 
   final double fontSize;
@@ -52,6 +53,9 @@ class ReaderSettings {
   /// Footer with the chapter name and progress through it.
   final bool showProgress;
 
+  /// Leave out chapter notes whose markers open them in a popup.
+  final bool hideNotes;
+
   ReaderSettings copyWith({
     double? fontSize,
     double? lineHeight,
@@ -67,6 +71,7 @@ class ReaderSettings {
     bool? saveChaptersAsRead,
     bool? fullscreen,
     bool? showProgress,
+    bool? hideNotes,
   }) =>
       ReaderSettings(
         fontSize: fontSize ?? this.fontSize,
@@ -83,11 +88,12 @@ class ReaderSettings {
         saveChaptersAsRead: saveChaptersAsRead ?? this.saveChaptersAsRead,
         fullscreen: fullscreen ?? this.fullscreen,
         showProgress: showProgress ?? this.showProgress,
+        hideNotes: hideNotes ?? this.hideNotes,
       );
 
   /// Settings that change how text wraps; changing any of them reflows the
   /// chapter, after which the reader returns to the same place.
-  Object get layoutSignature => (fontSize, lineHeight, paragraphSpacing, horizontalPadding, maxLineChars, serif, justify);
+  Object get layoutSignature => (fontSize, lineHeight, paragraphSpacing, horizontalPadding, maxLineChars, serif, justify, hideNotes);
 
   Map<String, Object?> toJson() => {
         'fontSize': fontSize,
@@ -104,6 +110,7 @@ class ReaderSettings {
         'saveChaptersAsRead': saveChaptersAsRead,
         'fullscreen': fullscreen,
         'showProgress': showProgress,
+        'hideNotes': hideNotes,
       };
 
   static ReaderSettings fromJson(Object? json) {
@@ -127,6 +134,7 @@ class ReaderSettings {
       saveChaptersAsRead: read('saveChaptersAsRead', d.saveChaptersAsRead),
       fullscreen: read('fullscreen', d.fullscreen),
       showProgress: read('showProgress', d.showProgress),
+      hideNotes: read('hideNotes', d.hideNotes),
     );
   }
 }

@@ -81,6 +81,12 @@ class ReaderDisplaySettings extends StatelessWidget {
         value: s.showProgress,
         onChanged: (v) => onChanged(s.copyWith(showProgress: v)),
       ),
+      SwitchListTile(
+        title: const Text('Hide notes shown in popups'),
+        subtitle: const Text('Tap a note marker like [1] to read the note. Off also keeps notes at the end of the chapter.'),
+        value: s.hideNotes,
+        onChanged: (v) => onChanged(s.copyWith(hideNotes: v)),
+      ),
     ]);
   }
 }

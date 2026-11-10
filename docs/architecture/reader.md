@@ -78,6 +78,22 @@ Window size changes (foldables, rotation, desktop resizing) and text-setting cha
 
 A widget test unfolds and folds the view and checks the same paragraph stays at the top.
 
-## Later
+## Chapter notes (footnotes)
 
-- Footnotes: detect references (in-page links, `<sup>` markers, `[n]` markers matched to an end-notes list) and turn them into two-way links: tap for a popup, jump to the note, and back.
+Implemented (user, Nov 10 2026). The format depends on the novel, not the site. Emperor's Domination chapter 1, for example:
+- **Wuxia World:** `<a href="#footnote-x">[1]</a>` links to `<div id="footnote-x">1. note ☜</div>` at the end; numbering restarts where a chapter merges two originals.
+- **AllNovelFull:** a plain `[1]` in the sentence and `[1] note` paragraphs at the end.
+
+The cleaner (`app/lib/reader/content.dart`) recognizes both:
+- **Linked notes:** a link with marker-like text ("[1]", "1", "*", "†", "¹") to a block element in the chapter. The note's back-links are dropped.
+- **Plain markers:** "[n]" pairs with the first "[n] …" paragraph after it.
+
+Tapping a marker shows the note in a popup in the reader's colors. There's deliberately **no jump to the note**: it would show other (later) notes, and the read rule could mark the chapter read.
+
+**Hiding** ("Hide notes shown in popups", on by default): note blocks are left out of the text only when all hold:
+1. a marker refers to the note
+2. the note comes after its marker
+3. it's after every marker and after the last story paragraph, so it's in the trailing notes area
+4. it has text besides its number
+
+A "TL Note:" heading right before hidden notes is hidden too. Anything that fails stays visible. Hidden notes stay in the normalized text, so anchors don't depend on the setting. Progress ends at the last story line.

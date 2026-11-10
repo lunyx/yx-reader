@@ -141,6 +141,26 @@ void main() {
     await tearDownServices(tester);
   });
 
+  testWidgets('tapping a note marker shows the note in a popup; the note is not repeated at the end', (tester) async {
+    await setUpServices(tester);
+    final withNotes = '<p>Li Qiye cried for seven days and seven nights.[1]</p>${chapterHtml(1)}<p>[1] Qi meaning seven, Ye meaning night</p>';
+    await tester.runAsync(() => services.novels.saveChapter(novelId, '/c/0', withNotes, DownloadOrigin.manual));
+    await pumpReader(tester, '/c/0');
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels;
+
+    await tester.tapOnText(find.textRange.ofSubstring('[1]'));
+    await settle(tester, 3);
+    expect(find.text('Note [1]'), findsOneWidget);
+    expect(find.textContaining('Qi meaning seven, Ye meaning night', findRichText: true), findsOneWidget,
+        reason: 'the popup shows the note (hiding the end-of-chapter copy is covered in content_test)');
+    expect(tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels, scroll, reason: 'the page did not move');
+
+    await tester.tap(find.text('Close'));
+    await settle(tester, 3);
+    expect(find.text('Note [1]'), findsNothing);
+    await tearDownServices(tester);
+  });
+
   testWidgets('restores the saved position inside a chapter', (tester) async {
     await setUpServices(tester);
     final text = List.generate(40, (p) => 'Chapter 2 paragraph $p. The young master looked at the ancient sect and smiled as the elders trembled.').join('\n');
