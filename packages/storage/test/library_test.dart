@@ -17,6 +17,18 @@ void main() {
   });
 
   group('novels', () {
+    test('library novels of a source: only those in the library, by title', () async {
+      final b = await lib.upsertNovel(novelInput('/n/b', name: 'Bravo'));
+      final a = await lib.upsertNovel(novelInput('/n/a', name: 'Alpha'));
+      await lib.upsertNovel(novelInput('/n/c', name: 'Not added'));
+      await lib.setInLibrary(b, true);
+      await lib.setInLibrary(a, true);
+      expect((await lib.libraryNovelsOf(novelInput('/x', name: 'x').pluginId)).map((n) => n.name), ['Alpha', 'Bravo']);
+      expect(await lib.libraryNovelsOf('other-source'), isEmpty);
+      await lib.setInLibrary(a, false);
+      expect((await lib.libraryNovelsOf(novelInput('/x', name: 'x').pluginId)).map((n) => n.name), ['Bravo']);
+    });
+
     test('upsert inserts once per source and refreshes metadata without touching user fields', () async {
       final id = await lib.upsertNovel(novelInput('/n/1', name: 'First'));
       await lib.setInLibrary(id, true);

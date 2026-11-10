@@ -14,6 +14,7 @@ import '../core/widgets.dart';
 import '../library/library_updater.dart';
 import '../settings/app_settings.dart';
 import '../router.dart';
+import '../sources/uninstall_flow.dart';
 import 'download_queue.dart';
 import 'novel_service.dart' show isLockedChapter;
 
@@ -231,7 +232,11 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                   child: FilledButton.tonalIcon(
                     icon: Icon(novel.inLibrary ? Icons.favorite : Icons.favorite_border),
                     label: Text(novel.inLibrary ? 'In library' : 'Add to library'),
-                    onPressed: () => lib.setInLibrary(id, !novel.inLibrary),
+                    onPressed: () async {
+                      final removing = novel.inLibrary;
+                      await lib.setInLibrary(id, !removing);
+                      if (removing && context.mounted) await offerUninstallIfUnused(context, services, novel.pluginId);
+                    },
                   ),
                 ),
                 const SizedBox(width: 8),

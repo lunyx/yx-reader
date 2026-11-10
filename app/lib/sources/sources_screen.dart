@@ -8,6 +8,7 @@ import '../core/services.dart';
 import '../core/widgets.dart';
 import 'blocked_sources.dart';
 import 'plugin_manager.dart';
+import 'uninstall_flow.dart';
 
 final installedPluginsProvider = StreamProvider<List<InstalledPluginRow>>(
     (ref) => ref.watch(servicesProvider).db.sourcesDao.watchInstalledPlugins());
@@ -61,7 +62,10 @@ class _Installed extends ConsumerWidget {
                   subtitle: Text('${p.lang ?? ''} · ${p.version}'),
                   onTap: () => context.push('/source/${Uri.encodeComponent(p.pluginId)}'),
                   trailing: PopupMenuButton<String>(
-                    onSelected: (_) => ref.read(servicesProvider).plugins.uninstall(p.pluginId),
+                    onSelected: (_) async {
+                      final services = ref.read(servicesProvider);
+                      if (await confirmUninstall(context, services, p.pluginId, p.name)) await services.plugins.uninstall(p.pluginId);
+                    },
                     itemBuilder: (_) => const [PopupMenuItem(value: 'uninstall', child: Text('Uninstall'))],
                   ),
                 ),

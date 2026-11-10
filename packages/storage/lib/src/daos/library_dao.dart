@@ -21,6 +21,12 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
         ..where((n) => n.pluginId.equals(pluginId) & n.path.equals(path) & n.deletedAt.isNull()))
       .getSingleOrNull();
 
+  /// The library novels that belong to a source, by title.
+  Future<List<NovelRow>> libraryNovelsOf(String pluginId) => (select(novel)
+        ..where((n) => n.pluginId.equals(pluginId) & n.inLibrary.equals(true) & n.deletedAt.isNull())
+        ..orderBy([(n) => OrderingTerm(expression: coalesce([n.customName, n.name]), mode: OrderingMode.asc)]))
+      .get();
+
   Stream<NovelRow?> watchNovel(String id) =>
       (select(novel)..where((n) => n.id.equals(id) & n.deletedAt.isNull())).watchSingleOrNull();
 
