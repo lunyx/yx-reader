@@ -329,8 +329,16 @@ void main() {
     await tearDownServices(tester);
   });
 
-  testWidgets('search: numbered in reading order, starts at the current position; highlighted; steps across chapters', (tester) async {
+  testWidgets('search: read text only, numbered in reading order from the current position; highlighted; across chapters', (tester) async {
     await setUpServices(tester);
+    // Read up to chapter 3, paragraph 10; chapters 1 and 2 are read.
+    final text3 = List.generate(40, (p) => 'Chapter 3 paragraph $p. The young master looked at the ancient sect and smiled as the elders trembled.').join('\n');
+    final at = text3.indexOf('Chapter 3 paragraph 10.');
+    await tester.runAsync(() async {
+      await services.db.libraryDao.setRead(novelId, ['/c/0', '/c/1'], read: true);
+      await services.db.libraryDao.savePosition(novelId, '/c/2',
+          TextAnchor(offset: at, length: text3.length, prefix: text3.substring(at - 20, at), suffix: text3.substring(at, at + 20)));
+    });
     await pumpReader(tester, '/c/1'); // chapter 2; chapters 1 and 3 load around it
     await settle(tester, 10);
     final size = tester.view.physicalSize / tester.view.devicePixelRatio;
@@ -365,6 +373,18 @@ void main() {
     await settle(tester, 12);
     expect(find.textContaining('Chapter 1 paragraph 5.', findRichText: true).hitTestable(), findsOneWidget);
     expect(find.text('1 of 3'), findsOneWidget, reason: 'wraps to the first result');
+
+    // Matches past the furthest point read are counted, not shown or reachable.
+    await tester.enterText(find.byType(TextField), 'paragraph 20.');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await settle(tester, 8);
+    expect(find.textContaining('of 2 · 1 unread'), findsOneWidget, reason: "chapter 3's paragraph 20 is past paragraph 10");
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byTooltip('Next result'));
+      await settle(tester, 12);
+      expect(find.textContaining('Chapter 3 paragraph 20.', findRichText: true).hitTestable(), findsNothing,
+          reason: 'never jumps into unread text');
+    }
 
     await tester.tap(find.byTooltip('Close search'));
     await settle(tester, 3);

@@ -271,11 +271,46 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   /// LibraryDao.continueChapter), if it's after the current chapter.
   int? _resumeIndex;
 
+  /// Saved offset in the furthest chapter (null: from its start), for what
+  /// counts as already read.
+  int? _furthestOffset;
+
   Future<void> _updateResume() async {
-    final path = await _services.db.libraryDao.continueChapter(widget.novelId);
+    final lib = _services.db.libraryDao;
+    final path = await lib.continueChapter(widget.novelId);
     final index = path == null ? -1 : _chapters.indexWhere((c) => c.chapter.path == path);
+    _furthestOffset = path == null ? null : (await lib.stateOf(widget.novelId, path))?.posOffset;
     if (mounted && index != (_resumeIndex ?? -1)) setState(() => _resumeIndex = index < 0 ? null : index);
   }
+
+  /// Whether a search result is in text already read: up to the furthest
+  /// point reached (the saved spot in the furthest chapter, or where reading
+  /// is now if that's further), or on screen right now. Results past it
+  /// aren't shown or reachable (no spoilers, no read-state changes).
+  bool Function(_Hit) _readFilter() {
+    ({int chapter, int block, int inBlock})? limit = _lastTop;
+    final furthest = _resumeIndex;
+    if (furthest != null && (limit == null || furthest >= limit.chapter)) {
+      final content = _loaded[furthest]?.content;
+      final saved = _furthestOffset == null || content == null ? null : content.locate(_furthestOffset!);
+      final candidate = (chapter: furthest, block: saved?.$1 ?? 0, inBlock: saved?.$2 ?? 0);
+      if (limit == null || _compare(candidate, limit) > 0) limit = candidate;
+    }
+    final full = _viewportRect();
+    final bottom = full == null ? null : (_pageEnd == null ? full.bottom : full.top + _pageEnd!);
+    final onScreen = <_BlockId>{
+      if (full != null && bottom != null)
+        for (final b in _blocks.values)
+          if (b.globalRect() case final r? when r.bottom > full.top && r.top < bottom) (b.chapterIndex, b.blockIndex),
+    };
+    return (h) =>
+        onScreen.contains((h.chapter, h.block)) ||
+        limit == null ||
+        _compare((chapter: h.chapter, block: h.block, inBlock: h.start), limit) <= 0;
+  }
+
+  static int _compare(({int chapter, int block, int inBlock}) a, ({int chapter, int block, int inBlock}) b) =>
+      a.chapter != b.chapter ? a.chapter - b.chapter : (a.block != b.block ? a.block - b.block : a.inBlock - b.inBlock);
 
   Future<void> _onBecameCurrent(int index) async {
     _save();
@@ -503,10 +538,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   // --- search ---
 
   /// Open search, or null. Results come from the loaded chapters, numbered
-  /// in reading order.
+  /// in reading order; only text already read (see [_readFilter]).
   String? _query;
   List<_Hit> _hits = const [];
   int _hitIndex = -1;
+
+  /// Matches past the furthest point read: counted, not shown or reachable.
+  int _unreadHits = 0;
   final _searchField = TextEditingController();
 
   void _openSearch() {
@@ -519,6 +557,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
 
   void _closeSearch() => setState(() {
         _query = null;
+        _unreadHits = 0;
         _hits = const [];
         _hitIndex = -1;
         _searchField.clear();
@@ -546,6 +585,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     }
     // Numbered in reading order; a new search starts at the first result
     // at or after the current position (wrapping to the first).
+    final isRead = _readFilter();
+    final unread = all.where((h) => !isRead(h)).length;
+    all.removeWhere((h) => !isRead(h));
     final from = _lastTop;
     bool atOrAfter(_Hit h) =>
         from == null ||
@@ -554,6 +596,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     setState(() {
       _query = query;
       _hits = all;
+      _unreadHits = unread;
       _hitIndex = current != null ? all.indexWhere((h) => h == current) : all.indexWhere(atOrAfter);
       if (_hitIndex < 0 && all.isNotEmpty) _hitIndex = 0;
     });
@@ -580,11 +623,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   /// result arrows under the thumb.
   Widget _searchBar() {
     final searched = _query != null && _query!.trim().isNotEmpty;
+    final unread = _unreadHits > 0 ? ' · $_unreadHits unread' : '';
     final count = !searched
         ? ''
         : _hits.isEmpty
-            ? 'No matches'
-            : '${_hitIndex + 1} of ${_hits.length}';
+            ? (_unreadHits > 0 ? 'Only in unread text ($_unreadHits)' : 'No matches')
+            : '${_hitIndex + 1} of ${_hits.length}$unread';
     return Material(
       elevation: 2,
       child: Padding(
