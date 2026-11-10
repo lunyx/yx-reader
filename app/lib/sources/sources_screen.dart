@@ -46,7 +46,12 @@ class _Installed extends ConsumerWidget {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (e, _) => Center(child: Text('$e')),
       data: (list) => list.isEmpty
-          ? const Center(child: Text('No sources yet. Install some from the Available tab.'))
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('No sources yet. Add a repository, then install sources from the Available tab.', textAlign: TextAlign.center),
+              ),
+            )
           : ListView(children: [
               for (final p in list)
                 ListTile(
@@ -91,6 +96,19 @@ class _AvailableState extends ConsumerState<_Available> {
 
   @override
   Widget build(BuildContext context) {
+    final repos = ref.watch(repositoriesProvider).value;
+    if (repos != null && repos.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Add a plugin repository to see available sources.', textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: () => DefaultTabController.of(context).animateTo(2), child: const Text('Repositories')),
+          ]),
+        ),
+      );
+    }
     final available = ref.watch(availablePluginsProvider);
     final installed = {for (final p in ref.watch(installedPluginsProvider).value ?? <InstalledPluginRow>[]) p.pluginId: p};
     return available.when(
@@ -148,14 +166,34 @@ class _Repositories extends ConsumerWidget {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Add repository'),
-        content: TextField(controller: controller, decoration: const InputDecoration(hintText: 'https://…/plugins.min.json')),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TextField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(hintText: 'https://…/plugins.min.json'),
+          ),
+          const SizedBox(height: 12),
+          Text('Plugins run code from this repository. Only add repositories you trust.', style: Theme.of(c).textTheme.bodySmall),
+        ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(c, controller.text.trim()), child: const Text('Add')),
         ],
       ),
     );
-    if (url != null && url.startsWith('http')) await ref.read(servicesProvider).db.sourcesDao.addRepository(url);
+    if (url == null || url.isEmpty || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    if (!url.startsWith('https://') && !url.startsWith('http://')) {
+      messenger.showSnackBar(const SnackBar(content: Text('Enter the repository address, starting with https://')));
+      return;
+    }
+    try {
+      final count = await ref.read(servicesProvider).plugins.addRepository(url);
+      messenger.showSnackBar(SnackBar(content: Text('Added: $count plugin${count == 1 ? '' : 's'} available')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e is FormatException ? e.message : 'Could not add: ${describeError(e)}')));
+    }
   }
 
   @override
@@ -163,8 +201,18 @@ class _Repositories extends ConsumerWidget {
     final repos = ref.watch(repositoriesProvider).value ?? const <RepositoryRow>[];
     final dao = ref.read(servicesProvider).db.sourcesDao;
     return Scaffold(
-      floatingActionButton: FloatingActionButton(onPressed: () => _add(context, ref), child: const Icon(Icons.add)),
+      floatingActionButton: FloatingActionButton.extended(
+          onPressed: () => _add(context, ref), icon: const Icon(Icons.add), label: const Text('Add repository')),
       body: ListView(children: [
+        if (repos.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'No repositories yet.\n\n'
+              'Sources come from plugin repositories: a link to a plugins.min.json file. The app includes none; '
+              'add the ones you want, and their plugins appear under Available. LNReader plugin repositories work here.',
+            ),
+          ),
         for (final r in repos)
           SwitchListTile(
             title: Text(Uri.parse(r.url).host),

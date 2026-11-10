@@ -14,6 +14,7 @@ Ask the user before committing to any open item, and record the outcome under **
 - **Reader: one continuous vertically scrolling column across chapters**, with tap paging that's always on, a setting to disable swipe scrolling, the previous and next chapters preloaded, and a chapter marked read once the next chapter's text is visible (user, Nov 9 2026). See [reader](architecture/reader.md).
 - **Reader renders natively in Flutter from cleaned content** (chapter HTML reduced to a block list; the user's typography and colors applied), not a WebView (user, Nov 9 2026). See [reader](architecture/reader.md#rendering-native-flutter-from-cleaned-content).
 - **Background downloads on Android: our own foreground service** (`DownloadService.kt`, a method channel and a `BackgroundKeepAlive` interface), running whenever the download queue has work, rather than the `flutter_foreground_task` package (user, Nov 9 2026). See [sync: offline](architecture/sync.md#offline-for-long-periods).
+- **No bundled plugin repository** (user, Nov 10 2026). The app ships no repository URL and adds none on first start. Users add the repositories they want (Browse > Repositories). Adding one checks that the address serves a plugin list, and the dialog notes that plugins run code from the repository. Existing installs keep what they have. This keeps the app itself free of any particular content source.
 
 ## Open
 

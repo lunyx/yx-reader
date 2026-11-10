@@ -17,6 +17,16 @@ class AvailablePlugin {
         customJs = j['customJS'] as String?,
         customCss = j['customCSS'] as String?;
 
+  /// Null for an entry missing required fields.
+  static AvailablePlugin? tryParse(Object? j, String repositoryUrl) {
+    if (j is! Map<String, dynamic>) return null;
+    try {
+      return AvailablePlugin.fromJson(j, repositoryUrl);
+    } on TypeError {
+      return null;
+    }
+  }
+
   final String id, name, site, lang, version, url;
   final String? iconUrl, customJs, customCss;
   final String repositoryUrl;
@@ -31,13 +41,26 @@ class PluginManager {
   final PluginHttpClient http;
   final _loading = <String, Future<PluginMetadata>>{};
 
-  static const officialRepository =
-      'https://raw.githubusercontent.com/LNReader/lnreader-plugins/plugins/v3.0.0/.dist/plugins.min.json';
-
   Future<String> _get(String url) async {
     final res = await http.send(BridgeRequest(url: url, method: 'GET', headers: const {}));
     if (res.status != 200) throw StateError('HTTP ${res.status} for $url');
     return utf8.decode(res.body, allowMalformed: true);
+  }
+
+  /// Adds a repository after checking that [url] serves a plugin list (the
+  /// app ships none; users add their own). Returns how many plugins it lists.
+  Future<int> addRepository(String url) async {
+    final Object? json;
+    try {
+      json = jsonDecode(await _get(url));
+    } on FormatException {
+      throw const FormatException('Not a plugin repository: the address does not return a plugin list (plugins.min.json)');
+    }
+    if (json is! List) throw const FormatException('Not a plugin repository: expected a list of plugins');
+    final plugins = json.map((p) => AvailablePlugin.tryParse(p, url)).whereType<AvailablePlugin>().toList();
+    if (plugins.isEmpty && json.isNotEmpty) throw const FormatException('Not a plugin repository: no plugins could be read from it');
+    await db.sourcesDao.addRepository(url);
+    return plugins.length;
   }
 
   /// All plugins offered by the enabled repositories.
@@ -46,7 +69,8 @@ class PluginManager {
     final lists = await Future.wait(repos.map((r) async {
       try {
         final list = jsonDecode(await _get(r.url)) as List<dynamic>;
-        return [for (final p in list) AvailablePlugin.fromJson(p as Map<String, dynamic>, r.url)];
+        // A malformed entry is skipped, not the whole repository.
+        return list.map((p) => AvailablePlugin.tryParse(p, r.url)).whereType<AvailablePlugin>().toList();
       } catch (_) {
         return <AvailablePlugin>[];
       }

@@ -118,9 +118,8 @@ class AppServices {
     final storage = StorageManager(db: db, novels: novels, covers: covers, databaseFile: databaseFile, log: appLog);
     novels.onSavedAsRead = storage.noteSaved;
     novels.onLog = (m) => appLog.info(LogSource.app, m);
-    if ((await db.sourcesDao.watchRepositories().first).isEmpty) {
-      await db.sourcesDao.addRepository(PluginManager.officialRepository);
-    }
+    // No repository is added by default: users add the ones they want
+    // (Browse > Repositories); the app ships no plugin source.
     if (scheduleCleanup) {
       // Background cleanup shortly after start (see docs/architecture/schema.md).
       Timer(const Duration(minutes: 1), () async {
