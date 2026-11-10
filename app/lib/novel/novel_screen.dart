@@ -379,10 +379,7 @@ class _HeaderState extends ConsumerState<_Header> {
         ]),
         if (n.summary != null) ...[
           const SizedBox(height: 12),
-          InkWell(
-            onTap: () => setState(() => _expanded = !_expanded),
-            child: Text(n.summary!, maxLines: _expanded ? null : 3, overflow: _expanded ? null : TextOverflow.ellipsis),
-          ),
+          _Summary(text: n.summary!, expanded: _expanded, onToggle: () => setState(() => _expanded = !_expanded)),
         ],
         if (n.genres.isNotEmpty) ...[
           const SizedBox(height: 8),
@@ -390,6 +387,72 @@ class _HeaderState extends ConsumerState<_Header> {
         ],
       ]),
     );
+  }
+}
+
+/// The novel's description: three lines, and when it's longer, a fade over
+/// the last line and an arrow to show it all (tapping the text works too).
+class _Summary extends StatelessWidget {
+  const _Summary({required this.text, required this.expanded, required this.onToggle});
+  final String text;
+  final bool expanded;
+  final VoidCallback onToggle;
+
+  static const _lines = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style.merge(Theme.of(context).textTheme.bodyMedium);
+    return LayoutBuilder(builder: (context, c) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        maxLines: _lines,
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout(maxWidth: c.maxWidth);
+      final long = painter.didExceedMaxLines;
+      painter.dispose();
+      if (!long) return Text(text, style: style);
+
+      final collapsedText = Text(text, style: style, maxLines: _lines, overflow: TextOverflow.clip);
+      final background = Theme.of(context).scaffoldBackgroundColor;
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        InkWell(
+          onTap: onToggle,
+          child: expanded
+              ? Text(text, style: style)
+              : Stack(children: [
+                  collapsedText,
+                  // Fade the last line into the background.
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: (style.fontSize ?? 14) * (style.height ?? 1.4) * 1.2,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [background.withValues(alpha: 0), background],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ]),
+        ),
+        Center(
+          child: IconButton(
+            icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+            tooltip: expanded ? 'Show less' : 'Show more',
+            visualDensity: VisualDensity.compact,
+            onPressed: onToggle,
+          ),
+        ),
+      ]);
+    });
   }
 }
 

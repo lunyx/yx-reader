@@ -90,6 +90,40 @@ void main() {
     await tearDownServices(tester);
   });
 
+  testWidgets('a long description shows an arrow to expand it; a short one does not', (tester) async {
+    await tester.runAsync(() async {
+      dir = await Directory.systemTemp.createTemp('yx_summary_test');
+      services = await AppServices.create(
+          db: AppDatabase.memory(), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false);
+      await services.db.libraryDao.upsertNovel(NovelInput(
+          pluginId: 'p', path: '/long', name: 'Long', summary: List.filled(40, 'Ten million years ago, Li Qiye planted a bamboo.').join(' ')));
+      await services.db.libraryDao.upsertNovel(const NovelInput(pluginId: 'p', path: '/short', name: 'Short', summary: 'A short blurb.'));
+    });
+    Future<void> open(String path) async {
+      await tester.pumpWidget(ProviderScope(
+        overrides: [servicesProvider.overrideWithValue(services)],
+        child: MaterialApp(home: NovelScreen(key: ValueKey(path), pluginId: 'p', path: path)),
+      ));
+      await settle(tester);
+    }
+
+    await open('/short');
+    expect(find.byTooltip('Show more'), findsNothing);
+
+    await open('/long');
+    final collapsed = tester.getSize(find.textContaining('Ten million years ago').first).height;
+    await tester.tap(find.byTooltip('Show more'));
+    await tester.pump();
+    expect(find.byTooltip('Show less'), findsOneWidget);
+    expect(tester.getSize(find.textContaining('Ten million years ago').first).height, greaterThan(collapsed * 2));
+    await tester.ensureVisible(find.byTooltip('Show less'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Show less'));
+    await tester.pump();
+    expect(find.byTooltip('Show more'), findsOneWidget);
+    await tearDownServices(tester);
+  });
+
   testWidgets('novel header: tidy author; status and source name', (tester) async {
     await tester.runAsync(() async {
       dir = await Directory.systemTemp.createTemp('yx_header_test');
