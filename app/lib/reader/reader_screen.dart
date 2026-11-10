@@ -391,7 +391,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Note ${note.label}',
+              Text('Note',
                   style: base.copyWith(fontWeight: FontWeight.bold, fontSize: settings.fontSize * 0.8, color: settings.text.withValues(alpha: 0.7))),
               const SizedBox(height: 8),
               Flexible(
