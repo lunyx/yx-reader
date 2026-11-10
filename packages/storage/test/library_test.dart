@@ -99,6 +99,21 @@ void main() {
       expect(await lib.continueChapter(id), '/c/4', reason: 'all read: the last chapter');
     });
 
+    test('reset progress forgets read marks, positions and history, keeps bookmarks', () async {
+      await lib.setRead(id, ['/c/0', '/c/1'], read: true);
+      await lib.savePosition(id, '/c/2', anchor);
+      await lib.setBookmark(id, '/c/1', bookmarked: true);
+      expect(await lib.continueChapter(id), isNotNull);
+
+      await lib.resetProgress(id);
+      final list = await lib.watchChapters(id).first;
+      expect(list.where((c) => c.read), isEmpty);
+      expect(list.map((c) => c.bookmarked), [false, true, false, false, false]);
+      expect((await lib.stateOf(id, '/c/2'))!.posOffset, isNull);
+      expect(await lib.continueChapter(id), isNull, reason: 'back to "Start reading"');
+      expect((await lib.watchHistory().first).where((h) => h.novel.id == id), isEmpty);
+    });
+
     test('continue reading falls back to the most recent when chapters are not cached', () async {
       await lib.savePosition(id, '/gone/1', anchor);
       env.advance(const Duration(minutes: 1));

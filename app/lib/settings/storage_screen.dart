@@ -86,6 +86,17 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
 
   String _chapters(int n) => '$n chapter${n == 1 ? '' : 's'}';
 
+  String _novelSummary(NovelDownloadUsage n) => [
+        _sources[n.pluginId] ?? n.pluginId,
+        if (n.chapters > 0)
+          n.manualChapters == n.chapters
+              ? '${_chapters(n.chapters)} downloaded'
+              : n.manualChapters == 0
+                  ? '${_chapters(n.chapters)} auto-saved'
+                  : '${n.manualChapters} downloaded, ${n.chapters - n.manualChapters} auto-saved',
+        if (n.readChapters > 0) '${n.readChapters} read' else if (n.hasProgress) 'started',
+      ].join(' · ');
+
   @override
   Widget build(BuildContext context) {
     final u = _usage;
@@ -180,17 +191,13 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                   trailing: Text(formatBytes(u.databaseBytes)),
                 ),
                 if (_novels.isNotEmpty) ...[
-                  const _Section('Chapters by novel'),
+                  const _Section('Novels'),
                   for (final n in _novels)
                     ListTile(
                       title: Text(n.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                       // The source tells apart the same novel from different sites.
-                      subtitle: Text('${_sources[n.pluginId] ?? n.pluginId} · ${n.manualChapters == n.chapters
-                          ? '${_chapters(n.chapters)} downloaded'
-                          : n.manualChapters == 0
-                              ? '${_chapters(n.chapters)} auto-saved'
-                              : '${n.manualChapters} downloaded, ${n.chapters - n.manualChapters} auto-saved'}'),
-                      trailing: Text(formatBytes(n.bytes)),
+                      subtitle: Text(_novelSummary(n)),
+                      trailing: n.bytes > 0 ? Text(formatBytes(n.bytes)) : null,
                       enabled: !_busy,
                       onTap: () => _novelActions(n),
                     ),
@@ -208,10 +215,18 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
               title: Text(n.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-              subtitle: Text('${_sources[n.pluginId] ?? n.pluginId} · ${formatBytes(n.bytes)}')),
+              subtitle: Text(_novelSummary(n))),
           ListTile(leading: const Icon(Icons.menu_book_outlined), title: const Text('Open novel'), onTap: () => Navigator.pop(c, 'open')),
-          ListTile(
-              leading: const Icon(Icons.delete_outline), title: const Text('Delete its chapters'), onTap: () => Navigator.pop(c, 'delete')),
+          if (n.chapters > 0)
+            ListTile(
+                leading: const Icon(Icons.delete_outline), title: const Text('Delete its chapters'), onTap: () => Navigator.pop(c, 'delete')),
+          if (n.hasProgress)
+            ListTile(
+              leading: const Icon(Icons.restart_alt),
+              title: const Text('Reset reading progress'),
+              subtitle: const Text('Read marks, where you stopped, History'),
+              onTap: () => Navigator.pop(c, 'reset'),
+            ),
         ]),
       ),
     );
@@ -220,6 +235,15 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
       case 'open':
         await context.push(novelLocation(n.pluginId, n.path));
         await _load();
+      case 'reset':
+        await _run(
+            'Reset reading progress for ${n.name}?',
+            'Clears read marks, where you stopped in each chapter, and its History entry, as if you never started. '
+                'Bookmarks and downloads are kept.',
+            'Reset', () async {
+          await ref.read(servicesProvider).db.libraryDao.resetProgress(n.novelId);
+          return 'Reading progress reset for ${n.name}';
+        });
       case 'delete':
         await _run('Delete chapters of ${n.name}?', 'Deletes ${_chapters(n.chapters)} (${formatBytes(n.bytes)}), downloaded and auto-saved.',
             'Delete', () async {

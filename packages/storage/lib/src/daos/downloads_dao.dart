@@ -6,7 +6,7 @@ import '../tables/local.dart';
 
 part 'downloads_dao.g.dart';
 
-/// Downloaded chapters of one novel, for the storage screen.
+/// One novel's stored chapters and reading progress, for the storage screen.
 typedef NovelDownloadUsage = ({
   String novelId,
   String name,
@@ -15,6 +15,8 @@ typedef NovelDownloadUsage = ({
   int chapters,
   int bytes,
   int manualChapters,
+  int readChapters,
+  bool hasProgress,
 });
 
 /// Index of downloaded chapter files. The files themselves are managed by the
@@ -76,14 +78,19 @@ class DownloadsDao extends DatabaseAccessor<AppDatabase> with _$DownloadsDaoMixi
 
   Future<List<DownloadRow>> allDownloads() => select(download).get();
 
-  /// Per-novel download counts and sizes, largest first.
+  /// Novels with stored chapters or reading progress: counts and sizes,
+  /// largest first, then by name.
   Future<List<NovelDownloadUsage>> usageByNovel() => customSelect(
-        'SELECT d.novel_id, COALESCE(n.custom_name, n.name) AS name, n.plugin_id, n.path, '
-        'COUNT(*) AS chapters, SUM(d.size_bytes) AS bytes, '
-        "SUM(CASE WHEN d.origin = 'manual' THEN 1 ELSE 0 END) AS manual_chapters "
-        'FROM download d JOIN novel n ON n.id = d.novel_id '
-        'GROUP BY d.novel_id ORDER BY bytes DESC',
-        readsFrom: {download, novel},
+        'SELECT * FROM (SELECT n.id AS novel_id, COALESCE(n.custom_name, n.name) AS name, n.plugin_id, n.path, '
+        '(SELECT COUNT(*) FROM download d WHERE d.novel_id = n.id) AS chapters, '
+        '(SELECT COALESCE(SUM(d.size_bytes), 0) FROM download d WHERE d.novel_id = n.id) AS bytes, '
+        "(SELECT COUNT(*) FROM download d WHERE d.novel_id = n.id AND d.origin = 'manual') AS manual_chapters, "
+        '(SELECT COUNT(*) FROM chapter_state s WHERE s.novel_id = n.id AND s.read = 1) AS read_chapters, '
+        '(SELECT COUNT(*) FROM chapter_state s WHERE s.novel_id = n.id AND '
+        '  (s.read = 1 OR s.last_read_at IS NOT NULL OR s.pos_offset IS NOT NULL)) AS progress '
+        'FROM novel n WHERE n.deleted_at IS NULL) '
+        'WHERE chapters > 0 OR progress > 0 ORDER BY bytes DESC, name',
+        readsFrom: {download, novel, chapterState},
       )
           .map((r) => (
                 novelId: r.read<String>('novel_id'),
@@ -93,6 +100,8 @@ class DownloadsDao extends DatabaseAccessor<AppDatabase> with _$DownloadsDaoMixi
                 chapters: r.read<int>('chapters'),
                 bytes: r.read<int>('bytes'),
                 manualChapters: r.read<int>('manual_chapters'),
+                readChapters: r.read<int>('read_chapters'),
+                hasProgress: r.read<int>('progress') > 0,
               ))
           .get();
 

@@ -56,6 +56,29 @@ void main() {
     expect(find.text('0 chapters kept by "Save chapters as you read"'), findsOneWidget);
     expect(find.text('Wuxia World · 1 chapter downloaded'), findsOneWidget);
 
+    // Reset reading progress for one title, from its row.
+    await tester.pump(const Duration(seconds: 5)); // the earlier snackbar goes away
+    await settle(3);
+    await tester.runAsync(() async {
+      final id = (await services.db.libraryDao.novelBySource('wuxiaworld', '/n'))!.id;
+      await services.db.libraryDao.setRead(id, ['/1', '/2'], read: true);
+    });
+    await tester.fling(find.byType(ListView), const Offset(0, 400), 1000); // pull to refresh
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await settle();
+    expect(find.text('Wuxia World · 1 chapter downloaded · 2 read'), findsOneWidget);
+    await tester.tap(find.text('Wuxia World · 1 chapter downloaded · 2 read'));
+    await settle(3);
+    await tester.pump(const Duration(seconds: 1)); // the sheet finishes sliding up
+    await tester.tap(find.text('Reset reading progress'));
+    await settle(3);
+    await tester.tap(find.widgetWithText(FilledButton, 'Reset'));
+    await settle();
+    expect(find.text('Wuxia World · 1 chapter downloaded'), findsOneWidget);
+    final id = (await tester.runAsync(() => services.db.libraryDao.novelBySource('wuxiaworld', '/n')))!.id;
+    expect(await tester.runAsync(() => services.db.libraryDao.continueChapter(id)), isNull);
+
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 5)); // snackbar timers
     await settle(5);

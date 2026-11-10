@@ -88,8 +88,12 @@ void main() {
     await rec(a, '/1', DownloadOrigin.manual, 100);
     await rec(a, '/2', DownloadOrigin.read, 50);
     await rec(b, '/1', DownloadOrigin.read, 500);
+    final c = await lib.upsertNovel(novelInput('/c')); // read, nothing stored
+    await lib.setRead(c, ['/9'], read: true);
+    await lib.upsertNovel(novelInput('/d')); // untouched: not listed
     final usage = await d.usageByNovel();
-    expect(usage.map((u) => (u.novelId, u.chapters, u.bytes, u.manualChapters)), [(b, 1, 500, 0), (a, 2, 150, 1)]);
+    expect(usage.map((u) => (u.novelId, u.chapters, u.bytes, u.manualChapters, u.readChapters, u.hasProgress)),
+        [(b, 1, 500, 0, 0, false), (a, 2, 150, 1, 0, false), (c, 0, 0, 0, 1, true)]);
 
     await lib.setRead(a, ['/1'], read: true);
     await lib.setRead(b, ['/2'], read: true); // not downloaded

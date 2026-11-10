@@ -27,7 +27,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 - Novel screen extras: multi-select, jump to chapter (done in 0.1.4), bulk download (done in 0.1.4), edit info, custom cover, scanlator filter, continue reading.
 - Library extras: badges, novels per row, multi-select actions, incognito mode, downloaded-only mode.
 - Local export/import, download cooldown, user agent setting, data management (clear updates).
-- Storage manager (done in 0.1.8, user request): Settings > Downloads > Storage shows space by kind (downloaded, saved as you read, covers, database) and by novel; optional limit for saved chapters (oldest removed first, downloads never); delete saved chapters, delete read chapters, clear cover cache, delete one novel's chapters; startup cleanup of stray files and missing entries.
+- Storage manager (done in 0.1.8, user request): Settings > Downloads > Storage shows space by kind (downloaded, saved as you read, covers, database) and by novel; optional limit for saved chapters (oldest removed first, downloads never); delete auto-saved chapters, delete read chapters, clear cover cache; per title (any novel with stored chapters or reading progress, with its source): delete its chapters, reset reading progress (read marks, positions, History; bookmarks and downloads kept, user request Nov 10 2026); startup cleanup of stray files and missing entries.
 - App theming (Material You on Android, dark/AMOLED), i18n scaffolding.
 - Desktop notifications (with the first Windows build): "downloads finished" notifications on Windows/macOS/Linux via `flutter_local_notifications` (desktop only; Android keeps its own service), tapping opens the novel. Optionally download progress on the Windows taskbar button.
 

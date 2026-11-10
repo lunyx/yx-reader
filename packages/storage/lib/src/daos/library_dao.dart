@@ -115,6 +115,22 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
             ], mode: InsertMode.insertOrReplace));
       });
 
+  /// Forgets reading progress for a novel: read marks, positions, last-read
+  /// times (its History entry) and time spent. Bookmarks are kept.
+  Future<void> resetProgress(String novelId) => (update(chapterState)..where((s) => s.novelId.equals(novelId))).write(
+        ChapterStateCompanion(
+          read: const Value(false),
+          posOffset: const Value(null),
+          posLength: const Value(null),
+          posPrefix: const Value(null),
+          posSuffix: const Value(null),
+          posVersion: const Value(null),
+          lastReadAt: const Value(null),
+          timeSpentMs: const Value(0),
+          updatedAt: Value(db.now()),
+        ),
+      );
+
   /// One cached chapter, or null if it's not in the stored list.
   Future<ChapterRow?> chapterOf(String novelId, String path) =>
       (select(chapter)..where((c) => c.novelId.equals(novelId) & c.path.equals(path))).getSingleOrNull();
