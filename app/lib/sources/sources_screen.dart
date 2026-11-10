@@ -215,8 +215,9 @@ class _Repositories extends ConsumerWidget {
           ),
         for (final r in repos)
           SwitchListTile(
-            title: Text(Uri.parse(r.url).host),
-            subtitle: Text(r.url, maxLines: 2, overflow: TextOverflow.ellipsis),
+            title: Text(repositoryLabel(r.url)),
+            isThreeLine: true,
+            subtitle: Text(r.url),
             value: r.enabled,
             onChanged: (v) => dao.setRepositoryEnabled(r.url, v),
             secondary: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => dao.removeRepository(r.url)),
@@ -224,4 +225,17 @@ class _Repositories extends ConsumerWidget {
       ]),
     );
   }
+}
+
+/// A short name for a repository link: `owner/repo` for GitHub-hosted ones
+/// (raw.githubusercontent.com/owner/repo/...), otherwise the host. All
+/// GitHub repositories share one host, so the host alone can't tell them apart.
+String repositoryLabel(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.host.isEmpty) return url;
+  final parts = uri.pathSegments;
+  if ((uri.host == 'raw.githubusercontent.com' || uri.host == 'github.com') && parts.length >= 2) {
+    return '${parts[0]}/${parts[1]}';
+  }
+  return uri.host;
 }
