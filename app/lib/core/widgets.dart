@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:plugin_host/plugin_host.dart';
 
+import 'package:plugin_services/plugin_services.dart' show offlineMessage;
 import '../sources/plugin_manager.dart' show SourceNotInstalled;
 import 'services.dart';
 
@@ -58,6 +59,7 @@ String _detail(String message) => message.replaceFirst(RegExp(r'^Failed to fetch
 
 /// A user-facing message for plugin and network failures.
 String describeError(Object e) => switch (e) {
+      PluginNetworkError(:final message) when message.startsWith(offlineMessage) => "You're offline.",
       PluginNetworkError(:final message) => 'Network error. Check your connection, or open the site in the browser.\n\n${_detail(message)}',
       PluginTimeout() => 'The source took too long to respond.',
       PluginScriptError(:final message) when message.contains("token: '<'") || message.contains('Unexpected token <') =>

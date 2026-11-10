@@ -72,6 +72,7 @@ class ActivityNotification {
     final position = current.done + current.failed + 1 > current.total ? current.total : current.done + current.failed + 1;
     final title = 'Downloading ${current.novelName}';
     final text = [
+      if (_queue.waitingForNetwork) 'Waiting for connection',
       '$position of ${current.total}',
       if (current.failed > 0) '${current.failed} failed',
       if (others > 0) '$others more novel${others == 1 ? '' : 's'} queued',

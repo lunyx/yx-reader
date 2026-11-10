@@ -16,11 +16,15 @@ class LibraryUpdateResult {
     required this.novelsWithNew,
     required this.cancelled,
     this.notInstalled = 0,
+    this.offline = false,
   });
   final int checked, failed, newChapters, novelsWithNew;
 
   /// Novels left out because their source isn't installed (not failures).
   final int notInstalled;
+
+  /// Nothing was checked: the device has no network.
+  final bool offline;
   final bool cancelled;
 }
 
@@ -38,12 +42,15 @@ class LibraryUpdater extends ChangeNotifier {
     required NovelRefresher refresh,
     required AppLog log,
     this.maxConsecutiveFailures = 3,
+    bool Function()? isOnline,
     DateTime Function()? now,
-  })  : _refresh = refresh,
+  })  : _isOnline = isOnline ?? (() => true),
+        _refresh = refresh,
         _log = log,
         _now = now ?? DateTime.now;
 
   final AppDatabase db;
+  final bool Function() _isOnline;
   final NovelRefresher _refresh;
   final AppLog _log;
   final int maxConsecutiveFailures;
@@ -105,7 +112,7 @@ class LibraryUpdater extends ChangeNotifier {
   /// [UpdateSettings.interval] (or there was none). Called when the app
   /// starts and when it comes back to the front.
   Future<void> runIfDue(UpdateSettings settings) async {
-    if (!settings.automatic || _running) return;
+    if (!settings.automatic || _running || !_isOnline()) return; // offline: run when the network is back
     final last = await lastRun();
     if (last != null && _now().difference(last) < settings.interval) return;
     await run(settings);
@@ -118,6 +125,13 @@ class LibraryUpdater extends ChangeNotifier {
   /// Checks the library. Does nothing if an update is already running.
   Future<LibraryUpdateResult?> run(UpdateSettings settings) async {
     if (_running) return null;
+    if (!_isOnline()) {
+      // Nothing to try (airplane mode): say so, and don't count it as a check.
+      _log.info(LogSource.app, 'Library update skipped: no network');
+      const r = LibraryUpdateResult(checked: 0, failed: 0, newChapters: 0, novelsWithNew: 0, cancelled: false, offline: true);
+      if (!_disposed) _finished.add(r);
+      return r;
+    }
     _running = true;
     _cancelled = false;
     total = done = failed = newChapters = _novelsWithNew = _notInstalled = 0;
@@ -144,7 +158,9 @@ class LibraryUpdater extends ChangeNotifier {
     _running = false;
     currentName = null;
     if (!_disposed) {
-      await db.settingsDao.setSetting(lastRunKey, _now().millisecondsSinceEpoch);
+      // A check where every attempt failed (no usable network) isn't a check: the next one stays due.
+      final allFailed = result.failed > 0 && result.failed >= result.checked;
+      if (!allFailed) await db.settingsDao.setSetting(lastRunKey, _now().millisecondsSinceEpoch);
       _log.info(LogSource.app,
           'Library update ${result.cancelled ? 'cancelled' : 'finished'}: ${result.checked} checked, ${result.failed} failed, '
           '${result.newChapters} new chapters in ${result.novelsWithNew} novels');

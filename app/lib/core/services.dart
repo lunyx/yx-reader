@@ -16,6 +16,7 @@ import 'blocked_notes.dart';
 import 'cloudflare_solver.dart';
 import 'cover_cache.dart';
 import 'keep_alive.dart';
+import 'network_status.dart';
 import 'storage_manager.dart';
 import '../settings/app_settings.dart';
 import '../sources/plugin_manager.dart';
@@ -26,7 +27,7 @@ export 'package:plugin_services/plugin_services.dart' show CookieStore, MemoryCo
 
 /// Everything long-lived, created once at startup.
 class AppServices {
-  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this.updater, this._activity, this.keepAlive, this.storage, this.blockedNotes);
+  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this.updater, this._activity, this.keepAlive, this.storage, this.blockedNotes, this.network);
 
   final AppDatabase db;
   final PluginHost host;
@@ -60,6 +61,9 @@ class AppServices {
   /// Sources whose last request hit a Cloudflare check with the solver unreachable (explains their error).
   final BlockedNotes blockedNotes;
 
+  /// Whether the device has a network (airplane mode skips and pauses work).
+  final NetworkStatus network;
+
   String get userAgent => defaultUserAgent();
 
   static Future<AppServices> start() async {
@@ -82,14 +86,17 @@ class AppServices {
     bool scheduleCleanup = true,
     AppLog? log,
     BackgroundKeepAlive? keepAlive,
+    NetworkStatus? network,
   }) async {
     final appLog = log ?? AppLog();
     final challenges = StreamController<CloudflareChallenge>.broadcast();
     final blockedNotes = BlockedNotes();
+    final networkStatus = network ?? PlatformNetworkStatus();
     Future<SolverSettings> solverSettings() async => SolverSettings.fromJson(await db.settingsDao.getSetting(solverSettingKey));
     final solver = CloudflareSolver(baseUrl: () async => (await solverSettings()).url);
     final http = PluginHttpClient(
       solver: solver.solve,
+      isOnline: () => networkStatus.online,
       // Set but unreachable (away from home): skip the web view prompt if the user asked to.
       suppressPrompt: () async => (await solver.setButUnreachable) && (await solverSettings()).quietWhenUnreachable,
       cookies: cookies,
@@ -131,9 +138,10 @@ class AppServices {
         ));
     final plugins = PluginManager(db: db, host: host, http: http);
     final novels = NovelService(db: db, plugins: plugins, downloadsDir: Directory('${dataDir.path}/downloads'));
-    final downloads = DownloadQueue(download: novels.downloadChapter, log: appLog);
+    final downloads = DownloadQueue(
+        download: novels.downloadChapter, log: appLog, isOnline: () => networkStatus.online, onlineChanges: networkStatus.changes);
     final alive = keepAlive ?? BackgroundKeepAlive.forPlatform();
-    final updater = LibraryUpdater(db: db, refresh: novels.refreshAndCount, log: appLog);
+    final updater = LibraryUpdater(db: db, refresh: novels.refreshAndCount, log: appLog, isOnline: () => networkStatus.online);
     // Automatic download follows "new chapters found", whoever found them: a
     // library update, a manual refresh or a refresh on open. Novels you've
     // started only.
@@ -165,13 +173,14 @@ class AppServices {
       });
     }
     appLog.info(LogSource.app, 'Started');
-    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, updater, activity, alive, storage, blockedNotes);
+    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, updater, activity, alive, storage, blockedNotes, networkStatus);
   }
 
   Future<void> dispose() async {
     _activity.dispose();
     updater.dispose();
     downloads.dispose();
+    network.dispose();
     await host.dispose();
     await hostServices.dispose();
     await db.close();

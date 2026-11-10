@@ -14,6 +14,10 @@ class NetworkFailure implements Exception {
   String toString() => message;
 }
 
+/// What requests fail with while the device has no network (e.g. airplane mode),
+/// at once, instead of after DNS lookups and retries.
+const offlineMessage = "You're offline";
+
 /// One HTTP exchange, for debug logging. Header values are not included.
 class HttpLogEntry {
   const HttpLogEntry({
@@ -85,6 +89,7 @@ class PluginHttpClient {
     this.onLog,
     this.solver,
     this.suppressPrompt,
+    this.isOnline,
     this.solverMemory = const Duration(minutes: 15),
     DateTime Function()? now,
   })  : _now = now ?? DateTime.now,
@@ -140,6 +145,9 @@ class PluginHttpClient {
   /// How long a host that needed the solver goes straight to it (GET only),
   /// skipping the direct request that would just be blocked again.
   final Duration solverMemory;
+  /// False while the device has no network: requests fail at once with [offlineMessage].
+  final bool Function()? isOnline;
+
   final DateTime Function() _now;
   final _needsSolver = <String, DateTime>{};
 
@@ -157,6 +165,11 @@ class PluginHttpClient {
     String? pluginId,
     Future<Map<String, String>> Function(Uri url)? extraHeadersFor,
   }) async {
+    if (isOnline != null && !isOnline!()) {
+      onLog?.call(HttpLogEntry(
+          pluginId: pluginId, method: request.method.toUpperCase(), url: Uri.parse(request.url), duration: Duration.zero, error: offlineMessage));
+      throw NetworkFailure(offlineMessage);
+    }
     var url = Uri.parse(request.url);
     var method = request.method.toUpperCase();
     var body = request.body;

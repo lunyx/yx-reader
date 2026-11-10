@@ -24,6 +24,7 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
   StreamSubscription<Object?>? _downloadsSub;
   StreamSubscription<Object?>? _openSub;
   StreamSubscription<Object?>? _updateSub;
+  StreamSubscription<bool>? _networkSub;
   Timer? _launchUpdate;
   late final AppLifecycleListener _lifecycle;
   DateTime _lastShown = DateTime(0);
@@ -51,7 +52,9 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
       if (r.cancelled) return;
       final skipped = r.notInstalled > 0 ? '${r.notInstalled} skipped, source not installed' : null;
       final String message;
-      if (r.checked == 0 && r.failed == 0) {
+      if (r.offline) {
+        message = "You're offline: the library was not checked";
+      } else if (r.checked == 0 && r.failed == 0) {
         message = skipped == null ? 'No novels to check' : 'Nothing checked: ${r.notInstalled} novel${r.notInstalled == 1 ? '' : 's'} skipped, source not installed';
       } else if (r.newChapters == 0) {
         message = '${r.failed == 0 ? 'Library is up to date' : 'No new chapters found, ${r.failed} could not be checked'}${skipped == null ? '' : ' · $skipped'}';
@@ -70,6 +73,10 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
     // The automatic check (if enabled and due): a moment after start, so the
     // first screen isn't competing, and when the app comes back to the front.
     _scheduleAutoUpdate(const Duration(seconds: 8));
+    // The network came back (airplane mode off): the automatic check, if it is due.
+    _networkSub = ref.read(servicesProvider).network.changes.listen((online) {
+      if (online) _scheduleAutoUpdate(const Duration(seconds: 5));
+    });
     _sub = ref.read(servicesProvider).challenges.listen((c) {
       if (DateTime.now().difference(_lastShown) < const Duration(seconds: 10)) return;
       _lastShown = DateTime.now();
@@ -91,6 +98,7 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
     _downloadsSub?.cancel();
     _openSub?.cancel();
     _updateSub?.cancel();
+    _networkSub?.cancel();
     _launchUpdate?.cancel();
     super.dispose();
   }

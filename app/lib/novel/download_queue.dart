@@ -47,11 +47,21 @@ class DownloadQueue extends ChangeNotifier {
     required AppLog log,
     this.maxConsecutiveFailures = 3,
     this.chapterTimeout = const Duration(minutes: 2),
-  })
-      : _download = download,
-        _log = log;
+    bool Function()? isOnline,
+    Stream<bool>? onlineChanges,
+  })  : _download = download,
+        _log = log,
+        _isOnline = isOnline ?? (() => true) {
+    // No timers: waiting for the network is waiting for this event.
+    _onlineSub = onlineChanges?.listen((online) {
+      if (online) _wake();
+    });
+  }
 
   final ChapterDownloader _download;
+  final bool Function() _isOnline;
+  StreamSubscription<bool>? _onlineSub;
+  Completer<void>? _onlineWaiter;
   final AppLog _log;
   final int maxConsecutiveFailures;
 
@@ -70,6 +80,16 @@ class DownloadQueue extends ChangeNotifier {
   var _disposed = false;
 
   Stream<DownloadsFinished> get events => _events.stream;
+
+  /// Downloads are paused until the device has a network again (airplane mode,
+  /// no signal). Queued chapters stay queued and nothing counts as failed.
+  bool waitingForNetwork = false;
+
+  void _wake() {
+    final w = _onlineWaiter;
+    _onlineWaiter = null;
+    if (w != null && !w.isCompleted) w.complete();
+  }
 
   NovelDownloadProgress? progressOf(String novelId) => _progress[novelId];
 
@@ -111,6 +131,7 @@ class DownloadQueue extends ChangeNotifier {
     if (p != null) p.total -= dropped;
     _log.info(LogSource.app, 'Cancelled $dropped queued chapter downloads');
     if (_current?.$1 != novelId) _finish(novelId);
+    if (_pending.isEmpty) _wake(); // a paused loop ends
     notifyListeners();
   }
 
@@ -126,6 +147,17 @@ class DownloadQueue extends ChangeNotifier {
     _running = true;
     try {
       while (_pending.isNotEmpty && !_disposed) {
+        if (!_isOnline()) {
+          waitingForNetwork = true;
+          notifyListeners();
+          _log.info(LogSource.app, 'Downloads paused: no network');
+          await (_onlineWaiter ??= Completer<void>()).future;
+          waitingForNetwork = false;
+          if (_disposed) return;
+          _log.info(LogSource.app, 'Downloads resuming');
+          notifyListeners();
+          continue;
+        }
         final (novel, path) = _pending.removeFirst();
         _queued[novel.id]?.remove(path);
         _current = (novel.id, path);
@@ -145,6 +177,13 @@ class DownloadQueue extends ChangeNotifier {
         }
         if (_disposed) return;
         _current = null;
+        if (error != null && !_isOnline()) {
+          // The network went away mid-chapter: not a failure of the chapter or the site. Back to the front.
+          _pending.addFirst((novel, path));
+          _queued.putIfAbsent(novel.id, () => {}).add(path);
+          notifyListeners();
+          continue;
+        }
         final p = _progress[novel.id]!;
         if (error == null) {
           p.done++;
@@ -181,6 +220,8 @@ class DownloadQueue extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _onlineSub?.cancel();
+    _wake();
     _pending.clear();
     _events.close();
     super.dispose();

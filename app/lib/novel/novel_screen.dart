@@ -129,6 +129,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
         settings: settings,
       );
       if (!due || !mounted) return;
+      if (!services.network.online) return; // offline: the stored list shows
       if (await services.db.sourcesDao.installedPluginById(novel.pluginId) == null) return; // nothing to ask
       setState(() => _refreshing = true);
       await services.novels.refreshNovel(novel.pluginId, novel.path);

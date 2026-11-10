@@ -56,6 +56,17 @@ The app is offline-first: every user action writes to the local database immedia
 - Synced tables need stable UUIDs and tombstones; see [local data](local-data.md).
 - Keep local export/import (JSON + optional downloaded files, zip) as a safety net. Optionally support importing LNReader backups.
 
+## No network (airplane mode, no signal)
+
+Decided with the user, Nov 10 2026. The app asks the system whether any network exists (`connectivity_plus`, behind `NetworkStatus`; nothing but the system's own change events: **no polling, no timers, no retry loops while offline**). Offline means the system reports no network at all; a captive portal or dead Wi-Fi still counts as online, and anything unexpected counts as online, so work is never blocked on a guess.
+
+- **Requests** fail at once with "You're offline" instead of after DNS lookups and retries (about 4 s each).
+- **Library updates:** a manual update says "You're offline: the library was not checked". The automatic check stays silent and runs when the network returns (a network-changed event schedules it, if it's due). A check where every attempt failed isn't recorded as a check, so the next one stays due (before this, an offline start pushed the next check back by the whole interval).
+- **Refresh on open** is skipped; the stored chapter list shows.
+- **Downloads** pause: queued chapters stay queued, nothing counts as failed, and the queue resumes on the network-changed event. A chapter interrupted by losing the network goes back to the front of the queue. The notification says "Waiting for connection".
+- **Reading** downloaded and auto-saved chapters is unaffected.
+- **Background checks while the app is closed** (not built yet) must use the platform's scheduler with a "network connected" constraint, so the system doesn't run the job in airplane mode; the app never polls for a connection.
+
 ## How sync works here (Nov 2026 discussion)
 
 - **One user per local database.** The local tables carry no `user_id`. Each signed-in account gets its own database file (or the file is cleared on account switch). The server schema mirrors the local one plus `user_id`, filled in by the server from the auth token. Row-level security makes every query see only that user's rows.
