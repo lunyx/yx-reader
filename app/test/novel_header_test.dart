@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
@@ -105,6 +106,23 @@ void main() {
       child: const MaterialApp(home: NovelScreen(pluginId: 'anf.net', path: '/n')),
     ));
     await settle(tester);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String?;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final names = find.text('Emperor’s Domination');
+    expect(names, findsNWidgets(2), reason: 'top bar and header');
+    for (final i in [0, 1]) {
+      copied = null;
+      await tester.longPress(names.at(i));
+      await tester.pump();
+      expect(copied, 'Emperor’s Domination');
+      expect(find.text('Name copied'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 1));
+    }
     expect(find.text('Yan Bi Xiao Sheng, 厌笔萧生'), findsOneWidget);
     expect(find.text('Completed · AllNovelFull'), findsOneWidget, reason: 'the source name, not the plugin id');
 

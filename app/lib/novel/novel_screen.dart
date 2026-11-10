@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:plugin_host/plugin_host.dart' show tidyInline;
@@ -150,7 +151,10 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
           child: CustomScrollView(controller: _scroll, slivers: [
           SliverAppBar(
             pinned: true,
-            title: Text(novel.customName ?? novel.name, overflow: TextOverflow.ellipsis),
+            title: _CopyOnLongPress(
+              text: tidyInline(novel.customName ?? novel.name) ?? novel.name,
+              child: Text(novel.customName ?? novel.name, overflow: TextOverflow.ellipsis),
+            ),
             actions: [
               IconButton(icon: const Icon(Icons.manage_search), tooltip: 'Jump to chapter', onPressed: () => _jumpTo(ordered)),
               PopupMenuButton<_Download>(
@@ -361,7 +365,10 @@ class _HeaderState extends ConsumerState<_Header> {
           const SizedBox(width: 16),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(tidyInline(n.customName ?? n.name) ?? n.name, style: text.titleLarge),
+              _CopyOnLongPress(
+                text: tidyInline(n.customName ?? n.name) ?? n.name,
+                child: Text(tidyInline(n.customName ?? n.name) ?? n.name, style: text.titleLarge),
+              ),
               // Tidied here too: novels stored before plugin output was cleaned up.
               if (n.author != null) Text(tidyInline(n.author!) ?? '', style: text.bodyMedium),
               if (n.artist != null && n.artist != n.author) Text(tidyInline(n.artist!) ?? '', style: text.bodySmall),
@@ -384,6 +391,29 @@ class _HeaderState extends ConsumerState<_Header> {
       ]),
     );
   }
+}
+
+/// Long press (or right-click) copies [text], e.g. the novel's name.
+class _CopyOnLongPress extends StatelessWidget {
+  const _CopyOnLongPress({required this.text, required this.child});
+  final String text;
+  final Widget child;
+
+  Future<void> _copy(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Name copied'), duration: Duration(seconds: 2)));
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onLongPress: () => _copy(context),
+        onSecondaryTap: () => _copy(context),
+        child: child,
+      );
 }
 
 class _ContinueButton extends ConsumerWidget {
