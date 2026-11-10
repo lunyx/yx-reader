@@ -83,14 +83,19 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
       '(SELECT COUNT(*) FROM chapter c LEFT JOIN chapter_state s '
       '   ON s.novel_id = c.novel_id AND s.chapter_path = c.path '
       '   WHERE c.novel_id = n.id AND COALESCE(s.read, 0) = 0) AS unread, '
-      '(SELECT COUNT(*) FROM download d WHERE d.novel_id = n.id) AS downloaded '
+      '(SELECT COUNT(*) FROM download d WHERE d.novel_id = n.id) AS downloaded, '
+      '(SELECT COUNT(*) FROM chapter_state s WHERE s.novel_id = n.id AND s.orphaned = 0 '
+      '   AND (s.read = 1 OR s.last_read_at IS NOT NULL)) AS started '
       'FROM novel n WHERE $where ORDER BY COALESCE(n.custom_name, n.name) COLLATE NOCASE',
       variables: vars,
       readsFrom: {novel, chapter, chapterState, download, db.novelCategory, db.category},
     ).watch().map((rows) => [
           for (final r in rows)
             LibraryNovel(novel.map(r.data),
-                unread: r.read<int>('unread'), downloaded: r.read<int>('downloaded'), total: r.read<int>('total')),
+                unread: r.read<int>('unread'),
+                downloaded: r.read<int>('downloaded'),
+                total: r.read<int>('total'),
+                started: r.read<int>('started') > 0),
         ]);
   }
 

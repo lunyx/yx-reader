@@ -41,9 +41,10 @@ class NovelService {
   /// Re-fetches details and the chapter list; returns the novel id.
   Future<String> refreshNovel(String pluginId, String path) async => (await refreshAndCount(pluginId, path)).id;
 
-  /// Like [refreshNovel], also returning how many chapters are new since the
-  /// last fetch. For a library novel they're recorded for the Updates tab.
-  Future<({String id, int newChapters})> refreshAndCount(String pluginId, String path) async {
+  /// Like [refreshNovel], also returning the chapters that are new since the
+  /// last fetch (in reading order). For a library novel they're recorded for
+  /// the Updates tab.
+  Future<({String id, int newChapters, List<String> newPaths})> refreshAndCount(String pluginId, String path) async {
     final meta = await plugins.ensureLoaded(pluginId);
     final n = await _host.parseNovel(pluginId, path);
     var chapters = n.chapters;
@@ -99,26 +100,33 @@ class NovelService {
       final dropped = await deleteDownloads(id, unlocked);
       if (dropped > 0) onLog?.call('Deleted $dropped saved previews of chapters now unlocked');
     }
-    return (id: id, newChapters: await _recordNew(existing, id, oldPaths, chapters));
+    final fresh = await _recordNew(existing, id, oldPaths, chapters);
+    return (id: id, newChapters: fresh.length, newPaths: fresh);
   }
 
-  /// Chapters in [chapters] that weren't there before. For a library novel
-  /// they go to the Updates tab; returns how many are new. Nothing is
-  /// counted for a novel fetched for the first time, or when the source
-  /// rewrote its chapter paths (almost none of the old chapters remain: all
-  /// of them would look new).
-  Future<int> _recordNew(NovelRow? existing, String id, Set<String> oldPaths, List<ChapterItem> chapters) async {
-    if (existing == null || oldPaths.isEmpty) return 0;
+  /// Paths in [chapters] that weren't there before. For a library novel
+  /// they go to the Updates tab. Empty for a novel fetched for the first
+  /// time, or when the source rewrote its chapter paths (almost none of the
+  /// old chapters remain: all of them would look new).
+  Future<List<String>> _recordNew(NovelRow? existing, String id, Set<String> oldPaths, List<ChapterItem> chapters) async {
+    if (existing == null || oldPaths.isEmpty) return const [];
     final kept = chapters.where((c) => oldPaths.contains(c.path)).length;
     if (oldPaths.length >= 5 && kept < oldPaths.length * 0.2) {
       onLog?.call('${existing.name}: chapter paths changed (only $kept of ${oldPaths.length} remain); not counting new chapters');
-      return 0;
+      return const [];
     }
     final fresh = [for (final c in chapters) if (!oldPaths.contains(c.path)) c.path];
-    if (fresh.isEmpty) return 0;
+    if (fresh.isEmpty) return const [];
     if (existing.inLibrary) await db.updatesDao.record(id, fresh);
-    return fresh.length;
+    return fresh;
   }
+
+  /// [paths] without the chapters the account can't read yet (locked: only a
+  /// preview is available, so there's nothing to download).
+  Future<List<String>> downloadablePaths(String novelId, List<String> paths) async => [
+        for (final p in paths)
+          if (await db.libraryDao.chapterOf(novelId, p) case final c? when !isLockedChapter(c.name)) p,
+      ];
 
   /// Moves chapter groups named like side stories (extras, specials, bonus,
   /// afterword) after the main story, as read chronologically (user, Nov 10

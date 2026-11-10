@@ -219,7 +219,7 @@ Future<void> saveThemeMode(WidgetRef ref, AppThemeMode m) =>
 
 /// How library updates behave.
 class UpdateSettings {
-  const UpdateSettings({this.intervalHours = 0, this.skipCompleted = true, this.skipNotStarted = false});
+  const UpdateSettings({this.intervalHours = 0, this.skipCompleted = true, this.skipNotStarted = false, this.autoDownload = false});
 
   /// Check for new chapters automatically every this many hours (0: off):
   /// when the app starts or comes back to the front and the last check is
@@ -234,13 +234,18 @@ class UpdateSettings {
   /// Don't check novels you haven't started reading.
   final bool skipNotStarted;
 
-  UpdateSettings copyWith({int? intervalHours, bool? skipCompleted, bool? skipNotStarted}) => UpdateSettings(
+  /// Download the new chapters of novels you've started (not locked ones).
+  final bool autoDownload;
+
+  UpdateSettings copyWith({int? intervalHours, bool? skipCompleted, bool? skipNotStarted, bool? autoDownload}) => UpdateSettings(
+        autoDownload: autoDownload ?? this.autoDownload,
         intervalHours: intervalHours ?? this.intervalHours,
         skipCompleted: skipCompleted ?? this.skipCompleted,
         skipNotStarted: skipNotStarted ?? this.skipNotStarted,
       );
 
-  Map<String, Object?> toJson() => {'intervalHours': intervalHours, 'skipCompleted': skipCompleted, 'skipNotStarted': skipNotStarted};
+  Map<String, Object?> toJson() =>
+      {'intervalHours': intervalHours, 'skipCompleted': skipCompleted, 'skipNotStarted': skipNotStarted, 'autoDownload': autoDownload};
 
   static UpdateSettings fromJson(Object? json) {
     if (json is! Map) return const UpdateSettings();
@@ -249,6 +254,7 @@ class UpdateSettings {
       intervalHours: json['intervalHours'] is int && (json['intervalHours'] as int) >= 0 ? json['intervalHours'] as int : d.intervalHours,
       skipCompleted: json['skipCompleted'] is bool ? json['skipCompleted'] as bool : d.skipCompleted,
       skipNotStarted: json['skipNotStarted'] is bool ? json['skipNotStarted'] as bool : d.skipNotStarted,
+      autoDownload: json['autoDownload'] is bool ? json['autoDownload'] as bool : d.autoDownload,
     );
   }
 }

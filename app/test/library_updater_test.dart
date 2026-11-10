@@ -31,11 +31,14 @@ void main() {
     await addNovel('p', 'Ongoing read', read: 1);
     await addNovel('p', 'Done', status: 'Completed', read: 1);
     await addNovel('p', 'Not started');
+    // Opened in the reader but nothing marked read yet: started, like the Continue button says.
+    final opened = await addNovel('p', 'Opened only');
+    await db.libraryDao.savePosition(opened, '/Opened only/0', const TextAnchor(offset: 10, length: 100, prefix: 'a', suffix: 'b'));
     final library = await db.libraryDao.watchLibrary().first;
     List<String> names(UpdateSettings s) => LibraryUpdater.select(library, s).map((n) => n.name).toList()..sort();
-    expect(names(const UpdateSettings()), ['Not started', 'Ongoing read'], reason: 'defaults skip completed');
-    expect(names(const UpdateSettings(skipCompleted: false)), ['Done', 'Not started', 'Ongoing read']);
-    expect(names(const UpdateSettings(skipNotStarted: true)), ['Ongoing read']);
+    expect(names(const UpdateSettings()), ['Not started', 'Ongoing read', 'Opened only'], reason: 'defaults skip completed');
+    expect(names(const UpdateSettings(skipCompleted: false)), ['Done', 'Not started', 'Ongoing read', 'Opened only']);
+    expect(names(const UpdateSettings(skipNotStarted: true)), ['Ongoing read', 'Opened only'], reason: 'opened counts as started');
   });
 
   test('one chain of requests per source, sources side by side; counts new chapters', () async {
@@ -55,7 +58,7 @@ void main() {
       order.add('$plugin$path');
       await Future<void>.delayed(const Duration(milliseconds: 10));
       active[plugin] = active[plugin]! - 1;
-      return (id: 'x', newChapters: path == '/a2' ? 2 : (path == '/b1' ? 1 : 0));
+      return (id: 'x', newChapters: path == '/a2' ? 2 : (path == '/b1' ? 1 : 0), newPaths: const <String>[]);
     });
     final results = <LibraryUpdateResult>[];
     u.finished.listen(results.add);
@@ -72,6 +75,29 @@ void main() {
     u.dispose();
   });
 
+  test('new chapters go to the download hook only when enabled, and only for novels you have started', () async {
+    await addNovel('A', 'read', read: 1);
+    await addNovel('A', 'fresh'); // not started
+    final handed = <String, List<String>>{};
+    Future<void> run(UpdateSettings settings) async {
+      handed.clear();
+      final u = LibraryUpdater(
+        db: db,
+        log: AppLog(),
+        now: () => clock,
+        onNewChapters: (novel, paths) async => handed[novel.name] = paths,
+        refresh: (plugin, path) async => (id: 'x', newChapters: 2, newPaths: ['$path/new1', '$path/new2']),
+      );
+      await u.run(settings);
+      u.dispose();
+    }
+
+    await run(const UpdateSettings());
+    expect(handed, isEmpty, reason: 'off by default');
+    await run(const UpdateSettings(autoDownload: true));
+    expect(handed, {'read': ['/read/new1', '/read/new2']}, reason: "only the started novel; 'fresh' is not started");
+  });
+
   test('after repeated failures a source is skipped; others carry on; failures are counted', () async {
     for (final n in ['a1', 'a2', 'a3', 'a4', 'a5']) {
       await addNovel('A', n);
@@ -81,7 +107,7 @@ void main() {
     final u = updater(maxFailures: 2, (plugin, path) async {
       tried.add('$plugin$path');
       if (plugin == 'A') throw StateError('site down');
-      return (id: 'x', newChapters: 1);
+      return (id: 'x', newChapters: 1, newPaths: const <String>[]);
     });
     final r = (await u.run(const UpdateSettings()))!;
     expect(tried.where((t) => t.startsWith('A')), hasLength(2), reason: 'stopped after 2 failures in a row');
@@ -100,7 +126,7 @@ void main() {
     u = updater((plugin, path) async {
       tried.add(path);
       u.cancel();
-      return (id: 'x', newChapters: 0);
+      return (id: 'x', newChapters: 0, newPaths: const <String>[]);
     });
     final r = (await u.run(const UpdateSettings()))!;
     expect(tried, ['/a1']);
@@ -115,7 +141,7 @@ void main() {
     final u = updater((plugin, path) async {
       calls++;
       await gate.future;
-      return (id: 'x', newChapters: 0);
+      return (id: 'x', newChapters: 0, newPaths: const <String>[]);
     });
     final first = u.run(const UpdateSettings());
     await Future<void>.delayed(Duration.zero);

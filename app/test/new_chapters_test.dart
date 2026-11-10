@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/core/services.dart';
+import 'package:yx_reader/settings/app_settings.dart';
 
 const _plugin = r'''
 globalThis.chapters = ['/c1', '/c2', '/c3'];
@@ -17,6 +18,7 @@ exports.default = {
 };''';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized(); // the notification checks the app's lifecycle
   late AppServices services;
   late Directory dir;
 
@@ -49,6 +51,7 @@ void main() {
     await setChapters(['/c1', '/c2', '/c3', '/c4', '/c5']);
     final second = await services.novels.refreshAndCount('p', '/n');
     expect(second.newChapters, 2);
+    expect(second.newPaths, ['/c4', '/c5'], reason: 'in reading order');
     expect(await logged(), ['/c4', '/c5']);
 
     final third = await services.novels.refreshAndCount('p', '/n');
@@ -78,5 +81,31 @@ void main() {
     final rewritten = await services.novels.refreshAndCount('p', '/n');
     expect(rewritten.newChapters, 0, reason: 'none of the old chapters remain: paths were rewritten');
     expect(await logged(), isEmpty);
+  });
+
+  test('end to end: with auto-download on, new unlocked chapters of a started novel are downloaded; locked ones skipped', () async {
+    final first = await services.novels.refreshAndCount('p', '/n');
+    await services.db.libraryDao.setInLibrary(first.id, true);
+    await services.db.libraryDao.setRead(first.id, ['/c1'], read: true); // started
+
+    // Two new chapters; /c5 is locked until the account unlocks it.
+    final code = _plugin
+        .replaceFirst("['/c1', '/c2', '/c3']", "['/c1', '/c2', '/c3', '/c4', '/c5']")
+        .replaceFirst("name: 'Chapter ' + p.slice(2)", "name: 'Chapter ' + p.slice(2) + (p === '/c5' ? ' \u{1F512}' : '')");
+    await services.plugins.uninstall('p').catchError((_) {});
+    await services.db.sourcesDao.savePlugin(pluginId: 'p', name: 'P', version: '1.0.0', code: code);
+
+    await services.updater.run(const UpdateSettings(autoDownload: true));
+    // The queue downloads one chapter at a time after the update; wait for it.
+    for (var i = 0; i < 100 && (services.downloads.allProgress.isNotEmpty || await services.db.downloadsDao.downloadOf(first.id, '/c4') == null); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    expect(await services.db.downloadsDao.downloadOf(first.id, '/c4'), isNotNull, reason: 'the unlocked new chapter was downloaded');
+    final c4 = await services.db.downloadsDao.downloadOf(first.id, '/c4');
+    expect(c4!.origin, DownloadOrigin.manual, reason: 'a download, so the storage limit never removes it');
+    expect(await services.db.downloadsDao.downloadOf(first.id, '/c5'), isNull, reason: 'locked: only a preview exists');
+    expect(await services.db.downloadsDao.downloadOf(first.id, '/c2'), isNull, reason: 'not new');
+    expect((await services.db.updatesDao.watchUpdates().first).map((e) => e.chapterPath), ['/c4', '/c5'],
+        reason: 'both still show on the Updates tab');
   });
 }

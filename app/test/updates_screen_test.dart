@@ -110,7 +110,7 @@ void main() {
     await db.libraryDao.setInLibrary(id, true);
     final keepAlive = _FakeKeepAlive();
     final updater = LibraryUpdater(
-        db: db, log: AppLog(), refresh: (plugin, path) async => (id: id, newChapters: 3));
+        db: db, log: AppLog(), refresh: (plugin, path) async => (id: id, newChapters: 3, newPaths: const <String>['/a', '/b', '/c']));
     final queue = DownloadQueue(log: AppLog(), download: (n, p) async => true);
     var foreground = false;
     final notification = ActivityNotification(queue, updater, keepAlive, AppLog(), inForeground: () => foreground);

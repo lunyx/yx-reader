@@ -85,6 +85,24 @@ void main() {
       expect((await lib.continueReading(id))!.chapterPath, '/c/4');
     });
 
+    test('started: any read mark or opened chapter, the same as Continue versus Start reading', () async {
+      await lib.setInLibrary(id, true);
+      Future<bool> started() async => (await lib.watchLibrary().first).single.started;
+      expect(await started(), isFalse);
+      expect(await lib.continueChapter(id), isNull);
+
+      await lib.savePosition(id, '/c/0', anchor); // opened, nothing marked read
+      expect(await started(), isTrue, reason: 'an opened chapter counts');
+      expect(await lib.continueChapter(id), isNotNull, reason: 'and the button says Continue');
+
+      await lib.resetProgress(id);
+      expect(await started(), isFalse);
+      expect(await lib.continueChapter(id), isNull);
+      await lib.setRead(id, ['/c/2'], read: true); // marked read, never opened
+      expect(await started(), isTrue);
+      expect(await lib.continueChapter(id), isNotNull);
+    });
+
     test('continue chapter: marked-read chapters count, opened chapter wins unless read ones are further', () async {
       expect(await lib.continueChapter(id), isNull, reason: 'Start reading');
       await lib.setRead(id, ['/c/0'], read: true); // marked read, never opened

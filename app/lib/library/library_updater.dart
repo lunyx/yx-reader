@@ -19,7 +19,11 @@ class LibraryUpdateResult {
   final bool cancelled;
 }
 
-typedef NovelRefresher = Future<({String id, int newChapters})> Function(String pluginId, String path);
+typedef NovelRefresher = Future<({String id, int newChapters, List<String> newPaths})> Function(String pluginId, String path);
+
+/// Called with a novel's new chapters when automatic download is on and the
+/// novel is one you've started.
+typedef NewChaptersHandler = Future<void> Function(NovelRow novel, List<String> paths);
 
 /// Checks library novels for new chapters (the Updates tab).
 ///
@@ -33,6 +37,7 @@ class LibraryUpdater extends ChangeNotifier {
     required NovelRefresher refresh,
     required AppLog log,
     this.maxConsecutiveFailures = 3,
+    this.onNewChapters,
     DateTime Function()? now,
   })  : _refresh = refresh,
         _log = log,
@@ -43,6 +48,8 @@ class LibraryUpdater extends ChangeNotifier {
   final AppLog _log;
   final int maxConsecutiveFailures;
 
+  /// Downloads new chapters (the "download new chapters" setting).
+  final NewChaptersHandler? onNewChapters;
   final DateTime Function() _now;
 
   static const lastRunKey = 'libraryUpdate.lastRun';
@@ -50,6 +57,8 @@ class LibraryUpdater extends ChangeNotifier {
   final _finished = StreamController<LibraryUpdateResult>.broadcast();
   Stream<LibraryUpdateResult> get finished => _finished.stream;
 
+  var _autoDownload = false;
+  var _started = <String>{};
   var _running = false;
   var _cancelled = false;
   var _disposed = false;
@@ -62,8 +71,7 @@ class LibraryUpdater extends ChangeNotifier {
   /// and ones not started, as configured.
   static List<NovelRow> select(List<LibraryNovel> library, UpdateSettings settings) => [
         for (final l in library)
-          if (!(settings.skipCompleted && _finishedStatus(l.novel.status)) && !(settings.skipNotStarted && l.total > 0 && l.unread == l.total))
-            l.novel,
+          if (!(settings.skipCompleted && _finishedStatus(l.novel.status)) && !(settings.skipNotStarted && !l.started)) l.novel,
       ];
 
   static bool _finishedStatus(String status) {
@@ -97,7 +105,10 @@ class LibraryUpdater extends ChangeNotifier {
     _cancelled = false;
     total = done = failed = newChapters = _novelsWithNew = 0;
     currentName = null;
-    final novels = select(await db.libraryDao.watchLibrary().first, settings);
+    final library = await db.libraryDao.watchLibrary().first;
+    final novels = select(library, settings);
+    _autoDownload = settings.autoDownload;
+    _started = {for (final l in library) if (l.started) l.novel.id};
     total = novels.length;
     notifyListeners();
     _log.info(LogSource.app, 'Library update: checking ${novels.length} novels');
@@ -135,6 +146,14 @@ class LibraryUpdater extends ChangeNotifier {
         streak = 0;
         newChapters += r.newChapters;
         if (r.newChapters > 0) _novelsWithNew++;
+        // Novels you've started: their new chapters are downloaded right away.
+        if (_autoDownload && r.newPaths.isNotEmpty && _started.contains(novel.id)) {
+          try {
+            await onNewChapters?.call(novel, r.newPaths);
+          } catch (e) {
+            _log.warn(LogSource.app, 'Queueing new chapters of ${novel.name} for download failed', details: e);
+          }
+        }
         _log.debug(LogSource.app, 'Checked ${novel.name}: ${r.newChapters} new');
       } catch (e) {
         failed++;

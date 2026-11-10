@@ -62,6 +62,12 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ),
         SwitchListTile(
+          title: const Text('Download new chapters'),
+          subtitle: const Text('For novels you\'ve started; locked chapters are skipped'),
+          value: updates.autoDownload,
+          onChanged: (v) => saveUpdateSettings(ref, updates.copyWith(autoDownload: v)),
+        ),
+        SwitchListTile(
           title: const Text('Skip completed novels'),
           subtitle: const Text('Novels their source marks as finished are not checked'),
           value: updates.skipCompleted,
@@ -69,7 +75,7 @@ class SettingsScreen extends ConsumerWidget {
         ),
         SwitchListTile(
           title: const Text('Skip novels you haven\'t started'),
-          subtitle: const Text('Only novels with at least one chapter read are checked'),
+          subtitle: const Text('Only novels with a chapter read or opened are checked'),
           value: updates.skipNotStarted,
           onChanged: (v) => saveUpdateSettings(ref, updates.copyWith(skipNotStarted: v)),
         ),

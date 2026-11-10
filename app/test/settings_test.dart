@@ -50,10 +50,12 @@ void main() {
   });
 
   test('update settings round-trip, with defaults for anything missing', () {
-    const s = UpdateSettings(intervalHours: 6, skipCompleted: false, skipNotStarted: true);
+    const s = UpdateSettings(intervalHours: 6, skipCompleted: false, skipNotStarted: true, autoDownload: true);
     final back = UpdateSettings.fromJson(s.toJson());
-    expect((back.automatic, back.interval, back.skipCompleted, back.skipNotStarted), (true, const Duration(hours: 6), false, true));
+    expect((back.automatic, back.interval, back.skipCompleted, back.skipNotStarted, back.autoDownload),
+        (true, const Duration(hours: 6), false, true, true));
     final defaults = UpdateSettings.fromJson(null);
-    expect((defaults.automatic, defaults.intervalHours, defaults.skipCompleted, defaults.skipNotStarted), (false, 0, true, false));
+    expect((defaults.automatic, defaults.intervalHours, defaults.skipCompleted, defaults.skipNotStarted, defaults.autoDownload),
+        (false, 0, true, false, false));
   });
 }
