@@ -413,16 +413,23 @@ class _ContinueButton extends ConsumerWidget {
   }
 }
 
-/// Index of the chapter matching [query]: an exact chapter number (from the
-/// plugin or the title, e.g. "Chapter 4439: Dao Bone"), else the first title
-/// containing the text. -1 if none.
+/// Index of the chapter matching [query]. For a number: a title like
+/// "Chapter 4439: Dao Bone" (or "Ch. 4439", "Episode 4439") first, then the
+/// plugin's number field (some sources use it for the list position, e.g.
+/// Wuxia World, where side stories shift it), then the number anywhere in a
+/// title ("Side Story 2"). Otherwise the first title containing the text.
+/// -1 if none.
 int findChapter(List<ChapterWithState> chapters, String query) {
   final q = query.trim().toLowerCase();
   final n = num.tryParse(q);
   if (n != null) {
+    final number = RegExp.escape(q);
+    final labelled = RegExp('(^|[^a-z])(chapter|chap\\.?|ch\\.?|episode|ep\\.?)\\s*$number(\$|[^0-9])');
+    final byLabel = chapters.indexWhere((c) => labelled.hasMatch(c.chapter.name.toLowerCase()));
+    if (byLabel >= 0) return byLabel;
     final byNumber = chapters.indexWhere((c) => c.chapter.number == n);
     if (byNumber >= 0) return byNumber;
-    final word = RegExp('(^|[^0-9.])${RegExp.escape(q)}(\$|[^0-9])');
+    final word = RegExp('(^|[^0-9.])$number(\$|[^0-9])');
     final byTitle = chapters.indexWhere((c) => word.hasMatch(c.chapter.name.toLowerCase()));
     if (byTitle >= 0) return byTitle;
   }

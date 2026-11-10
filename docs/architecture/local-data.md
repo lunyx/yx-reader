@@ -42,7 +42,7 @@ Principle: **keep what the source says separate from what the user did.** Source
 
 | Table | Holds |
 |---|---|
-| `chapter` | The source's chapter list per novel: path, name, number, volume, page, position, release time, scanlator. Replaced wholesale on refresh, in one batched transaction. |
+| `chapter` | The source's chapter list per novel: path, name, number, volume, page, position, release time, scanlator. Replaced wholesale on refresh, in one batched transaction. Order is the source's, except that chapter **groups** named like side stories (extras, specials, bonus, afterword) go after the main story (user, Nov 10 2026; Wuxia World lists "Side Stories" first). Chapter titles aren't used for this. The `number` field isn't always the chapter number (Wuxia World uses the list position), so jump-to-chapter prefers "Chapter N" in the title. |
 | `download` | Downloaded chapters: novel, chapter path, file location, size, time |
 | `plugin_storage` | Plugins' `@libs/storage` items and captured web storage (credentials stay on the device) |
 | `update_log` | New chapters found by library updates (the Updates tab) |

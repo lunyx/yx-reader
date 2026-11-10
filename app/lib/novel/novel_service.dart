@@ -42,6 +42,7 @@ class NovelService {
         for (var i = 0; i < pages.length; i++) ...pages[i].chapters.map((c) => _withPage(c, '${i + 2}')),
       ];
     }
+    if (!meta.hasParsePage) chapters = sideStoriesLast(chapters);
     final id = await db.libraryDao.upsertNovel(NovelInput(
       pluginId: pluginId,
       path: path,
@@ -68,6 +69,23 @@ class NovelService {
     ]);
     return id;
   }
+
+  /// Moves chapter groups named like side stories (extras, specials, bonus,
+  /// afterword) after the main story, as read chronologically (user, Nov 10
+  /// 2026). Only named groups count (e.g. Wuxia World puts "Side Stories"
+  /// first); chapter titles are not used, since words like "side" appear in
+  /// ordinary titles. Main groups keep the source's order.
+  static List<ChapterItem> sideStoriesLast(List<ChapterItem> chapters) {
+    final side = <ChapterItem>[], main = <ChapterItem>[];
+    for (final c in chapters) {
+      (c.page != null && _sideGroup.hasMatch(c.page!) ? side : main).add(c);
+    }
+    return side.isEmpty || main.isEmpty ? chapters : [...main, ...side];
+  }
+
+  static final _sideGroup = RegExp(
+      r'\b(side[\s-]*stor(y|ies)|extras?|specials?|bonus(es)?|after\s*words?|omake|gaidens?|illustrations?)\b',
+      caseSensitive: false);
 
   static ChapterItem _withPage(ChapterItem c, String page) => ChapterItem(
       name: c.name, path: c.path, chapterNumber: c.chapterNumber, releaseTime: c.releaseTime, page: page, scanlator: c.scanlator);
