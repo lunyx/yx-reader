@@ -72,6 +72,7 @@ CREATE TABLE category (
   id            TEXT PRIMARY KEY,          -- UUID; novels in no category show under "Default"
   name          TEXT NOT NULL,
   sort          INTEGER NOT NULL,
+  exclude_from_updates INTEGER NOT NULL DEFAULT 0,  -- v4: library updates skip novels in it (Dropped, Archive)
   created_at    INTEGER NOT NULL,
   updated_at    INTEGER NOT NULL,
   deleted_at    INTEGER

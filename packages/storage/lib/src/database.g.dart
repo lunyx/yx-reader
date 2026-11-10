@@ -1898,6 +1898,18 @@ class $CategoryTable extends Category
     requiredDuringInsert: true,
   );
   @override
+  late final GeneratedColumn<bool> excludeFromUpdates = GeneratedColumn<bool>(
+    'exclude_from_updates',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("exclude_from_updates" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  @override
   late final GeneratedColumnWithTypeConverter<DateTime, int> createdAt =
       GeneratedColumn<int>(
         'created_at',
@@ -1929,6 +1941,7 @@ class $CategoryTable extends Category
     id,
     name,
     sort,
+    excludeFromUpdates,
     createdAt,
     updatedAt,
     deletedAt,
@@ -1955,6 +1968,10 @@ class $CategoryTable extends Category
       sort: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}sort'],
+      )!,
+      excludeFromUpdates: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}exclude_from_updates'],
       )!,
       createdAt: $CategoryTable.$convertercreatedAt.fromSql(
         attachedDatabase.typeMapping.read(
@@ -1993,6 +2010,9 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
   final String id;
   final String name;
   final int sort;
+
+  /// Novels in this category are left out of library updates (e.g. Dropped, Archive).
+  final bool excludeFromUpdates;
   final DateTime createdAt;
   final DateTime updatedAt;
   final DateTime? deletedAt;
@@ -2000,6 +2020,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
     required this.id,
     required this.name,
     required this.sort,
+    required this.excludeFromUpdates,
     required this.createdAt,
     required this.updatedAt,
     this.deletedAt,
@@ -2010,6 +2031,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
     map['id'] = Variable<String>(id);
     map['name'] = Variable<String>(name);
     map['sort'] = Variable<int>(sort);
+    map['exclude_from_updates'] = Variable<bool>(excludeFromUpdates);
     {
       map['created_at'] = Variable<int>(
         $CategoryTable.$convertercreatedAt.toSql(createdAt),
@@ -2033,6 +2055,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
       id: Value(id),
       name: Value(name),
       sort: Value(sort),
+      excludeFromUpdates: Value(excludeFromUpdates),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       deletedAt: deletedAt == null && nullToAbsent
@@ -2050,6 +2073,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
       id: serializer.fromJson<String>(json['id']),
       name: serializer.fromJson<String>(json['name']),
       sort: serializer.fromJson<int>(json['sort']),
+      excludeFromUpdates: serializer.fromJson<bool>(json['excludeFromUpdates']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
@@ -2062,6 +2086,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
       'id': serializer.toJson<String>(id),
       'name': serializer.toJson<String>(name),
       'sort': serializer.toJson<int>(sort),
+      'excludeFromUpdates': serializer.toJson<bool>(excludeFromUpdates),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'deletedAt': serializer.toJson<DateTime?>(deletedAt),
@@ -2072,6 +2097,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
     String? id,
     String? name,
     int? sort,
+    bool? excludeFromUpdates,
     DateTime? createdAt,
     DateTime? updatedAt,
     Value<DateTime?> deletedAt = const Value.absent(),
@@ -2079,6 +2105,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
     id: id ?? this.id,
     name: name ?? this.name,
     sort: sort ?? this.sort,
+    excludeFromUpdates: excludeFromUpdates ?? this.excludeFromUpdates,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
@@ -2088,6 +2115,9 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
       id: data.id.present ? data.id.value : this.id,
       name: data.name.present ? data.name.value : this.name,
       sort: data.sort.present ? data.sort.value : this.sort,
+      excludeFromUpdates: data.excludeFromUpdates.present
+          ? data.excludeFromUpdates.value
+          : this.excludeFromUpdates,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
@@ -2100,6 +2130,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('sort: $sort, ')
+          ..write('excludeFromUpdates: $excludeFromUpdates, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt')
@@ -2108,8 +2139,15 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, name, sort, createdAt, updatedAt, deletedAt);
+  int get hashCode => Object.hash(
+    id,
+    name,
+    sort,
+    excludeFromUpdates,
+    createdAt,
+    updatedAt,
+    deletedAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2117,6 +2155,7 @@ class CategoryRow extends DataClass implements Insertable<CategoryRow> {
           other.id == this.id &&
           other.name == this.name &&
           other.sort == this.sort &&
+          other.excludeFromUpdates == this.excludeFromUpdates &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt);
@@ -2126,6 +2165,7 @@ class CategoryCompanion extends UpdateCompanion<CategoryRow> {
   final Value<String> id;
   final Value<String> name;
   final Value<int> sort;
+  final Value<bool> excludeFromUpdates;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<DateTime?> deletedAt;
@@ -2134,6 +2174,7 @@ class CategoryCompanion extends UpdateCompanion<CategoryRow> {
     this.id = const Value.absent(),
     this.name = const Value.absent(),
     this.sort = const Value.absent(),
+    this.excludeFromUpdates = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
@@ -2143,6 +2184,7 @@ class CategoryCompanion extends UpdateCompanion<CategoryRow> {
     required String id,
     required String name,
     required int sort,
+    this.excludeFromUpdates = const Value.absent(),
     required DateTime createdAt,
     required DateTime updatedAt,
     this.deletedAt = const Value.absent(),
@@ -2156,6 +2198,7 @@ class CategoryCompanion extends UpdateCompanion<CategoryRow> {
     Expression<String>? id,
     Expression<String>? name,
     Expression<int>? sort,
+    Expression<bool>? excludeFromUpdates,
     Expression<int>? createdAt,
     Expression<int>? updatedAt,
     Expression<int>? deletedAt,
@@ -2165,6 +2208,8 @@ class CategoryCompanion extends UpdateCompanion<CategoryRow> {
       if (id != null) 'id': id,
       if (name != null) 'name': name,
       if (sort != null) 'sort': sort,
+      if (excludeFromUpdates != null)
+        'exclude_from_updates': excludeFromUpdates,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
@@ -2176,6 +2221,7 @@ class CategoryCompanion extends UpdateCompanion<CategoryRow> {
     Value<String>? id,
     Value<String>? name,
     Value<int>? sort,
+    Value<bool>? excludeFromUpdates,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<DateTime?>? deletedAt,
@@ -2185,6 +2231,7 @@ class CategoryCompanion extends UpdateCompanion<CategoryRow> {
       id: id ?? this.id,
       name: name ?? this.name,
       sort: sort ?? this.sort,
+      excludeFromUpdates: excludeFromUpdates ?? this.excludeFromUpdates,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
@@ -2203,6 +2250,9 @@ class CategoryCompanion extends UpdateCompanion<CategoryRow> {
     }
     if (sort.present) {
       map['sort'] = Variable<int>(sort.value);
+    }
+    if (excludeFromUpdates.present) {
+      map['exclude_from_updates'] = Variable<bool>(excludeFromUpdates.value);
     }
     if (createdAt.present) {
       map['created_at'] = Variable<int>(
@@ -2231,6 +2281,7 @@ class CategoryCompanion extends UpdateCompanion<CategoryRow> {
           ..write('id: $id, ')
           ..write('name: $name, ')
           ..write('sort: $sort, ')
+          ..write('excludeFromUpdates: $excludeFromUpdates, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
@@ -8043,6 +8094,7 @@ typedef $$CategoryTableCreateCompanionBuilder =
       required String id,
       required String name,
       required int sort,
+      Value<bool> excludeFromUpdates,
       required DateTime createdAt,
       required DateTime updatedAt,
       Value<DateTime?> deletedAt,
@@ -8053,6 +8105,7 @@ typedef $$CategoryTableUpdateCompanionBuilder =
       Value<String> id,
       Value<String> name,
       Value<int> sort,
+      Value<bool> excludeFromUpdates,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<DateTime?> deletedAt,
@@ -8103,6 +8156,11 @@ class $$CategoryTableFilterComposer
 
   ColumnFilters<int> get sort => $composableBuilder(
     column: $table.sort,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get excludeFromUpdates => $composableBuilder(
+    column: $table.excludeFromUpdates,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8174,6 +8232,11 @@ class $$CategoryTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get excludeFromUpdates => $composableBuilder(
+    column: $table.excludeFromUpdates,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -8207,6 +8270,11 @@ class $$CategoryTableAnnotationComposer
 
   GeneratedColumn<int> get sort =>
       $composableBuilder(column: $table.sort, builder: (column) => column);
+
+  GeneratedColumn<bool> get excludeFromUpdates => $composableBuilder(
+    column: $table.excludeFromUpdates,
+    builder: (column) => column,
+  );
 
   GeneratedColumnWithTypeConverter<DateTime, int> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -8274,6 +8342,7 @@ class $$CategoryTableTableManager
                 Value<String> id = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<int> sort = const Value.absent(),
+                Value<bool> excludeFromUpdates = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<DateTime?> deletedAt = const Value.absent(),
@@ -8282,6 +8351,7 @@ class $$CategoryTableTableManager
                 id: id,
                 name: name,
                 sort: sort,
+                excludeFromUpdates: excludeFromUpdates,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
@@ -8292,6 +8362,7 @@ class $$CategoryTableTableManager
                 required String id,
                 required String name,
                 required int sort,
+                Value<bool> excludeFromUpdates = const Value.absent(),
                 required DateTime createdAt,
                 required DateTime updatedAt,
                 Value<DateTime?> deletedAt = const Value.absent(),
@@ -8300,6 +8371,7 @@ class $$CategoryTableTableManager
                 id: id,
                 name: name,
                 sort: sort,
+                excludeFromUpdates: excludeFromUpdates,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,

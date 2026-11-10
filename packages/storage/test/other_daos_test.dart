@@ -26,6 +26,59 @@ void main() {
     expect((await c.watchCategories().first).map((x) => x.name), ['Reading']);
   });
 
+  test('categories: ensure by name (ignoring case), the update flag, counts, and what the library reports', () async {
+    final c = env.db.categoriesDao;
+    final lib = env.db.libraryDao;
+    final reading = await c.ensureCategory('Reading');
+    expect(await c.ensureCategory('  reading '), reading, reason: 'the same category, whatever the case or spaces');
+    final dropped = await c.ensureCategory('Dropped');
+    expect((await c.watchCategories().first).map((x) => x.name), ['Reading', 'Dropped']);
+
+    final a = await lib.upsertNovel(novelInput('/a', name: 'A'));
+    final b = await lib.upsertNovel(novelInput('/b', name: 'B'));
+    final loose = await lib.upsertNovel(novelInput('/c', name: 'C'));
+    for (final id in [a, b, loose]) {
+      await lib.setInLibrary(id, true);
+    }
+    await c.setNovelCategories(a, {reading});
+    await c.setNovelCategories(b, {reading, dropped});
+    expect(await c.countNovels(reading), 2);
+    expect(await c.countNovels(dropped), 1);
+
+    expect(await c.isNovelExcluded(b), isFalse, reason: 'nothing is excluded yet');
+    await c.setExcludeFromUpdates(dropped, true);
+    expect(await c.isNovelExcluded(a), isFalse);
+    expect(await c.isNovelExcluded(b), isTrue, reason: 'in an excluded category, even with another one');
+    expect(await c.isNovelExcluded(loose), isFalse);
+
+    final library = {for (final n in await lib.watchLibrary().first) n.novel.name: n};
+    expect(library['A']!.categoryIds, {reading});
+    expect(library['B']!.categoryIds, {reading, dropped});
+    expect(library['C']!.categoryIds, isEmpty, reason: 'Default');
+    expect((library['A']!.inExcludedCategory, library['B']!.inExcludedCategory, library['C']!.inExcludedCategory), (false, true, false));
+
+    await c.deleteCategory(dropped);
+    expect(await c.isNovelExcluded(b), isFalse, reason: 'a deleted category no longer excludes');
+    expect((await lib.watchLibrary().first).firstWhere((n) => n.novel.name == 'B').categoryIds, {reading});
+  });
+
+  test('custom title and cover: set, trimmed, and reset to the source by blank or null', () async {
+    final lib = env.db.libraryDao;
+    final id = await lib.upsertNovel(novelInput('/n', name: 'Source title'));
+    await lib.setCustomName(id, '  My title ');
+    await lib.setCustomCover(id, ' https://img.example/c.jpg ');
+    var n = (await lib.novelById(id))!;
+    expect((n.customName, n.customCover), ('My title', 'https://img.example/c.jpg'));
+    expect(n.name, 'Source title', reason: 'the source value is kept');
+    await lib.upsertNovel(novelInput('/n', name: 'Renamed by source'));
+    n = (await lib.novelById(id))!;
+    expect((n.customName, n.name), ('My title', 'Renamed by source'), reason: 'a refresh does not touch the override');
+    await lib.setCustomName(id, '   ');
+    await lib.setCustomCover(id, null);
+    n = (await lib.novelById(id))!;
+    expect((n.customName, n.customCover), (null, null));
+  });
+
   test('repositories and plugins', () async {
     final s = env.db.sourcesDao;
     await s.addRepository('https://repo/plugins.min.json');

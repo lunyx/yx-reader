@@ -15,7 +15,7 @@ class CategoriesDao extends DatabaseAccessor<AppDatabase> with _$CategoriesDaoMi
         ..orderBy([(c) => OrderingTerm.asc(c.sort)]))
       .watch();
 
-  Future<String> createCategory(String name) => transaction(() async {
+  Future<String> createCategory(String name, {bool excludeFromUpdates = false}) => transaction(() async {
         final now = db.now();
         final maxSort = await (selectOnly(category)
               ..addColumns([category.sort.max()])
@@ -27,11 +27,46 @@ class CategoriesDao extends DatabaseAccessor<AppDatabase> with _$CategoriesDaoMi
           id: id,
           name: name.trim(),
           sort: (maxSort ?? -1) + 1,
+          excludeFromUpdates: Value(excludeFromUpdates),
           createdAt: now,
           updatedAt: now,
         ));
         return id;
       });
+
+  /// The id of the category named [name] (ignoring case and surrounding spaces), creating it if there is none.
+  Future<String> ensureCategory(String name) => transaction(() async {
+        final wanted = name.trim().toLowerCase();
+        final all = await (select(category)..where((c) => c.deletedAt.isNull())).get();
+        for (final c in all) {
+          if (c.name.trim().toLowerCase() == wanted) return c.id;
+        }
+        return createCategory(name);
+      });
+
+  Future<void> setExcludeFromUpdates(String id, bool exclude) =>
+      (update(category)..where((c) => c.id.equals(id)))
+          .write(CategoryCompanion(excludeFromUpdates: Value(exclude), updatedAt: Value(db.now())));
+
+  /// How many novels are in the category.
+  Future<int> countNovels(String id) async {
+    final n = novelCategory.novelId.count();
+    final row = await (selectOnly(novelCategory)
+          ..addColumns([n])
+          ..where(novelCategory.categoryId.equals(id) & novelCategory.deletedAt.isNull()))
+        .getSingle();
+    return row.read(n) ?? 0;
+  }
+
+  /// The novel is in at least one category that is left out of library updates.
+  Future<bool> isNovelExcluded(String novelId) async {
+    final row = await customSelect(
+      'SELECT COUNT(*) AS n FROM novel_category nc JOIN category c ON c.id = nc.category_id '
+      'WHERE nc.novel_id = ? AND nc.deleted_at IS NULL AND c.deleted_at IS NULL AND c.exclude_from_updates = 1',
+      variables: [Variable.withString(novelId)],
+    ).getSingle();
+    return row.read<int>('n') > 0;
+  }
 
   Future<void> renameCategory(String id, String name) =>
       (update(category)..where((c) => c.id.equals(id)))

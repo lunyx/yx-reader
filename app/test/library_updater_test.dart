@@ -50,6 +50,35 @@ void main() {
     expect(result.newChapters, 1);
   });
 
+  test('novels in a category that is left out of updates are not checked, by every rule that decides', () async {
+    final a = await addNovel('p', 'Kept', read: 1);
+    final b = await addNovel('p', 'Dropped one', read: 1);
+    final both = await addNovel('p', 'Reading and dropped', read: 1);
+    final reading = await db.categoriesDao.ensureCategory('Reading');
+    final dropped = await db.categoriesDao.ensureCategory('Dropped');
+    await db.categoriesDao.setExcludeFromUpdates(dropped, true);
+    await db.categoriesDao.setNovelCategories(a, {reading});
+    await db.categoriesDao.setNovelCategories(b, {dropped});
+    await db.categoriesDao.setNovelCategories(both, {reading, dropped});
+    final library = await db.libraryDao.watchLibrary().first;
+    expect(LibraryUpdater.select(library, const UpdateSettings()).map((n) => n.name), ['Kept']);
+
+    final asked = <String>[];
+    final result = await updater((plugin, path) async {
+      asked.add(path);
+      return (id: 'x', newChapters: 0, newPaths: <String>[]);
+    }).run(const UpdateSettings());
+    expect(asked, ['/Kept'], reason: 'a running update leaves them out too');
+    expect(result!.checked, 1);
+
+    // The refresh on open follows the same rule.
+    final row = library.firstWhere((l) => l.novel.name == 'Dropped one');
+    bool due(bool excluded) => LibraryUpdater.dueOnOpen(
+        novel: row.novel, started: true, excluded: excluded, fetchedAt: null, now: DateTime(2026, 11, 10), settings: const UpdateSettings(intervalHours: 6));
+    expect(due(false), isTrue);
+    expect(due(true), isFalse);
+  });
+
   test('which novels are checked: finished and not-started ones can be skipped', () async {
     await addNovel('p', 'Ongoing read', read: 1);
     await addNovel('p', 'Done', status: 'Completed', read: 1);

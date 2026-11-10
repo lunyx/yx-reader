@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'history/history_screen.dart';
+import 'library/categories.dart';
 import 'library/global_search.dart';
 import 'library/library_screen.dart';
 import 'library/updates_screen.dart';
+import 'novel/novel_edit_screen.dart';
 import 'novel/novel_screen.dart';
 import 'reader/reader_screen.dart';
 import 'settings/settings_screen.dart';
@@ -49,6 +51,8 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
           builder: (_, s) => BrowseSourceScreen(pluginId: s.pathParameters['pluginId']!),
         ),
         GoRoute(path: librarySearchLocation, builder: (_, _) => const LibrarySearchScreen()),
+        GoRoute(path: categoriesLocation, builder: (_, _) => const CategoriesScreen()),
+        GoRoute(path: '/edit-novel', builder: (_, s) => NovelEditScreen(novelId: s.uri.queryParameters['id']!)),
         GoRoute(path: '/search', builder: (_, s) => GlobalSearchScreen(query: s.uri.queryParameters['q'] ?? '')),
         GoRoute(
           path: '/novel',
@@ -88,6 +92,12 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
 
 /// A novel from a source that isn't installed: push with `extra: SourcePreviewArgs`.
 const previewLocation = '/preview';
+
+/// Manage categories.
+const categoriesLocation = '/categories';
+
+/// Edit a novel's title, cover and categories.
+String editNovelLocation(String novelId) => Uri(path: '/edit-novel', queryParameters: {'id': novelId}).toString();
 
 /// Searching the library.
 const librarySearchLocation = '/library-search';

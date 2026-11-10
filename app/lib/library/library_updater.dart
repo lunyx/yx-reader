@@ -74,13 +74,14 @@ class LibraryUpdater extends ChangeNotifier {
   /// skip rules leave out.
   static List<NovelRow> select(List<LibraryNovel> library, UpdateSettings settings) => [
         for (final l in library)
-          if (shouldCheck(l.novel, started: l.started, settings: settings)) l.novel,
+          if (shouldCheck(l.novel, started: l.started, excluded: l.inExcludedCategory, settings: settings)) l.novel,
       ];
 
-  /// The skip rules, for one novel: finished novels (if [UpdateSettings.skipCompleted])
-  /// and novels you haven't started (if [UpdateSettings.skipNotStarted]) are left out.
-  static bool shouldCheck(NovelRow novel, {required bool started, required UpdateSettings settings}) =>
-      !(settings.skipCompleted && _finishedStatus(novel.status)) && !(settings.skipNotStarted && !started);
+  /// The skip rules, for one novel: finished novels (if [UpdateSettings.skipCompleted]),
+  /// novels you haven't started (if [UpdateSettings.skipNotStarted]) and novels in a
+  /// category that is left out of updates ([excluded]) are left out.
+  static bool shouldCheck(NovelRow novel, {required bool started, bool excluded = false, required UpdateSettings settings}) =>
+      !excluded && !(settings.skipCompleted && _finishedStatus(novel.status)) && !(settings.skipNotStarted && !started);
 
   /// Whether opening a library novel should refresh its chapter list in the
   /// background: automatic checks are on, the skip rules allow it, and the
@@ -89,13 +90,14 @@ class LibraryUpdater extends ChangeNotifier {
   static bool dueOnOpen({
     required NovelRow novel,
     required bool started,
+    bool excluded = false,
     required DateTime? fetchedAt,
     required DateTime now,
     required UpdateSettings settings,
   }) =>
       settings.automatic &&
       novel.inLibrary &&
-      shouldCheck(novel, started: started, settings: settings) &&
+      shouldCheck(novel, started: started, excluded: excluded, settings: settings) &&
       (fetchedAt == null || now.difference(fetchedAt) >= settings.interval);
 
   static bool _finishedStatus(String status) {

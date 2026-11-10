@@ -72,6 +72,9 @@ class Category extends Table {
   TextColumn get id => text()();
   TextColumn get name => text()();
   IntColumn get sort => integer()();
+
+  /// Novels in this category are left out of library updates (e.g. Dropped, Archive).
+  BoolColumn get excludeFromUpdates => boolean().withDefault(const Constant(false))();
   IntColumn get createdAt => integer().map(const EpochMs())();
   IntColumn get updatedAt => integer().map(const EpochMs())();
   IntColumn get deletedAt => integer().map(const EpochMs()).nullable()();

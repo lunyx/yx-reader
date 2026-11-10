@@ -61,6 +61,20 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
         return id;
       });
 
+  /// The title shown instead of the source's; null or blank goes back to the source's.
+  Future<void> setCustomName(String novelId, String? name) =>
+      (update(novel)..where((n) => n.id.equals(novelId))).write(NovelCompanion(
+        customName: Value(_blankToNull(name)),
+        updatedAt: Value(db.now()),
+      ));
+
+  /// The cover shown instead of the source's (an image address); null or blank goes back to the source's.
+  Future<void> setCustomCover(String novelId, String? url) =>
+      (update(novel)..where((n) => n.id.equals(novelId))).write(NovelCompanion(
+        customCover: Value(_blankToNull(url)),
+        updatedAt: Value(db.now()),
+      ));
+
   Future<void> setInLibrary(String novelId, bool inLibrary) async {
     final now = db.now();
     await (update(novel)..where((n) => n.id.equals(novelId))).write(NovelCompanion(
@@ -93,7 +107,11 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
       '(SELECT COUNT(*) FROM chapter_state s WHERE s.novel_id = n.id AND s.orphaned = 0 '
       '   AND (s.read = 1 OR s.last_read_at IS NOT NULL)) AS started, '
       '(SELECT MAX(s.last_read_at) FROM chapter_state s WHERE s.novel_id = n.id) AS last_read, '
-      '(SELECT MAX(u.found_at) FROM update_log u WHERE u.novel_id = n.id) AS last_found '
+      '(SELECT MAX(u.found_at) FROM update_log u WHERE u.novel_id = n.id) AS last_found, '
+      '(SELECT group_concat(nc.category_id) FROM novel_category nc JOIN category c ON c.id = nc.category_id '
+      '   WHERE nc.novel_id = n.id AND nc.deleted_at IS NULL AND c.deleted_at IS NULL) AS category_ids, '
+      '(SELECT COUNT(*) FROM novel_category nc JOIN category c ON c.id = nc.category_id '
+      '   WHERE nc.novel_id = n.id AND nc.deleted_at IS NULL AND c.deleted_at IS NULL AND c.exclude_from_updates = 1) AS excluded_categories '
       'FROM novel n WHERE $where ORDER BY COALESCE(n.custom_name, n.name) COLLATE NOCASE',
       variables: vars,
       readsFrom: {novel, chapter, chapterState, download, db.novelCategory, db.category, db.updateLog},
@@ -105,7 +123,9 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
                 total: r.read<int>('total'),
                 started: r.read<int>('started') > 0,
                 lastReadAt: _ms(r.readNullable<int>('last_read')),
-                lastFoundAt: _ms(r.readNullable<int>('last_found'))),
+                lastFoundAt: _ms(r.readNullable<int>('last_found')),
+                categoryIds: {...?r.readNullable<String>('category_ids')?.split(',')},
+                inExcludedCategory: r.read<int>('excluded_categories') > 0),
         ]);
   }
 
@@ -334,3 +354,8 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
 }
 
 DateTime? _ms(int? v) => v == null ? null : DateTime.fromMillisecondsSinceEpoch(v);
+
+String? _blankToNull(String? s) {
+  final t = s?.trim();
+  return t == null || t.isEmpty ? null : t;
+}

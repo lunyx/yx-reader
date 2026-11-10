@@ -114,7 +114,7 @@ class ChapterWithState {
 /// A library novel with its counts.
 @immutable
 class LibraryNovel {
-  const LibraryNovel(this.novel, {required this.unread, required this.downloaded, required this.total, this.started = false, this.lastReadAt, this.lastFoundAt});
+  const LibraryNovel(this.novel, {required this.unread, required this.downloaded, required this.total, this.started = false, this.lastReadAt, this.lastFoundAt, this.categoryIds = const {}, this.inExcludedCategory = false});
   final NovelRow novel;
   final int unread;
   final int downloaded;
@@ -129,6 +129,12 @@ class LibraryNovel {
 
   /// When the latest new chapter was found by an update (null: none yet).
   final DateTime? lastFoundAt;
+
+  /// The categories the novel is in (empty: Default).
+  final Set<String> categoryIds;
+
+  /// In at least one category that is left out of library updates.
+  final bool inExcludedCategory;
 }
 
 /// A chapter found by a library update.

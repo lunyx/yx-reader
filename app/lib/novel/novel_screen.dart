@@ -124,6 +124,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
       final due = LibraryUpdater.dueOnOpen(
         novel: novel,
         started: await lib.continueChapter(id) != null,
+        excluded: await services.db.categoriesDao.isNovelExcluded(id),
         fetchedAt: await lib.chapterListFetchedAt(id),
         now: DateTime.now(),
         settings: settings,
@@ -216,6 +217,11 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
               _refreshing
                   ? const Padding(padding: EdgeInsets.all(14), child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)))
                   : IconButton(icon: const Icon(Icons.refresh), tooltip: 'Refresh chapters', onPressed: _refresh),
+              IconButton(
+                icon: const Icon(Icons.edit_outlined),
+                tooltip: 'Edit title, cover and categories',
+                onPressed: () => context.push(editNovelLocation(id)),
+              ),
               IconButton(
                 icon: const Icon(Icons.public),
                 tooltip: 'Open in browser',
@@ -431,7 +437,7 @@ class _HeaderState extends ConsumerState<_Header> {
           SizedBox(
             width: 100,
             height: 150,
-            child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Cover(url: n.customCover ?? n.cover, pluginId: n.pluginId)),
+            child: ClipRRect(borderRadius: BorderRadius.circular(8), child: Cover(url: n.customCover ?? n.cover, pluginId: n.customCover == null ? n.pluginId : null)),
           ),
           const SizedBox(width: 16),
           Expanded(

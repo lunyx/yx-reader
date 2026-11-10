@@ -78,7 +78,7 @@ class AppDatabase extends _$AppDatabase {
   final IdGenerator newId;
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -93,6 +93,10 @@ class AppDatabase extends _$AppDatabase {
           if (from < 3) {
             // v3: when each chapter list was last fetched (refresh on open).
             await m.createTable(chapterListFetch);
+          }
+          if (from < 4) {
+            // v4: categories can be left out of library updates.
+            await m.addColumn(category, category.excludeFromUpdates);
           }
         },
       );

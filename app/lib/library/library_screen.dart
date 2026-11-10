@@ -7,11 +7,32 @@ import '../core/services.dart';
 import '../core/widgets.dart';
 import '../router.dart';
 import '../settings/app_settings.dart';
+import 'categories.dart';
 import '../sources/browse_source_screen.dart';
 import '../sources/sources_screen.dart' show installedPluginsProvider;
 
 final libraryProvider =
     StreamProvider<List<LibraryNovel>>((ref) => ref.watch(servicesProvider).db.libraryDao.watchLibrary());
+
+/// Which library view is shown: [categoryAll], [categoryDefault] (novels in no
+/// category) or a category id. Stored as a setting.
+const libraryCategoryKey = 'libraryCategory';
+const categoryAll = 'all';
+const categoryDefault = 'default';
+
+final libraryCategoryProvider = StreamProvider<String>((ref) => ref
+    .watch(servicesProvider)
+    .db
+    .settingsDao
+    .watchSetting(libraryCategoryKey)
+    .map((v) => v is String && v.isNotEmpty ? v : categoryAll));
+
+/// The novels in the chosen view. A category that no longer exists shows everything.
+List<LibraryNovel> filterByCategory(List<LibraryNovel> novels, String selected, Set<String> existingIds) {
+  if (selected == categoryDefault) return [for (final l in novels) if (l.categoryIds.isEmpty) l];
+  if (selected == categoryAll || !existingIds.contains(selected)) return novels;
+  return [for (final l in novels) if (l.categoryIds.contains(selected)) l];
+}
 
 /// Library novels matching [query] in their title (the custom one too),
 /// author or artist, ignoring case. An empty query matches everything.
@@ -92,6 +113,7 @@ class LibraryScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Library'),
         actions: [
+          IconButton(icon: const Icon(Icons.label_outline), tooltip: 'Categories', onPressed: () => context.push(categoriesLocation)),
           IconButton(icon: const Icon(Icons.sort), tooltip: 'Sort', onPressed: () => _pickSort(context, ref)),
           IconButton(icon: const Icon(Icons.search), tooltip: 'Search', onPressed: () => context.push(librarySearchLocation)),
           ListenableBuilder(
@@ -107,15 +129,64 @@ class LibraryScreen extends ConsumerWidget {
       body: library.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('$e')),
-        data: (novels) => novels.isEmpty
-            ? Center(
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Text('Your library is empty.'),
-                  const SizedBox(height: 8),
-                  FilledButton(onPressed: () => context.go('/browse'), child: const Text('Browse sources')),
-                ]),
-              )
-            : RefreshIndicator(onRefresh: () => _update(ref), child: LibraryGrid(novels: novels, missingSources: _missingSources(ref))),
+        data: (novels) {
+          if (novels.isEmpty) {
+            return Center(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Text('Your library is empty.'),
+                const SizedBox(height: 8),
+                FilledButton(onPressed: () => context.go('/browse'), child: const Text('Browse sources')),
+              ]),
+            );
+          }
+          final categories = ref.watch(categoriesProvider).value ?? const <CategoryRow>[];
+          final selected = ref.watch(libraryCategoryProvider).value ?? categoryAll;
+          final shown = filterByCategory(novels, selected, {for (final c in categories) c.id});
+          return Column(children: [
+            if (categories.isNotEmpty) CategoryChips(categories: categories, selected: selected),
+            Expanded(
+              child: shown.isEmpty
+                  ? const Center(child: Text('No novels in this category.'))
+                  : RefreshIndicator(onRefresh: () => _update(ref), child: LibraryGrid(novels: shown, missingSources: _missingSources(ref))),
+            ),
+          ]);
+        },
+      ),
+    );
+  }
+}
+
+/// Chips to pick the library view: All, Default, then the categories. Long
+/// press a category to edit or delete it.
+class CategoryChips extends ConsumerWidget {
+  const CategoryChips({super.key, required this.categories, required this.selected});
+  final List<CategoryRow> categories;
+  final String selected;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final dao = ref.read(servicesProvider).db.settingsDao;
+    Widget chip(String id, String label, {CategoryRow? category}) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: GestureDetector(
+            onLongPress: category == null ? null : () => showCategoryDialog(context, ref, category: category),
+            child: ChoiceChip(
+              label: Text(label),
+              selected: selected == id || (id == categoryAll && !categories.any((c) => c.id == selected) && selected != categoryDefault),
+              onSelected: (_) => dao.setSetting(libraryCategoryKey, id),
+            ),
+          ),
+        );
+    return SizedBox(
+      height: 52,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        children: [
+          chip(categoryAll, 'All'),
+          chip(categoryDefault, 'Default'),
+          for (final c in categories) chip(c.id, c.name, category: c),
+        ],
       ),
     );
   }
@@ -146,7 +217,8 @@ class LibraryGrid extends StatelessWidget {
                     title: n.novel.customName ?? n.novel.name,
                     badge: n.unread > 0 ? '${n.unread}' : null,
                     sourceMissing: missingSources.contains(n.novel.pluginId),
-                    cover: Cover(url: n.novel.customCover ?? n.novel.cover, pluginId: n.novel.pluginId),
+                    // A cover address you set is fetched as it is, not with the source's session.
+                    cover: Cover(url: n.novel.customCover ?? n.novel.cover, pluginId: n.novel.customCover == null ? n.novel.pluginId : null),
                     onTap: () => context.push(novelLocation(n.novel.pluginId, n.novel.path)),
                   );
                 },

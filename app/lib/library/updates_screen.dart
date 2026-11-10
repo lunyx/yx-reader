@@ -166,7 +166,7 @@ class _NovelRow extends StatelessWidget {
         ? entries.first.chapterName
         : '${entries.length} new chapters · ${entries.first.chapterName} – ${entries.last.chapterName}';
     return ListTile(
-      leading: SizedBox(width: 40, height: 56, child: ClipRRect(borderRadius: BorderRadius.circular(4), child: Cover(url: n.customCover ?? n.cover, pluginId: n.pluginId))),
+      leading: SizedBox(width: 40, height: 56, child: ClipRRect(borderRadius: BorderRadius.circular(4), child: Cover(url: n.customCover ?? n.cover, pluginId: n.customCover == null ? n.pluginId : null))),
       title: Text(n.customName ?? n.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: muted)),
       subtitle: Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: muted)),
       onTap: () => context.push(readerLocation(n.id, group.target.chapterPath)),
