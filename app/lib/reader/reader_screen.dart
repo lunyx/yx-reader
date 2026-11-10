@@ -358,6 +358,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   }
 
   /// After the first layout, scroll inside the centre block to the saved character.
+  /// The reader is centred on the start of a chapter (title included).
+  bool get _atChapterStart => _startBlock == 0 && _startInBlock == 0;
+
   void _restoreWithinBlock() {
     if (_startInBlock <= 0 || !_scroll.hasClients) return;
     final s = _blocks[(_start, _startBlock)];
@@ -881,8 +884,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                       // bottom-up (reversed) to read top to bottom.
                       for (final i in before) _chapterSliver(i, 0, style, settings, column, withHeader: true, reversed: true),
                       // The start chapter is split so its saved block sits at the scroll origin.
-                      _chapterSliver(_start, 0, style, settings, column, withHeader: true, endBlock: _startBlock, reversed: true),
-                      _chapterSliver(_start, _startBlock, style, settings, column, withHeader: false, key: _centerKey),
+                      // Opening at the very start shows the chapter title first.
+                      _chapterSliver(_start, 0, style, settings, column, withHeader: !_atChapterStart, endBlock: _startBlock, reversed: true),
+                      _chapterSliver(_start, _startBlock, style, settings, column, withHeader: _atChapterStart, key: _centerKey),
                       for (final i in after) _chapterSliver(i, 0, style, settings, column, withHeader: true),
                       if (after.isEmpty || after.last == _chapters.length - 1) SliverToBoxAdapter(child: _EndMarker(color: theme.text)),
                     ],

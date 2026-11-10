@@ -78,6 +78,10 @@ void main() {
     await setUpServices(tester);
     await pumpReader(tester, '/c/0');
     expect(find.textContaining('Chapter 1 paragraph 0.', findRichText: true), findsOneWidget);
+    // Opening at the start shows the chapter title at the top, then the text.
+    final titleRect = tester.getRect(find.descendant(of: find.byType(CustomScrollView), matching: find.text('Chapter 1')).hitTestable());
+    expect(titleRect.top, greaterThanOrEqualTo(tester.getRect(find.byType(CustomScrollView)).top));
+    expect(titleRect.top, lessThan(tester.getRect(find.textContaining('Chapter 1 paragraph 0.', findRichText: true)).top));
 
     // Tap the right third: one screenful forward.
     await tester.tapAt(const Offset(400, 400));

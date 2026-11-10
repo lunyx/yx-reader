@@ -43,6 +43,7 @@ Unlike LNReader, which shows one chapter at a time with a separate page mode:
   - When the reader moves into the next chapter, the one after it starts loading and the chapter two behind is dropped.
   - Adding the previous chapter above the viewport, or dropping one far above, must not move the text you're reading. Flutter's scroll views handle this with a center sliver: the current chapter is the scroll origin, so content added above grows upward.
   - Preloaded chapters come from downloads when available, otherwise from the plugin. A chapter counts as opened, and is saved through the download mechanism if "Save chapters as you read" is on, only once it becomes the current chapter.
+- **Opening at the start of a chapter** (no saved spot, a read chapter from the list, previous/next without a saved spot) shows its **title** at the top, then the text (user, Nov 10 2026).
 - **Current chapter** = the chapter containing the top of the viewport. When it changes:
   - the header title updates
   - that chapter's `last_read_at` is stamped, so it becomes "continue reading"
