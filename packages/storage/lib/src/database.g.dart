@@ -4613,6 +4613,279 @@ class DownloadCompanion extends UpdateCompanion<DownloadRow> {
   }
 }
 
+class $UpdateLogTable extends UpdateLog
+    with TableInfo<$UpdateLogTable, UpdateLogRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $UpdateLogTable(this.attachedDatabase, [this._alias]);
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  @override
+  late final GeneratedColumn<String> novelId = GeneratedColumn<String>(
+    'novel_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES novel (id) ON DELETE CASCADE',
+    ),
+  );
+  @override
+  late final GeneratedColumn<String> chapterPath = GeneratedColumn<String>(
+    'chapter_path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<DateTime, int> foundAt =
+      GeneratedColumn<int>(
+        'found_at',
+        aliasedName,
+        false,
+        type: DriftSqlType.int,
+        requiredDuringInsert: true,
+      ).withConverter<DateTime>($UpdateLogTable.$converterfoundAt);
+  @override
+  List<GeneratedColumn> get $columns => [id, novelId, chapterPath, foundAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'update_log';
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {novelId, chapterPath},
+  ];
+  @override
+  UpdateLogRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return UpdateLogRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      novelId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}novel_id'],
+      )!,
+      chapterPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}chapter_path'],
+      )!,
+      foundAt: $UpdateLogTable.$converterfoundAt.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.int,
+          data['${effectivePrefix}found_at'],
+        )!,
+      ),
+    );
+  }
+
+  @override
+  $UpdateLogTable createAlias(String alias) {
+    return $UpdateLogTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<DateTime, int> $converterfoundAt = const EpochMs();
+}
+
+class UpdateLogRow extends DataClass implements Insertable<UpdateLogRow> {
+  final int id;
+  final String novelId;
+  final String chapterPath;
+  final DateTime foundAt;
+  const UpdateLogRow({
+    required this.id,
+    required this.novelId,
+    required this.chapterPath,
+    required this.foundAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['novel_id'] = Variable<String>(novelId);
+    map['chapter_path'] = Variable<String>(chapterPath);
+    {
+      map['found_at'] = Variable<int>(
+        $UpdateLogTable.$converterfoundAt.toSql(foundAt),
+      );
+    }
+    return map;
+  }
+
+  UpdateLogCompanion toCompanion(bool nullToAbsent) {
+    return UpdateLogCompanion(
+      id: Value(id),
+      novelId: Value(novelId),
+      chapterPath: Value(chapterPath),
+      foundAt: Value(foundAt),
+    );
+  }
+
+  factory UpdateLogRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return UpdateLogRow(
+      id: serializer.fromJson<int>(json['id']),
+      novelId: serializer.fromJson<String>(json['novelId']),
+      chapterPath: serializer.fromJson<String>(json['chapterPath']),
+      foundAt: serializer.fromJson<DateTime>(json['foundAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'novelId': serializer.toJson<String>(novelId),
+      'chapterPath': serializer.toJson<String>(chapterPath),
+      'foundAt': serializer.toJson<DateTime>(foundAt),
+    };
+  }
+
+  UpdateLogRow copyWith({
+    int? id,
+    String? novelId,
+    String? chapterPath,
+    DateTime? foundAt,
+  }) => UpdateLogRow(
+    id: id ?? this.id,
+    novelId: novelId ?? this.novelId,
+    chapterPath: chapterPath ?? this.chapterPath,
+    foundAt: foundAt ?? this.foundAt,
+  );
+  UpdateLogRow copyWithCompanion(UpdateLogCompanion data) {
+    return UpdateLogRow(
+      id: data.id.present ? data.id.value : this.id,
+      novelId: data.novelId.present ? data.novelId.value : this.novelId,
+      chapterPath: data.chapterPath.present
+          ? data.chapterPath.value
+          : this.chapterPath,
+      foundAt: data.foundAt.present ? data.foundAt.value : this.foundAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('UpdateLogRow(')
+          ..write('id: $id, ')
+          ..write('novelId: $novelId, ')
+          ..write('chapterPath: $chapterPath, ')
+          ..write('foundAt: $foundAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, novelId, chapterPath, foundAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is UpdateLogRow &&
+          other.id == this.id &&
+          other.novelId == this.novelId &&
+          other.chapterPath == this.chapterPath &&
+          other.foundAt == this.foundAt);
+}
+
+class UpdateLogCompanion extends UpdateCompanion<UpdateLogRow> {
+  final Value<int> id;
+  final Value<String> novelId;
+  final Value<String> chapterPath;
+  final Value<DateTime> foundAt;
+  const UpdateLogCompanion({
+    this.id = const Value.absent(),
+    this.novelId = const Value.absent(),
+    this.chapterPath = const Value.absent(),
+    this.foundAt = const Value.absent(),
+  });
+  UpdateLogCompanion.insert({
+    this.id = const Value.absent(),
+    required String novelId,
+    required String chapterPath,
+    required DateTime foundAt,
+  }) : novelId = Value(novelId),
+       chapterPath = Value(chapterPath),
+       foundAt = Value(foundAt);
+  static Insertable<UpdateLogRow> custom({
+    Expression<int>? id,
+    Expression<String>? novelId,
+    Expression<String>? chapterPath,
+    Expression<int>? foundAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (novelId != null) 'novel_id': novelId,
+      if (chapterPath != null) 'chapter_path': chapterPath,
+      if (foundAt != null) 'found_at': foundAt,
+    });
+  }
+
+  UpdateLogCompanion copyWith({
+    Value<int>? id,
+    Value<String>? novelId,
+    Value<String>? chapterPath,
+    Value<DateTime>? foundAt,
+  }) {
+    return UpdateLogCompanion(
+      id: id ?? this.id,
+      novelId: novelId ?? this.novelId,
+      chapterPath: chapterPath ?? this.chapterPath,
+      foundAt: foundAt ?? this.foundAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (novelId.present) {
+      map['novel_id'] = Variable<String>(novelId.value);
+    }
+    if (chapterPath.present) {
+      map['chapter_path'] = Variable<String>(chapterPath.value);
+    }
+    if (foundAt.present) {
+      map['found_at'] = Variable<int>(
+        $UpdateLogTable.$converterfoundAt.toSql(foundAt.value),
+      );
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('UpdateLogCompanion(')
+          ..write('id: $id, ')
+          ..write('novelId: $novelId, ')
+          ..write('chapterPath: $chapterPath, ')
+          ..write('foundAt: $foundAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $PluginStorageTable extends PluginStorage
     with TableInfo<$PluginStorageTable, PluginStorageRow> {
   @override
@@ -5510,6 +5783,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SettingTable setting = $SettingTable(this);
   late final $ChapterTable chapter = $ChapterTable(this);
   late final $DownloadTable download = $DownloadTable(this);
+  late final $UpdateLogTable updateLog = $UpdateLogTable(this);
   late final $PluginStorageTable pluginStorage = $PluginStorageTable(this);
   late final $PluginWebStorageTable pluginWebStorage = $PluginWebStorageTable(
     this,
@@ -5539,6 +5813,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'chapter_order',
     'CREATE INDEX chapter_order ON chapter (novel_id, page, position)',
   );
+  late final Index updateLogFound = Index(
+    'update_log_found',
+    'CREATE INDEX update_log_found ON update_log (found_at)',
+  );
   late final LibraryDao libraryDao = LibraryDao(this as AppDatabase);
   late final CategoriesDao categoriesDao = CategoriesDao(this as AppDatabase);
   late final SourcesDao sourcesDao = SourcesDao(this as AppDatabase);
@@ -5548,6 +5826,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final MaintenanceDao maintenanceDao = MaintenanceDao(
     this as AppDatabase,
   );
+  late final UpdatesDao updatesDao = UpdatesDao(this as AppDatabase);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -5563,6 +5842,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     setting,
     chapter,
     download,
+    updateLog,
     pluginStorage,
     pluginWebStorage,
     siteSession,
@@ -5572,6 +5852,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     chapterStateHistory,
     categoryName,
     chapterOrder,
+    updateLogFound,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -5616,6 +5897,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('download', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'novel',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('update_log', kind: UpdateKind.delete)],
     ),
   ]);
 }
@@ -5757,6 +6045,24 @@ final class $$NovelTableReferences
     ).filter((f) => f.novelId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_downloadRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$UpdateLogTable, List<UpdateLogRow>>
+  _updateLogRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.updateLog,
+    aliasName: 'novel__id__update_log__novel_id',
+  );
+
+  $$UpdateLogTableProcessedTableManager get updateLogRefs {
+    final manager = $$UpdateLogTableTableManager(
+      $_db,
+      $_db.updateLog,
+    ).filter((f) => f.novelId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_updateLogRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -5988,6 +6294,31 @@ class $$NovelTableFilterComposer extends Composer<_$AppDatabase, $NovelTable> {
           }) => $$DownloadTableFilterComposer(
             $db: $db,
             $table: $db.download,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> updateLogRefs(
+    Expression<bool> Function($$UpdateLogTableFilterComposer f) f,
+  ) {
+    final $$UpdateLogTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.updateLog,
+      getReferencedColumn: (t) => t.novelId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$UpdateLogTableFilterComposer(
+            $db: $db,
+            $table: $db.updateLog,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -6299,6 +6630,31 @@ class $$NovelTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> updateLogRefs<T extends Object>(
+    Expression<T> Function($$UpdateLogTableAnnotationComposer a) f,
+  ) {
+    final $$UpdateLogTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.updateLog,
+      getReferencedColumn: (t) => t.novelId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$UpdateLogTableAnnotationComposer(
+            $db: $db,
+            $table: $db.updateLog,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$NovelTableTableManager
@@ -6320,6 +6676,7 @@ class $$NovelTableTableManager
             bool novelCategoryRefs,
             bool chapterRefs,
             bool downloadRefs,
+            bool updateLogRefs,
           })
         > {
   $$NovelTableTableManager(_$AppDatabase db, $NovelTable table)
@@ -6436,6 +6793,7 @@ class $$NovelTableTableManager
                 novelCategoryRefs = false,
                 chapterRefs = false,
                 downloadRefs = false,
+                updateLogRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
@@ -6445,6 +6803,7 @@ class $$NovelTableTableManager
                     if (novelCategoryRefs) db.novelCategory,
                     if (chapterRefs) db.chapter,
                     if (downloadRefs) db.download,
+                    if (updateLogRefs) db.updateLog,
                   ],
                   addJoins: null,
                   getPrefetchedDataCallback: (items) async {
@@ -6545,6 +6904,26 @@ class $$NovelTableTableManager
                           referencedColumn: 'novel_id',
                           typedResults: items,
                         ),
+                      if (updateLogRefs)
+                        await $_getPrefetchedDataByColumns<
+                          NovelRow,
+                          $NovelTable,
+                          UpdateLogRow,
+                          $UpdateLogTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$NovelTableReferences
+                              ._updateLogRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$NovelTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).updateLogRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'novel_id',
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -6571,6 +6950,7 @@ typedef $$NovelTableProcessedTableManager =
         bool novelCategoryRefs,
         bool chapterRefs,
         bool downloadRefs,
+        bool updateLogRefs,
       })
     >;
 typedef $$ChapterStateTableCreateCompanionBuilder =
@@ -9560,6 +9940,301 @@ typedef $$DownloadTableProcessedTableManager =
       DownloadRow,
       PrefetchHooks Function({bool novelId})
     >;
+typedef $$UpdateLogTableCreateCompanionBuilder =
+    UpdateLogCompanion Function({
+      Value<int> id,
+      required String novelId,
+      required String chapterPath,
+      required DateTime foundAt,
+    });
+typedef $$UpdateLogTableUpdateCompanionBuilder =
+    UpdateLogCompanion Function({
+      Value<int> id,
+      Value<String> novelId,
+      Value<String> chapterPath,
+      Value<DateTime> foundAt,
+    });
+
+final class $$UpdateLogTableReferences
+    extends BaseReferences<_$AppDatabase, $UpdateLogTable, UpdateLogRow> {
+  $$UpdateLogTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $NovelTable _novelIdTable(_$AppDatabase db) =>
+      db.novel.createAlias('update_log__novel_id__novel__id');
+
+  $$NovelTableProcessedTableManager get novelId {
+    final $_column = $_itemColumn<String>('novel_id')!;
+
+    final manager = $$NovelTableTableManager(
+      $_db,
+      $_db.novel,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_novelIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$UpdateLogTableFilterComposer
+    extends Composer<_$AppDatabase, $UpdateLogTable> {
+  $$UpdateLogTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get chapterPath => $composableBuilder(
+    column: $table.chapterPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<DateTime, DateTime, int> get foundAt =>
+      $composableBuilder(
+        column: $table.foundAt,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
+  $$NovelTableFilterComposer get novelId {
+    final $$NovelTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.novelId,
+      referencedTable: $db.novel,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$NovelTableFilterComposer(
+            $db: $db,
+            $table: $db.novel,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$UpdateLogTableOrderingComposer
+    extends Composer<_$AppDatabase, $UpdateLogTable> {
+  $$UpdateLogTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get chapterPath => $composableBuilder(
+    column: $table.chapterPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get foundAt => $composableBuilder(
+    column: $table.foundAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$NovelTableOrderingComposer get novelId {
+    final $$NovelTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.novelId,
+      referencedTable: $db.novel,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$NovelTableOrderingComposer(
+            $db: $db,
+            $table: $db.novel,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$UpdateLogTableAnnotationComposer
+    extends Composer<_$AppDatabase, $UpdateLogTable> {
+  $$UpdateLogTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get chapterPath => $composableBuilder(
+    column: $table.chapterPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumnWithTypeConverter<DateTime, int> get foundAt =>
+      $composableBuilder(column: $table.foundAt, builder: (column) => column);
+
+  $$NovelTableAnnotationComposer get novelId {
+    final $$NovelTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.novelId,
+      referencedTable: $db.novel,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$NovelTableAnnotationComposer(
+            $db: $db,
+            $table: $db.novel,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$UpdateLogTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $UpdateLogTable,
+          UpdateLogRow,
+          $$UpdateLogTableFilterComposer,
+          $$UpdateLogTableOrderingComposer,
+          $$UpdateLogTableAnnotationComposer,
+          $$UpdateLogTableCreateCompanionBuilder,
+          $$UpdateLogTableUpdateCompanionBuilder,
+          (UpdateLogRow, $$UpdateLogTableReferences),
+          UpdateLogRow,
+          PrefetchHooks Function({bool novelId})
+        > {
+  $$UpdateLogTableTableManager(_$AppDatabase db, $UpdateLogTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$UpdateLogTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$UpdateLogTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$UpdateLogTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> novelId = const Value.absent(),
+                Value<String> chapterPath = const Value.absent(),
+                Value<DateTime> foundAt = const Value.absent(),
+              }) => UpdateLogCompanion(
+                id: id,
+                novelId: novelId,
+                chapterPath: chapterPath,
+                foundAt: foundAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String novelId,
+                required String chapterPath,
+                required DateTime foundAt,
+              }) => UpdateLogCompanion.insert(
+                id: id,
+                novelId: novelId,
+                chapterPath: chapterPath,
+                foundAt: foundAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$UpdateLogTable, UpdateLogRow>(table),
+                  $$UpdateLogTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({novelId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (novelId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.novelId,
+                                referencedTable: $$UpdateLogTableReferences
+                                    ._novelIdTable(db),
+                                referencedColumn: $$UpdateLogTableReferences
+                                    ._novelIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$UpdateLogTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $UpdateLogTable,
+      UpdateLogRow,
+      $$UpdateLogTableFilterComposer,
+      $$UpdateLogTableOrderingComposer,
+      $$UpdateLogTableAnnotationComposer,
+      $$UpdateLogTableCreateCompanionBuilder,
+      $$UpdateLogTableUpdateCompanionBuilder,
+      (UpdateLogRow, $$UpdateLogTableReferences),
+      UpdateLogRow,
+      PrefetchHooks Function({bool novelId})
+    >;
 typedef $$PluginStorageTableCreateCompanionBuilder =
     PluginStorageCompanion Function({
       required String pluginId,
@@ -10202,6 +10877,8 @@ class $AppDatabaseManager {
       $$ChapterTableTableManager(_db, _db.chapter);
   $$DownloadTableTableManager get download =>
       $$DownloadTableTableManager(_db, _db.download);
+  $$UpdateLogTableTableManager get updateLog =>
+      $$UpdateLogTableTableManager(_db, _db.updateLog);
   $$PluginStorageTableTableManager get pluginStorage =>
       $$PluginStorageTableTableManager(_db, _db.pluginStorage);
   $$PluginWebStorageTableTableManager get pluginWebStorage =>

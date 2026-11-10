@@ -9,4 +9,5 @@ export 'src/daos/maintenance_dao.dart';
 export 'src/daos/plugin_data_dao.dart';
 export 'src/daos/settings_dao.dart';
 export 'src/daos/sources_dao.dart';
+export 'src/daos/updates_dao.dart';
 export 'src/models.dart';

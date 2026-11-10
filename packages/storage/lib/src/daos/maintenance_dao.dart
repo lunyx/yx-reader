@@ -35,6 +35,13 @@ class MaintenanceDao extends DatabaseAccessor<AppDatabase> with _$MaintenanceDao
           updates: {chapter},
           updateKind: UpdateKind.delete,
         );
+        // Update entries are only useful for a while.
+        await customUpdate(
+          'DELETE FROM update_log WHERE found_at < ?',
+          variables: [Variable.withInt(db.nowMs() - const Duration(days: 60).inMilliseconds)],
+          updates: {db.updateLog},
+          updateKind: UpdateKind.delete,
+        );
         return (novelsDeleted: deleted, chapterListsDropped: dropped);
       });
 }

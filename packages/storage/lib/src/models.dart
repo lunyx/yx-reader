@@ -121,6 +121,17 @@ class LibraryNovel {
   final int total;
 }
 
+/// A chapter found by a library update.
+@immutable
+class UpdateEntry {
+  const UpdateEntry({required this.novel, required this.chapterPath, required this.chapterName, required this.foundAt, required this.read});
+  final NovelRow novel;
+  final String chapterPath;
+  final String chapterName;
+  final DateTime foundAt;
+  final bool read;
+}
+
 /// The latest chapter read in a novel.
 @immutable
 class HistoryEntry {

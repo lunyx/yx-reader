@@ -100,6 +100,44 @@ void main() {
     expect((await d.downloadsOfReadChapters()).map((r) => (r.novelId, r.chapterPath)), [(a, '/1')]);
   });
 
+  test('updates: recorded once, newest first then in reading order, only listed chapters and read state', () async {
+    final lib = env.db.libraryDao;
+    final u = env.db.updatesDao;
+    final a = await lib.upsertNovel(novelInput('/a', name: 'A'));
+    final b = await lib.upsertNovel(novelInput('/b', name: 'B'));
+    await lib.replaceChapters(a, chapters(5, prefix: '/a'));
+    await lib.replaceChapters(b, chapters(3, prefix: '/b'));
+
+    expect(await u.record(a, ['/a/3', '/a/4']), 2);
+    env.advance(const Duration(hours: 2));
+    expect(await u.record(b, ['/b/2']), 1);
+    expect(await u.record(a, ['/a/4', '/a/9']), 1, reason: '/a/4 was already recorded; /a/9 is new');
+    await lib.setRead(a, ['/a/3'], read: true);
+
+    final list = await u.watchUpdates().first;
+    // /a/9 isn't in the chapter list, so it's left out.
+    expect(list.map((e) => (e.novel.name, e.chapterPath, e.read)), [('B', '/b/2', false), ('A', '/a/3', true), ('A', '/a/4', false)]);
+    expect(list.first.foundAt.isAfter(list.last.foundAt), isTrue);
+    expect(list.first.chapterName, 'Chapter 3');
+
+    await u.deleteOlderThan(env.time.subtract(const Duration(hours: 1)));
+    expect((await u.watchUpdates().first).map((e) => e.chapterPath), ['/b/2'],
+        reason: 'the 2-hour-old entries went, including /a/4: it was first recorded then (the second record kept that entry)');
+    await u.clear();
+    expect(await u.watchUpdates().first, isEmpty);
+  });
+
+  test('updates: removed with their novel; cleanup drops entries older than 60 days', () async {
+    final lib = env.db.libraryDao;
+    final n = await lib.upsertNovel(novelInput('/n'));
+    await lib.replaceChapters(n, chapters(2));
+    await env.db.updatesDao.record(n, ['/c/1']);
+    env.advance(const Duration(days: 61));
+    await lib.setInLibrary(n, true); // keep the novel itself through cleanup
+    await env.db.maintenanceDao.cleanUp();
+    expect(await env.db.updatesDao.watchUpdates().first, isEmpty);
+  });
+
   test('plugin storage, web storage and site sessions', () async {
     final p = env.db.pluginDataDao;
     await p.writeStorage('wuxiaworld', {'a': '{"value":1}', 'b': '{"value":2}'});

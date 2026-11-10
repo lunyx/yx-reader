@@ -23,6 +23,22 @@ class Chapter extends Table {
       ];
 }
 
+/// Chapters a library update found, for the Updates tab. Local: it records
+/// what this device saw (not synced). Cleaned up after a while.
+@TableIndex(name: 'update_log_found', columns: {#foundAt})
+@DataClassName('UpdateLogRow')
+class UpdateLog extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get novelId => text().references(Novel, #id, onDelete: KeyAction.cascade)();
+  TextColumn get chapterPath => text()();
+  IntColumn get foundAt => integer().map(const EpochMs())();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+        {novelId, chapterPath},
+      ];
+}
+
 enum DownloadOrigin { manual, read }
 
 /// Index of downloaded chapter files (gzip-compressed HTML).

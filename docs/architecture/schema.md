@@ -6,7 +6,7 @@ Conventions:
 - Times are `INTEGER` Unix milliseconds, UTC. Booleans are `INTEGER` 0/1.
 - **Synced** tables get `updated_at`. Tables whose rows can be removed also get `deleted_at`: a removed row is kept as a tombstone so the deletion can sync. Synced rows use UUID or natural keys, never autoincrement ids.
 - **Local** tables are device-only: caches, files, credentials.
-- Out of v1, added when their features come: `update_log` (Updates tab), `annotation`, sync bookkeeping (`sync_state`), local EPUB novels.
+- Out of v1, added when their features come: `annotation`, sync bookkeeping (`sync_state`), local EPUB novels. `update_log` came in **schema v2** (below).
 - No job table: network work uses an in-memory queue of idempotent jobs (see [sync](sync.md#offline-for-long-periods)). A persisted `job` table is the fallback if long download batches need to survive restarts.
 
 ## Library (synced)
@@ -179,6 +179,19 @@ CREATE TABLE site_session (
   expires_at    INTEGER,                   -- from the JWT, when it is one
   PRIMARY KEY (plugin_id, host, header)
 );
+```
+
+Chapters found by library updates, for the Updates tab (schema v2, migration 1 → 2 creates the table and its index). Local: it records what this device saw, so it isn't synced. Entries older than 60 days are removed by the startup cleanup.
+
+```sql
+CREATE TABLE update_log (
+  id           INTEGER PRIMARY KEY,
+  novel_id     TEXT NOT NULL REFERENCES novel(id) ON DELETE CASCADE,
+  chapter_path TEXT NOT NULL,
+  found_at     INTEGER NOT NULL,
+  UNIQUE (novel_id, chapter_path)
+);
+CREATE INDEX update_log_found ON update_log (found_at);
 ```
 
 ## Notes

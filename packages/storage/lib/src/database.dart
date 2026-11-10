@@ -13,6 +13,7 @@ import 'daos/maintenance_dao.dart';
 import 'daos/plugin_data_dao.dart';
 import 'daos/settings_dao.dart';
 import 'daos/sources_dao.dart';
+import 'daos/updates_dao.dart';
 import 'tables/library.dart';
 import 'tables/local.dart';
 import 'tables/sources.dart';
@@ -41,6 +42,7 @@ String _uuidV7() => _uuid.v7();
     Setting,
     Chapter,
     Download,
+    UpdateLog,
     PluginStorage,
     PluginWebStorage,
     SiteSession,
@@ -53,6 +55,7 @@ String _uuidV7() => _uuid.v7();
     DownloadsDao,
     PluginDataDao,
     MaintenanceDao,
+    UpdatesDao,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -74,12 +77,19 @@ class AppDatabase extends _$AppDatabase {
   final IdGenerator newId;
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) => m.createAll(),
-        // Future schema changes go here, one step per version.
+        // One step per version; a database is never recreated, it holds reading data.
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            // v2: the Updates tab's log of chapters found by library updates.
+            await m.createTable(updateLog);
+            await m.createIndex(updateLogFound);
+          }
+        },
       );
 
   static void _configure(Database db) {
