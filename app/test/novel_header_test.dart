@@ -8,9 +8,63 @@ import 'package:yx_reader/core/services.dart';
 import 'package:yx_reader/novel/novel_screen.dart';
 
 void main() {
+  late AppServices services;
+  late Directory dir;
+
+  Future<void> settle(WidgetTester tester, [int rounds = 10]) async {
+    for (var i = 0; i < rounds; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  Future<void> tearDownServices(WidgetTester tester) async {
+    // Let the database streams wind down on the fake clock before closing.
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester, 5);
+    await tester.runAsync(() async {
+      await services.dispose();
+      await dir.delete(recursive: true);
+    });
+    await tester.pump();
+  }
+
+  testWidgets('jump to chapter puts it just below the pinned title bar', (tester) async {
+    tester.view.padding = const FakeViewPadding(top: 24 * 3);
+    tester.view.devicePixelRatio = 3;
+    tester.view.physicalSize = const Size(1080, 2340);
+    addTearDown(tester.view.reset);
+    await tester.runAsync(() async {
+      dir = await Directory.systemTemp.createTemp('yx_jump_test');
+      services = await AppServices.create(
+          db: AppDatabase.memory(), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false);
+      final id = await services.db.libraryDao.upsertNovel(const NovelInput(pluginId: 'p', path: '/n', name: 'N'));
+      await services.db.libraryDao.replaceChapters(id, [
+        for (var i = 1; i <= 1000; i++) ChapterInput(path: '/c/$i', name: 'Chapter $i: Title', position: i - 1),
+      ]);
+    });
+    await tester.pumpWidget(ProviderScope(
+      overrides: [servicesProvider.overrideWithValue(services)],
+      child: const MaterialApp(home: NovelScreen(pluginId: 'p', path: '/n')),
+    ));
+    await settle(tester);
+
+    await tester.tap(find.byTooltip('Jump to chapter'));
+    await settle(tester, 3);
+    await tester.enterText(find.byType(TextField), '600');
+    await tester.tap(find.text('Go'));
+    await settle(tester, 3);
+
+    final bar = tester.getRect(find.byType(AppBar));
+    final row = tester.getRect(find.text('Chapter 600: Title'));
+    expect(row.top, greaterThanOrEqualTo(bar.bottom), reason: 'not hidden under the title bar');
+    expect(row.top - bar.bottom, lessThan(2 * 60), reason: 'near the top, one row of context above');
+    expect(find.text('Chapter 600: Title').hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3)); // the highlight fades
+    await tearDownServices(tester);
+  });
+
   testWidgets('novel header: tidy author; status and source name', (tester) async {
-    late AppServices services;
-    late Directory dir;
     await tester.runAsync(() async {
       dir = await Directory.systemTemp.createTemp('yx_header_test');
       services = await AppServices.create(
@@ -25,23 +79,10 @@ void main() {
       overrides: [servicesProvider.overrideWithValue(services)],
       child: const MaterialApp(home: NovelScreen(pluginId: 'anf.net', path: '/n')),
     ));
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
-      await tester.pump(const Duration(milliseconds: 50));
-    }
+    await settle(tester);
     expect(find.text('Yan Bi Xiao Sheng, 厌笔萧生'), findsOneWidget);
     expect(find.text('Completed · AllNovelFull'), findsOneWidget, reason: 'the source name, not the plugin id');
 
-    // Let the database streams wind down on the fake clock before closing.
-    await tester.pumpWidget(const SizedBox());
-    for (var i = 0; i < 5; i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    await tester.runAsync(() async {
-      await services.dispose();
-      await dir.delete(recursive: true);
-    });
-    await tester.pump();
+    await tearDownServices(tester);
   });
 }

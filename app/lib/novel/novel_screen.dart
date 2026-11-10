@@ -71,9 +71,13 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No chapter matches "$q"')));
       return;
     }
+    if (!mounted) return;
     final sliver = _listKey.currentContext?.findRenderObject() as RenderSliver?;
     if (sliver == null || !_scroll.hasClients) return;
-    final target = sliver.constraints.precedingScrollExtent + index * _rowExtent - _rowExtent;
+    // The pinned title bar covers the top of the list: place the chapter just
+    // below it, with one row of context above.
+    final pinnedBar = MediaQuery.paddingOf(context).top + kToolbarHeight;
+    final target = sliver.constraints.precedingScrollExtent + index * _rowExtent - pinnedBar - _rowExtent;
     _scroll.jumpTo(target.clamp(0.0, _scroll.position.maxScrollExtent));
     setState(() => _highlight = ordered[index].chapter.path);
     Future<void>.delayed(const Duration(seconds: 2), () => mounted ? setState(() => _highlight = null) : null);
