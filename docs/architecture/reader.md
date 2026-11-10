@@ -61,6 +61,17 @@ Added at the user's request, Nov 10 2026: "revisit an old chapter to refresh, th
   - A read chapter opens at its **start** (for a refresher). An unread one opens at its saved position.
 - **Resume** appears in the top bar ("Resume Ch. N") and in the chapter list while you're in a chapter before the furthest point (`LibraryDao.continueChapter`). It returns to that chapter at its saved position. Positions are per chapter and "furthest" goes by chapter order, so revisiting older chapters never moves it.
 
+### Search
+
+Added at the user's request, Nov 10 2026: "look for references of a specific name".
+
+- **Search** sits in the bottom bar. The search bar appears below the text, above the keyboard, with ▲/▼ for results, a count ("3 of 12") and ✕.
+- **Scope:** it searches the **loaded** chapters (the current one and its neighbours), ignoring case. Notes hidden from the text are skipped.
+- **Order:** results after the current position come first, in reading order, then earlier ones, marked "· earlier"; ▼ wraps around.
+- **Display:** every match is highlighted, the current one more strongly, in a tint of the note marker color. Going to a result puts its line at the top.
+- **Crossing chapters:** a result in another chapter makes that chapter current, which loads its neighbours. The search re-runs over the new set and keeps the current result.
+- **Later:** a search across all downloaded chapters (a full-text index) belongs with the [reading companion](../ideas/reading-companion.md) idea.
+
 ## Wide screens and two-page spreads (proposal)
 
 Long lines are hard to read: around 45–75 characters per line is comfortable. Landscape tablets, an unfolded Fold turned sideways, and desktop windows can be far wider than that.

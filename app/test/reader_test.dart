@@ -329,6 +329,47 @@ void main() {
     await tearDownServices(tester);
   });
 
+  testWidgets('search: later results first, then earlier ones; highlighted; steps across chapters', (tester) async {
+    await setUpServices(tester);
+    await pumpReader(tester, '/c/1'); // chapter 2; chapters 1 and 3 load around it
+    await settle(tester, 10);
+    final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+    await tester.tapAt(Offset(size.width / 2, size.height / 2)); // controls
+    await settle(tester, 3);
+    await tester.tap(find.byTooltip('Search'));
+    await settle(tester, 3);
+    await tester.enterText(find.byType(TextField), 'paragraph 5.');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await settle(tester, 8);
+
+    expect(find.text('1 of 3'), findsOneWidget);
+    expect(find.textContaining('Chapter 2 paragraph 5.', findRichText: true).hitTestable(), findsOneWidget);
+    // The current match is highlighted.
+    final highlighted = <String>[];
+    for (final rt in tester.widgetList<RichText>(find.byType(RichText))) {
+      rt.text.visitChildren((span) {
+        if (span is TextSpan && span.style?.backgroundColor != null) highlighted.add(span.text ?? '');
+        return true;
+      });
+    }
+    expect(highlighted, contains('paragraph 5.'));
+
+    await tester.tap(find.byTooltip('Next result'));
+    await settle(tester, 12);
+    expect(find.textContaining('Chapter 3 paragraph 5.', findRichText: true).hitTestable(), findsOneWidget, reason: 'crossed into chapter 3');
+    expect(find.textContaining('2 of '), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Next result'));
+    await settle(tester, 12);
+    expect(find.textContaining('Chapter 1 paragraph 5.', findRichText: true).hitTestable(), findsOneWidget);
+    expect(find.textContaining('· earlier'), findsOneWidget, reason: 'results before where the search started come last');
+
+    await tester.tap(find.byTooltip('Close search'));
+    await settle(tester, 3);
+    expect(find.byTooltip('Next result'), findsNothing);
+    await tearDownServices(tester);
+  });
+
   testWidgets('restores the saved position inside a chapter', (tester) async {
     await setUpServices(tester);
     final text = List.generate(40, (p) => 'Chapter 2 paragraph $p. The young master looked at the ancient sect and smiled as the elders trembled.').join('\n');

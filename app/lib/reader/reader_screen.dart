@@ -40,6 +40,9 @@ class _Loaded {
   Object? error;
 }
 
+/// A search match: chapter index, block index and [start, end) in the block's text.
+typedef _Hit = ({int chapter, int block, int start, int end});
+
 typedef _BlockId = (int chapter, int block);
 
 class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBindingObserver {
@@ -89,6 +92,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     _saveTimer?.cancel();
     _save();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    _searchField.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -161,6 +165,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       _services.log.error(LogSource.reader, 'Loading ${_chapters[index].chapter.path} failed', error: e, stack: st);
     }
     if (mounted) setState(() {});
+    if (mounted && _query != null && _query!.trim().isNotEmpty && slot.content != null) _runSearch(_query!, keepCurrent: true);
   }
 
   void _retry(int index) {
@@ -495,6 +500,131 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     _jumpToChapter(picked, fromStart: !resuming && _isRead(picked));
   }
 
+  // --- search ---
+
+  /// Open search, or null. Results come from the loaded chapters: those
+  /// after the current position first (reading order), then earlier ones.
+  String? _query;
+  List<_Hit> _hits = const [];
+  int _hitIndex = -1;
+  int _laterCount = 0; // hits at or after where the search started
+  final _searchField = TextEditingController();
+
+  void _openSearch() {
+    setState(() {
+      _query = '';
+      _chrome = false;
+    });
+    _applySystemUi();
+  }
+
+  void _closeSearch() => setState(() {
+        _query = null;
+        _hits = const [];
+        _hitIndex = -1;
+        _searchField.clear();
+      });
+
+  /// Searches the loaded chapters (case-insensitive; notes hidden from the
+  /// text are skipped). Keeps the current result when re-run after other
+  /// chapters loaded, else starts at the first result after [_lastTop].
+  void _runSearch(String query, {bool keepCurrent = false}) {
+    final q = query.trim().toLowerCase();
+    final current = keepCurrent && _hitIndex >= 0 && _hitIndex < _hits.length ? _hits[_hitIndex] : null;
+    final all = <_Hit>[];
+    if (q.isNotEmpty) {
+      for (final i in _loaded.keys.toList()..sort()) {
+        final content = _loaded[i]?.content;
+        if (content == null) continue;
+        for (var b = 0; b < content.blocks.length; b++) {
+          if (_settings.hideNotes && content.hideable.contains(b)) continue;
+          final text = content.blocks[b].text.toLowerCase();
+          for (var at = text.indexOf(q); at >= 0; at = text.indexOf(q, at + q.length)) {
+            all.add((chapter: i, block: b, start: at, end: at + q.length));
+          }
+        }
+      }
+    }
+    final from = _lastTop;
+    bool isLater(_Hit h) =>
+        from == null ||
+        h.chapter > from.chapter ||
+        (h.chapter == from.chapter && (h.block > from.block || (h.block == from.block && h.start >= from.inBlock)));
+    final later = all.where(isLater).toList(), earlier = all.where((h) => !isLater(h)).toList();
+    setState(() {
+      _query = query;
+      _hits = [...later, ...earlier];
+      _laterCount = later.length;
+      _hitIndex = current == null ? (_hits.isEmpty ? -1 : 0) : _hits.indexWhere((h) => h == current);
+      if (_hitIndex < 0 && _hits.isNotEmpty) _hitIndex = 0;
+    });
+    if (!keepCurrent && _hitIndex >= 0) _goToHit(_hitIndex);
+  }
+
+  void _stepHit(int direction) {
+    if (_hits.isEmpty) return;
+    _goToHit((_hitIndex + direction) % _hits.length);
+  }
+
+  /// Puts the result's line at the top of the screen. Moving into another
+  /// chapter loads its neighbours; the search then re-runs over them.
+  void _goToHit(int i) {
+    final h = _hits[i];
+    setState(() {
+      _hitIndex = i;
+      _pageEnd = null;
+    });
+    _reanchor((chapter: h.chapter, block: h.block, inBlock: h.start));
+  }
+
+  /// The search bar, below the text: right above the keyboard, with the
+  /// result arrows under the thumb.
+  Widget _searchBar() {
+    final searched = _query != null && _query!.trim().isNotEmpty;
+    final count = !searched
+        ? ''
+        : _hits.isEmpty
+            ? 'No matches'
+            : '${_hitIndex + 1} of ${_hits.length}${_hitIndex >= _laterCount ? ' · earlier' : ''}';
+    return Material(
+      elevation: 2,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+        child: Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _searchField,
+              autofocus: true,
+              textInputAction: TextInputAction.search,
+              decoration: const InputDecoration(hintText: 'Search loaded chapters', isDense: true, border: InputBorder.none),
+              onSubmitted: (q) => _runSearch(q),
+            ),
+          ),
+          if (count.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text(count, style: Theme.of(context).textTheme.bodySmall)),
+          IconButton(
+            icon: const Icon(Icons.keyboard_arrow_up),
+            tooltip: 'Previous result',
+            onPressed: _hits.isEmpty ? null : () => _stepHit(-1),
+          ),
+          IconButton(
+            icon: const Icon(Icons.keyboard_arrow_down),
+            tooltip: 'Next result',
+            onPressed: _hits.isEmpty && _searchField.text.trim().isEmpty
+                ? null
+                : () => _searchField.text.trim() != (_query ?? '').trim() || _hits.isEmpty ? _runSearch(_searchField.text) : _stepHit(1),
+          ),
+          IconButton(icon: const Icon(Icons.close), tooltip: 'Close search', onPressed: _closeSearch),
+        ]),
+      ),
+    );
+  }
+
+  /// Highlights for one block: (start, end, isCurrent).
+  List<(int, int, bool)> _highlightsFor(int chapter, int block) => [
+        for (var i = 0; i < _hits.length; i++)
+          if (_hits[i].chapter == chapter && _hits[i].block == block) (_hits[i].start, _hits[i].end, i == _hitIndex),
+      ];
+
   // --- notes ---
 
   /// Shows a chapter note in a popup (no jumping: avoids spoilers from other
@@ -586,6 +716,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
             right: !settings.fullscreen,
             child: Column(children: [
               Expanded(child: _readerBody(settings, theme, style, before, after, title)),
+              if (_query != null) _searchBar(),
               if (settings.showProgress)
                 _ProgressFooter(title: title, progress: _progress, color: settings.text, background: settings.background),
             ]),
@@ -597,6 +728,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
               onPrevious: _current > 0 ? () => _jumpToChapter(_current - 1) : null,
               onNext: _current < _chapters.length - 1 ? () => _jumpToChapter(_current + 1) : null,
               onChapters: _showChapters,
+              onSearch: _openSearch,
               resumeLabel: _resumeIndex != null && _resumeIndex! > _current ? _shortName(_chapters[_resumeIndex!].chapter.name) : null,
               onResume: () => _jumpToChapter(_resumeIndex!),
               onSettings: () => showModalBottomSheet<void>(
@@ -750,6 +882,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
           settings: settings,
           hidden: settings.hideNotes && content.hideable.contains(b),
           onNote: (id) => _showNote(content, id, settings),
+          highlights: _query == null ? const [] : _highlightsFor(index, b),
         ));
       },
     );
@@ -783,6 +916,7 @@ class _BlockView extends StatefulWidget {
     required this.settings,
     this.hidden = false,
     this.onNote,
+    this.highlights = const [],
   });
   final Map<_BlockId, _BlockViewState> registry;
   final int chapterIndex, blockIndex;
@@ -795,6 +929,9 @@ class _BlockView extends StatefulWidget {
 
   /// A note marker in this block was tapped.
   final void Function(String noteId)? onNote;
+
+  /// Search matches in this block's text: (start, end, isCurrent).
+  final List<(int, int, bool)> highlights;
 
   @override
   State<_BlockView> createState() => _BlockViewState();
@@ -918,6 +1055,38 @@ class _BlockViewState extends State<_BlockView> {
     return p.localToGlobal(Offset(0, caret)).dy - box.localToGlobal(Offset.zero).dy;
   }
 
+  /// The block's runs as spans, split where search matches start and end so
+  /// matches get a background (the current one stronger).
+  List<TextSpan> _spans(TextBlock b) {
+    final noteColor = widget.settings.noteMarkerColor;
+    final marks = widget.highlights;
+    final out = <TextSpan>[];
+    var offset = 0;
+    for (final r in b.runs) {
+      final style = _runStyle(r, widget.style, noteColor: noteColor);
+      final recognizer = r.noteId != null && widget.onNote != null ? _tapNote(r.noteId!) : null;
+      final end = offset + r.text.length;
+      // Cut points inside this run.
+      final cuts = <int>{offset, end};
+      for (final (a, z, _) in marks) {
+        if (a > offset && a < end) cuts.add(a);
+        if (z > offset && z < end) cuts.add(z);
+      }
+      final points = cuts.toList()..sort();
+      for (var i = 0; i + 1 < points.length; i++) {
+        final (from, to) = (points[i], points[i + 1]);
+        final mark = marks.where((m) => m.$1 <= from && to <= m.$2).firstOrNull;
+        out.add(TextSpan(
+          text: r.text.substring(from - offset, to - offset),
+          style: mark == null ? style : style.copyWith(backgroundColor: noteColor.withValues(alpha: mark.$3 ? 0.55 : 0.22)),
+          recognizer: recognizer,
+        ));
+      }
+      offset = end;
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.settings;
@@ -948,12 +1117,7 @@ class _BlockViewState extends State<_BlockView> {
                       : widget.style,
               children: [
                 if (b.kind == TextKind.listItem) const TextSpan(text: ''),
-                for (final r in b.runs)
-                  TextSpan(
-                    text: r.text,
-                    style: _runStyle(r, widget.style, noteColor: widget.settings.noteMarkerColor),
-                    recognizer: r.noteId != null && widget.onNote != null ? _tapNote(r.noteId!) : null,
-                  ),
+                ..._spans(b),
               ],
             ),
           ),
@@ -996,6 +1160,7 @@ class _Chrome extends StatelessWidget {
     required this.onNext,
     required this.onSettings,
     required this.onChapters,
+    required this.onSearch,
     this.resumeLabel,
     this.onResume,
   });
@@ -1004,6 +1169,7 @@ class _Chrome extends StatelessWidget {
   final VoidCallback? onPrevious, onNext;
   final VoidCallback onSettings;
   final VoidCallback onChapters;
+  final VoidCallback onSearch;
 
   /// Shown when reading before the furthest point, e.g. "Ch. 4444".
   final String? resumeLabel;
@@ -1036,6 +1202,7 @@ class _Chrome extends StatelessWidget {
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
               IconButton(icon: const Icon(Icons.skip_previous), tooltip: 'Previous chapter', onPressed: onPrevious),
               IconButton(icon: const Icon(Icons.format_list_bulleted), tooltip: 'Chapters', onPressed: onChapters),
+              IconButton(icon: const Icon(Icons.search), tooltip: 'Search', onPressed: onSearch),
               IconButton(icon: const Icon(Icons.settings_outlined), tooltip: 'Reader settings', onPressed: onSettings),
               IconButton(icon: const Icon(Icons.skip_next), tooltip: 'Next chapter', onPressed: onNext),
             ]),
