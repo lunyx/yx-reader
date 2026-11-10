@@ -721,9 +721,32 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
 
   // --- building ---
 
+  Object? _loggedLayout;
+
+  /// Debug log: what the system reports (bars, cutouts) and where the text
+  /// area ends up, once per change, for diagnosing margins on a device.
+  void _logLayout(ReaderSettings s) {
+    final mq = MediaQuery.of(context);
+    final key = (s.fullscreen, s.verticalPadding, mq.padding, mq.viewPadding, mq.size);
+    if (key == _loggedLayout) return;
+    _loggedLayout = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final vp = _viewportRect();
+      String f(double v) => v.toStringAsFixed(1);
+      _services.log.debug(
+          LogSource.reader,
+          'Layout: fullscreen ${s.fullscreen}, screen ${f(mq.size.width)}x${f(mq.size.height)}, '
+          'system bars top ${f(mq.padding.top)} bottom ${f(mq.padding.bottom)} '
+          '(view padding ${f(mq.viewPadding.top)}/${f(mq.viewPadding.bottom)}), margin ${f(s.verticalPadding)} '
+          '-> text area ${vp == null ? '?' : '${f(vp.top)}-${f(vp.bottom)}'}');
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(readerSettingsProvider).value ?? const ReaderSettings();
+    _logLayout(settings);
     ref.listen(readerSettingsProvider, (prev, next) {
       if (prev?.value?.fullscreen != next.value?.fullscreen) _applySystemUi();
     });
