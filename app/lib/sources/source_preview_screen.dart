@@ -130,6 +130,7 @@ class _SourcePreviewScreenState extends ConsumerState<SourcePreviewScreen> {
       body: _error != null
           ? ErrorRetry(
               error: _error!,
+              hint: _services.blockedNotes.hintFor(_plugin.id),
               onRetry: _load,
               extra: OutlinedButton(
                 onPressed: () => context.push(webViewLocation('${_plugin.site}${widget.args.path}', pluginId: _plugin.id)),

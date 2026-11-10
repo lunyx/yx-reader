@@ -259,6 +259,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
             error: r.error!,
             onOpenSite: () => context.push(webViewLocation(r.plugin.site, pluginId: r.plugin.id)),
             onRetry: () => u.retry(r),
+            hint: ref.read(servicesProvider).blockedNotes.hintFor(r.plugin.id),
             onHide: () => confirmHideSource(context, ref, r.plugin.id, r.plugin.name),
           ),
       ]),
@@ -312,6 +313,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           error: r.error!,
           onOpenSite: () => _openSite(r),
           onRetry: () => _search.retry(r),
+          hint: ref.read(servicesProvider).blockedNotes.hintFor(r.plugin.pluginId),
         ),
       if (empty.isNotEmpty && !s.searching)
         Padding(
@@ -328,9 +330,12 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
 /// installed, Hide. The text takes the full width and the actions sit below it,
 /// so it stays readable on a small screen.
 class FailedSourceTile extends StatelessWidget {
-  const FailedSourceTile({super.key, required this.name, required this.error, required this.onOpenSite, required this.onRetry, this.onHide});
+  const FailedSourceTile({super.key, required this.name, required this.error, required this.onOpenSite, required this.onRetry, this.onHide, this.hint});
   final String name;
   final Object error;
+
+  /// Why it failed, when the error alone doesn't say.
+  final String? hint;
   final VoidCallback onOpenSite, onRetry;
   final VoidCallback? onHide;
 
@@ -351,6 +356,11 @@ class FailedSourceTile extends StatelessWidget {
             padding: const EdgeInsets.only(left: 32, top: 2),
             child: Text(describeError(error), style: theme.textTheme.bodySmall),
           ),
+          if (hint != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 32, top: 2),
+              child: Text(hint!, style: theme.textTheme.bodySmall?.copyWith(fontStyle: FontStyle.italic)),
+            ),
           Align(
             alignment: Alignment.centerRight,
             child: Wrap(spacing: 4, children: [

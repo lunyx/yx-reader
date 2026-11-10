@@ -772,7 +772,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     });
     final theme = (background: settings.background, text: settings.text);
     if (_error != null) {
-      return Scaffold(appBar: AppBar(), body: ErrorRetry(error: _error!, onRetry: () => setState(() => _error = null)));
+      return Scaffold(appBar: AppBar(), body: ErrorRetry(error: _error!, hint: _services.blockedNotes.hintFor(_novel?.pluginId), onRetry: () => setState(() => _error = null)));
     }
     if (_novel == null || !_loaded.containsKey(_start) || (_loaded[_start]!.content == null && _loaded[_start]!.error == null)) {
       return Scaffold(backgroundColor: theme.background, body: const Center(child: CircularProgressIndicator()));
@@ -934,7 +934,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
         child: column(SizedBox(
           height: 240,
           child: slot.error != null
-              ? ErrorRetry(error: slot.error!, onRetry: () => setState(() => _retry(index)))
+              ? ErrorRetry(error: slot.error!, hint: _services.blockedNotes.hintFor(_novel?.pluginId), onRetry: () => setState(() => _retry(index)))
               : _LoadingPlaceholder(
                   key: ValueKey(slot),
                   color: style.color!,

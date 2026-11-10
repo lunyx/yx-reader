@@ -8,7 +8,8 @@ import 'package:plugin_host/plugin_host.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/app.dart';
 import 'package:yx_reader/core/services.dart';
-import 'package:yx_reader/core/widgets.dart' show describeError;
+import 'package:yx_reader/core/blocked_notes.dart';
+import 'package:yx_reader/core/widgets.dart' show ErrorRetry, describeError;
 import 'package:yx_reader/sources/plugin_manager.dart' show SourceNotInstalled;
 import 'package:yx_reader/library/global_search.dart';
 import 'package:yx_reader/library/library_screen.dart';
@@ -34,6 +35,8 @@ exports.default = {
   parseNovel: async (path) => ({ path, name: 'Novel at ' + path, chapters: [] }),
   parseChapter: async () => '<p>text</p>',
 };''';
+
+void _noop() {}
 
 void main() {
   test('a source that is not installed is explained, not shown as a raw error', () {
@@ -66,6 +69,33 @@ void main() {
     final error = tester.widget<Text>(find.textContaining('Bad state'));
     expect(error.maxLines, isNull, reason: 'the error is shown in full, not cut off');
     expect(error.overflow, isNot(TextOverflow.ellipsis));
+  });
+
+  test('blocked notes: a source blocked with the solver unreachable is explained for a few minutes only', () {
+    var now = DateTime(2026, 11, 10, 12);
+    final notes = BlockedNotes(now: () => now);
+    expect(notes.hintFor('p'), isNull);
+    notes.add('p');
+    notes.add(null);
+    expect(notes.hintFor('p'), BlockedNotes.hint);
+    expect(notes.hintFor('other'), isNull);
+    expect(notes.hintFor(null), isNull);
+    now = now.add(const Duration(minutes: 6));
+    expect(notes.hintFor('p'), isNull, reason: 'a later, different failure is not blamed on it');
+  });
+
+  testWidgets('failed rows and error screens show the hint under the error', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Column(children: [
+          FailedSourceTile(name: 'Arcane', error: StateError('x'), onOpenSite: () {}, onRetry: () {}, hint: BlockedNotes.hint),
+          const SizedBox(height: 300, child: ErrorRetry(error: 'boom', onRetry: _noop, hint: BlockedNotes.hint)),
+        ]),
+      ),
+    ));
+    expect(find.text(BlockedNotes.hint), findsNWidgets(2));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: FailedSourceTile(name: 'Arcane', error: StateError('x'), onOpenSite: () {}, onRetry: () {}))));
+    expect(find.text(BlockedNotes.hint), findsNothing, reason: 'no hint unless it applies');
   });
 
   testWidgets('library covers: novels whose source is not installed are marked', (tester) async {

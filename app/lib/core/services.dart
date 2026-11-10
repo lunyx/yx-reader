@@ -12,6 +12,7 @@ import '../novel/download_queue.dart';
 import '../novel/novel_service.dart';
 import 'activity_notification.dart';
 import 'app_log.dart';
+import 'blocked_notes.dart';
 import 'cloudflare_solver.dart';
 import 'cover_cache.dart';
 import 'keep_alive.dart';
@@ -25,7 +26,7 @@ export 'package:plugin_services/plugin_services.dart' show CookieStore, MemoryCo
 
 /// Everything long-lived, created once at startup.
 class AppServices {
-  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this.updater, this._activity, this.keepAlive, this.storage);
+  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this.updater, this._activity, this.keepAlive, this.storage, this.blockedNotes);
 
   final AppDatabase db;
   final PluginHost host;
@@ -56,6 +57,9 @@ class AppServices {
   /// Disk usage and cleanup (Settings > Storage).
   final StorageManager storage;
 
+  /// Sources whose last request hit a Cloudflare check with the solver unreachable (explains their error).
+  final BlockedNotes blockedNotes;
+
   String get userAgent => defaultUserAgent();
 
   static Future<AppServices> start() async {
@@ -81,6 +85,7 @@ class AppServices {
   }) async {
     final appLog = log ?? AppLog();
     final challenges = StreamController<CloudflareChallenge>.broadcast();
+    final blockedNotes = BlockedNotes();
     Future<SolverSettings> solverSettings() async => SolverSettings.fromJson(await db.settingsDao.getSetting(solverSettingKey));
     final solver = CloudflareSolver(baseUrl: () async => (await solverSettings()).url);
     final http = PluginHttpClient(
@@ -98,6 +103,10 @@ class AppServices {
         final ms = e.duration.inMilliseconds;
         if (e.error != null) {
           appLog.warn(LogSource.network, '$who${e.method} ${e.url} failed after $ms ms', details: e.error);
+        } else if (e.status == null) {
+          // Not a response: a note only (the web view prompt was skipped because the solver is unreachable).
+          if (e.note != null && e.note!.contains('prompt skipped')) blockedNotes.add(e.pluginId);
+          appLog.warn(LogSource.network, '$who${e.method} ${e.url}: blocked by Cloudflare, ${e.note}');
         } else {
           final level = (e.status ?? 0) >= 400 || e.note != null ? LogLevel.warn : LogLevel.debug;
           final cookies = e.cookieNames.isEmpty ? '' : ', cookies sent: ${e.cookieNames.join(', ')}';
@@ -156,7 +165,7 @@ class AppServices {
       });
     }
     appLog.info(LogSource.app, 'Started');
-    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, updater, activity, alive, storage);
+    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, updater, activity, alive, storage, blockedNotes);
   }
 
   Future<void> dispose() async {

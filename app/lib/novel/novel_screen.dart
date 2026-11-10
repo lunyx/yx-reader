@@ -160,6 +160,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
         body: _error != null
             ? ErrorRetry(
                 error: _error!,
+                hint: ref.read(servicesProvider).blockedNotes.hintFor(widget.pluginId),
                 onRetry: _open,
                 extra: OutlinedButton(
                   onPressed: () async {

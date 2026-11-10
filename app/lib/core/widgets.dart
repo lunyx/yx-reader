@@ -72,8 +72,11 @@ String describeError(Object e) => switch (e) {
     };
 
 class ErrorRetry extends StatelessWidget {
-  const ErrorRetry({super.key, required this.error, required this.onRetry, this.extra});
+  const ErrorRetry({super.key, required this.error, required this.onRetry, this.extra, this.hint});
   final Object error;
+
+  /// Why it happened, when the error alone doesn't say (e.g. blocked while the solver is unreachable).
+  final String? hint;
   final VoidCallback onRetry;
   final Widget? extra;
 
@@ -83,6 +86,7 @@ class ErrorRetry extends StatelessWidget {
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Text(describeError(error), textAlign: TextAlign.center),
+            if (hint != null) ...[const SizedBox(height: 8), Text(hint!, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall)],
             const SizedBox(height: 12),
             Wrap(spacing: 8, children: [FilledButton(onPressed: onRetry, child: const Text('Retry')), ?extra]),
           ]),

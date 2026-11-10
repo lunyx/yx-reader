@@ -109,6 +109,7 @@ class _BrowseSourceScreenState extends ConsumerState<BrowseSourceScreen> {
           child: _novels.isEmpty && _error != null
               ? ErrorRetry(
                   error: _error!,
+                  hint: ref.read(servicesProvider).blockedNotes.hintFor(widget.pluginId),
                   onRetry: _reset,
                   extra: _meta == null
                       ? null
