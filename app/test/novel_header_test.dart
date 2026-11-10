@@ -64,6 +64,31 @@ void main() {
     await tearDownServices(tester);
   });
 
+  testWidgets('"Continue" once chapters are marked read, even if none were opened', (tester) async {
+    late String id;
+    await tester.runAsync(() async {
+      dir = await Directory.systemTemp.createTemp('yx_continue_test');
+      services = await AppServices.create(
+          db: AppDatabase.memory(), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false);
+      id = await services.db.libraryDao.upsertNovel(const NovelInput(pluginId: 'p', path: '/n', name: 'N'));
+      await services.db.libraryDao.replaceChapters(id, [
+        for (var i = 1; i <= 5; i++) ChapterInput(path: '/c/$i', name: 'Chapter $i', position: i - 1),
+      ]);
+    });
+    await tester.pumpWidget(ProviderScope(
+      overrides: [servicesProvider.overrideWithValue(services)],
+      child: const MaterialApp(home: NovelScreen(pluginId: 'p', path: '/n')),
+    ));
+    await settle(tester);
+    expect(find.text('Start reading'), findsOneWidget);
+
+    await tester.runAsync(() => services.db.libraryDao.setRead(id, ['/c/1', '/c/2'], read: true));
+    await settle(tester);
+    expect(find.text('Continue'), findsOneWidget);
+    expect(await tester.runAsync(() => services.db.libraryDao.continueChapter(id)), '/c/3');
+    await tearDownServices(tester);
+  });
+
   testWidgets('novel header: tidy author; status and source name', (tester) async {
     await tester.runAsync(() async {
       dir = await Directory.systemTemp.createTemp('yx_header_test');

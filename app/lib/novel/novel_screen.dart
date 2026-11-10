@@ -302,9 +302,8 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
       count = await _askCount();
       if (count == null) return;
     }
-    final furthest = await services.db.libraryDao.continueReading(novel.id);
-    final paths = downloadSelection(chapters,
-        all: choice == _Download.all, count: count, fromPath: furthest?.chapterPath);
+    final from = await services.db.libraryDao.continueChapter(novel.id);
+    final paths = downloadSelection(chapters, all: choice == _Download.all, count: count, fromPath: from);
     if (paths.isEmpty) return say('Nothing to download');
     final added = services.downloads.enqueue(novel, paths);
     say(added == 0 ? 'Already queued' : 'Downloading $added chapter${added == 1 ? '' : 's'}');
@@ -394,18 +393,19 @@ class _ContinueButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return FutureBuilder<ChapterStateRow?>(
-      future: ref.read(servicesProvider).db.libraryDao.continueReading(novelId),
+    // Rebuilt when the chapter list or read marks change, so this follows them.
+    return FutureBuilder<String?>(
+      future: ref.read(servicesProvider).db.libraryDao.continueChapter(novelId),
       builder: (context, snap) {
-        final last = snap.data;
+        final path = snap.data;
         ChapterWithState? target;
-        if (last != null) {
-          target = chapters.where((c) => c.chapter.path == last.chapterPath).firstOrNull;
+        if (path != null) {
+          target = chapters.where((c) => c.chapter.path == path).firstOrNull;
         }
         target ??= chapters.where((c) => !c.read).firstOrNull ?? chapters.firstOrNull;
         return FilledButton.icon(
           icon: const Icon(Icons.play_arrow),
-          label: Text(last == null ? 'Start reading' : 'Continue', overflow: TextOverflow.ellipsis),
+          label: Text(path == null ? 'Start reading' : 'Continue', overflow: TextOverflow.ellipsis),
           onPressed: target == null ? null : () => context.push(readerLocation(novelId, target!.chapter.path)),
         );
       },

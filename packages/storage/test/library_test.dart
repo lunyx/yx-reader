@@ -85,6 +85,20 @@ void main() {
       expect((await lib.continueReading(id))!.chapterPath, '/c/4');
     });
 
+    test('continue chapter: marked-read chapters count, opened chapter wins unless read ones are further', () async {
+      expect(await lib.continueChapter(id), isNull, reason: 'Start reading');
+      await lib.setRead(id, ['/c/0'], read: true); // marked read, never opened
+      expect(await lib.continueChapter(id), '/c/1', reason: 'the chapter after the furthest read');
+      await lib.savePosition(id, '/c/2', anchor); // opened further on
+      expect(await lib.continueChapter(id), '/c/2', reason: 'resume where reading stopped');
+      await lib.setRead(id, ['/c/2'], read: true); // finished it in the reader
+      expect(await lib.continueChapter(id), '/c/2', reason: 'same chapter: keep the precise position');
+      await lib.setRead(id, ['/c/3'], read: true); // read ahead elsewhere
+      expect(await lib.continueChapter(id), '/c/4');
+      await lib.setRead(id, ['/c/4'], read: true);
+      expect(await lib.continueChapter(id), '/c/4', reason: 'all read: the last chapter');
+    });
+
     test('continue reading falls back to the most recent when chapters are not cached', () async {
       await lib.savePosition(id, '/gone/1', anchor);
       env.advance(const Duration(minutes: 1));
