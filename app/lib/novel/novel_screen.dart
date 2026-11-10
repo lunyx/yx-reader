@@ -213,22 +213,37 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                   PopupMenuItem(value: _Download.delete, child: Text('Delete downloads')),
                 ],
               ),
-              // Refresh from anywhere in the list, without scrolling to the top.
-              _refreshing
-                  ? const Padding(padding: EdgeInsets.all(14), child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)))
-                  : IconButton(icon: const Icon(Icons.refresh), tooltip: 'Refresh chapters', onPressed: _refresh),
-              IconButton(
-                icon: const Icon(Icons.edit_outlined),
-                tooltip: 'Edit title, cover and categories',
-                onPressed: () => context.push(editNovelLocation(id)),
-              ),
-              IconButton(
-                icon: const Icon(Icons.public),
-                tooltip: 'Open in browser',
-                onPressed: () async {
-                  final url = await services.host.resolveUrl(novel.pluginId, novel.path, isNovel: true);
-                  if (context.mounted) context.push(webViewLocation(url, pluginId: novel.pluginId));
+              // Progress shows in the bar while a refresh runs; the actions live in the menu.
+              if (_refreshing)
+                const Padding(padding: EdgeInsets.all(14), child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+              PopupMenuButton<_More>(
+                tooltip: 'More',
+                onSelected: (choice) async {
+                  switch (choice) {
+                    case _More.refresh:
+                      _refresh();
+                    case _More.edit:
+                      context.push(editNovelLocation(id));
+                    case _More.browser:
+                      final url = await services.host.resolveUrl(novel.pluginId, novel.path, isNovel: true);
+                      if (context.mounted) context.push(webViewLocation(url, pluginId: novel.pluginId));
+                  }
                 },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: _More.refresh,
+                    enabled: !_refreshing,
+                    child: const _MenuRow(Icons.refresh, 'Refresh chapters'),
+                  ),
+                  const PopupMenuItem(
+                    value: _More.edit,
+                    child: _MenuRow(Icons.edit_outlined, 'Edit title, cover and categories'),
+                  ),
+                  const PopupMenuItem(
+                    value: _More.browser,
+                    child: _MenuRow(Icons.public, 'Open in browser'),
+                  ),
+                ],
               ),
             ],
           ),
@@ -604,6 +619,18 @@ int findChapter(List<ChapterWithState> chapters, String query) {
     if (byTitle >= 0) return byTitle;
   }
   return chapters.indexWhere((c) => c.chapter.name.toLowerCase().contains(q));
+}
+
+enum _More { refresh, edit, browser }
+
+/// An icon and a label for a menu item.
+class _MenuRow extends StatelessWidget {
+  const _MenuRow(this.icon, this.label);
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(children: [Icon(icon, size: 20), const SizedBox(width: 12), Flexible(child: Text(label))]);
 }
 
 enum _Download { next1, next5, next10, custom, unread, all, delete }

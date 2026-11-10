@@ -93,7 +93,10 @@ void main() {
       await setSettings(const UpdateSettings());
       await makeOld();
     }), 5, reason: 'automatic off again: not refreshed on open');
-    await tester.tap(find.byTooltip('Refresh chapters'));
+    await tester.tap(find.byTooltip('More'));
+    await tester.pump(); // the menu opens
+    await tester.pump(const Duration(milliseconds: 400)); // and finishes opening
+    await tester.tap(find.text('Refresh chapters'));
     await settle(14);
     expect(find.text('6 chapters'), findsOneWidget);
 
