@@ -13,6 +13,7 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(appThemeModeProvider).value ?? AppThemeMode.system;
     final reader = ref.watch(readerSettingsProvider).value ?? const ReaderSettings();
+    final updates = ref.watch(updateSettingsProvider).value ?? const UpdateSettings();
     void save(ReaderSettings s) => saveReaderSettings(ref, s);
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
@@ -43,6 +44,25 @@ class SettingsScreen extends ConsumerWidget {
           subtitle: const Text('Space used, limits and cleanup'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => context.push('/settings/storage'),
+        ),
+        const _Section('Library updates'),
+        SwitchListTile(
+          title: const Text('Update on launch'),
+          subtitle: const Text('Checks for new chapters shortly after the app starts, at most once an hour'),
+          value: updates.onLaunch,
+          onChanged: (v) => saveUpdateSettings(ref, updates.copyWith(onLaunch: v)),
+        ),
+        SwitchListTile(
+          title: const Text('Skip completed novels'),
+          subtitle: const Text('Novels their source marks as finished are not checked'),
+          value: updates.skipCompleted,
+          onChanged: (v) => saveUpdateSettings(ref, updates.copyWith(skipCompleted: v)),
+        ),
+        SwitchListTile(
+          title: const Text('Skip novels you haven\'t started'),
+          subtitle: const Text('Only novels with at least one chapter read are checked'),
+          value: updates.skipNotStarted,
+          onChanged: (v) => saveUpdateSettings(ref, updates.copyWith(skipNotStarted: v)),
         ),
         const _Section('About'),
         ListTile(

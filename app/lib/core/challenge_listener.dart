@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../router.dart';
+import '../settings/app_settings.dart';
 import 'services.dart';
 import 'widgets.dart';
 
@@ -22,6 +23,8 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
   StreamSubscription<Object?>? _sub;
   StreamSubscription<Object?>? _downloadsSub;
   StreamSubscription<Object?>? _openSub;
+  StreamSubscription<Object?>? _updateSub;
+  Timer? _launchUpdate;
   late final AppLifecycleListener _lifecycle;
   DateTime _lastShown = DateTime(0);
 
@@ -40,6 +43,32 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
           ? '${f.novelName}: downloads stopped after repeated errors (${describeError(f.stopReason!)})'
           : '${f.novelName}: downloaded $chapters${f.failed > 0 ? ', ${f.failed} failed' : ''}';
       scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(content: Text(message)));
+    });
+    _updateSub = ref.read(servicesProvider).updater.finished.listen((r) {
+      if (r.cancelled) return;
+      final String message;
+      if (r.checked == 0 && r.failed == 0) {
+        message = 'No novels to check';
+      } else if (r.newChapters == 0) {
+        message = r.failed == 0 ? 'Library is up to date' : 'No new chapters found, ${r.failed} could not be checked';
+      } else {
+        message = 'Library updated: ${r.newChapters} new chapter${r.newChapters == 1 ? '' : 's'} in '
+            '${r.novelsWithNew} novel${r.novelsWithNew == 1 ? '' : 's'}${r.failed > 0 ? ', ${r.failed} failed' : ''}';
+      }
+      final onUpdates = ref.read(routerProvider).state.uri.path == updatesLocation;
+      scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
+        content: Text(message),
+        action: r.newChapters > 0 && !onUpdates
+            ? SnackBarAction(label: 'View', onPressed: () => ref.read(routerProvider).go(updatesLocation))
+            : null,
+      ));
+    });
+    // Update on launch (if enabled): a moment after start, so the first screen isn't competing.
+    _launchUpdate = Timer(const Duration(seconds: 4), () async {
+      if (!mounted) return;
+      final services = ref.read(servicesProvider);
+      final settings = await services.db.settingsDao.getSetting(updateSettingsKey);
+      await services.updater.runOnLaunch(UpdateSettings.fromJson(settings));
     });
     _sub = ref.read(servicesProvider).challenges.listen((c) {
       if (DateTime.now().difference(_lastShown) < const Duration(seconds: 10)) return;
@@ -61,6 +90,8 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
     _sub?.cancel();
     _downloadsSub?.cancel();
     _openSub?.cancel();
+    _updateSub?.cancel();
+    _launchUpdate?.cancel();
     super.dispose();
   }
 
@@ -73,6 +104,8 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
     final router = ref.read(routerProvider);
     // Already there (e.g. tapped while on that novel's page): leave it be.
     if (router.state.uri.toString() == route) return;
+    // A tab (Updates) is shown as it is; other screens open over the Library.
+    if (route == updatesLocation) return router.go(route);
     router.go('/library');
     router.push(route);
   }

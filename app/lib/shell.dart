@@ -11,6 +11,7 @@ class AppShell extends StatelessWidget {
 
   static const _destinations = [
     (Icons.collections_bookmark_outlined, Icons.collections_bookmark, 'Library'),
+    (Icons.new_releases_outlined, Icons.new_releases, 'Updates'),
     (Icons.history_outlined, Icons.history, 'History'),
     (Icons.explore_outlined, Icons.explore, 'Browse'),
     (Icons.settings_outlined, Icons.settings, 'Settings'),

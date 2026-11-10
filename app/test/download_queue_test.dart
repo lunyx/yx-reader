@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/core/app_log.dart';
 import 'package:yx_reader/core/keep_alive.dart';
-import 'package:yx_reader/novel/download_notification.dart';
+import 'package:yx_reader/core/activity_notification.dart';
 import 'package:yx_reader/novel/download_queue.dart';
 
 NovelRow novel(String id) => NovelRow(
@@ -111,7 +111,7 @@ void main() {
       await gate.future;
       return true;
     });
-    final notification = DownloadNotification(q, keepAlive, AppLog(), inForeground: () => true);
+    final notification = ActivityNotification(q, null, keepAlive, AppLog(), inForeground: () => true);
     addTearDown(() {
       notification.dispose();
       q.dispose();
@@ -138,7 +138,7 @@ void main() {
   test('in the background, each finished novel gets its own notification that opens it', () async {
     final keepAlive = _FakeKeepAlive();
     final q = DownloadQueue(log: AppLog(), download: (n, p) async => p != '/bad' || (throw StateError('x')));
-    final notification = DownloadNotification(q, keepAlive, AppLog(), inForeground: () => false);
+    final notification = ActivityNotification(q, null, keepAlive, AppLog(), inForeground: () => false);
     addTearDown(() {
       notification.dispose();
       q.dispose();

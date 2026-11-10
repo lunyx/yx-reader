@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import 'history/history_screen.dart';
 import 'library/library_screen.dart';
+import 'library/updates_screen.dart';
 import 'novel/novel_screen.dart';
 import 'reader/reader_screen.dart';
 import 'settings/settings_screen.dart';
@@ -25,6 +26,7 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
           builder: (context, state, shell) => AppShell(shell: shell),
           branches: [
             StatefulShellBranch(routes: [GoRoute(path: '/library', builder: (_, _) => const LibraryScreen())]),
+            StatefulShellBranch(routes: [GoRoute(path: updatesLocation, builder: (_, _) => const UpdatesScreen())]),
             StatefulShellBranch(routes: [GoRoute(path: '/history', builder: (_, _) => const HistoryScreen())]),
             StatefulShellBranch(routes: [GoRoute(path: '/browse', builder: (_, _) => const SourcesScreen())]),
             StatefulShellBranch(routes: [
@@ -78,6 +80,9 @@ String novelLocation(String pluginId, String path) =>
     Uri(path: '/novel', queryParameters: {'plugin': pluginId, 'path': path}).toString();
 /// [fromStart] opens the chapter at its top instead of the saved position
 /// (e.g. revisiting an old chapter).
+/// The Updates tab.
+const updatesLocation = '/updates';
+
 String readerLocation(String novelId, String chapterPath, {bool fromStart = false}) =>
     Uri(path: '/reader/$novelId', queryParameters: {'chapter': chapterPath, if (fromStart) 'from': 'start'}).toString();
 String webViewLocation(String url, {String? pluginId}) =>

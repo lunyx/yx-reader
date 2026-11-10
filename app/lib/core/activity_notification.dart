@@ -2,37 +2,63 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../core/app_log.dart';
-import '../core/widgets.dart' show describeError;
-import '../router.dart' show novelLocation;
-import '../core/keep_alive.dart';
-import 'download_queue.dart';
+import '../library/library_updater.dart';
+import '../novel/download_queue.dart';
+import '../router.dart' show novelLocation, updatesLocation;
+import 'app_log.dart';
+import 'keep_alive.dart';
+import 'widgets.dart' show describeError;
 
-/// Mirrors the download queue into the background keep-alive: running while
-/// anything is queued, showing the novel being downloaded (one at a time);
-/// tapping it opens that novel, Cancel cancels everything. When the app isn't
-/// in the foreground, each finished novel also gets its own notification
+/// Mirrors background work into the keep-alive notification: a library
+/// update ("Updating library · 12 of 40"), else the novel being downloaded
+/// (one at a time). It keeps the app running while either has work. Tapping
+/// opens the Updates tab or that novel; Cancel cancels everything. When the
+/// app isn't in the foreground, finished work also gets its own notification
 /// (in the foreground a snackbar says so instead).
-class DownloadNotification {
-  DownloadNotification(this._queue, this._keepAlive, this._log, {bool Function()? inForeground})
+class ActivityNotification {
+  ActivityNotification(this._queue, this._updater, this._keepAlive, this._log, {bool Function()? inForeground})
       : _inForeground = inForeground ?? _appResumed {
     _queue.addListener(_update);
-    _cancelSub = _keepAlive.cancelRequests.listen((_) => _queue.cancelAll());
+    _updater?.addListener(_update);
+    _cancelSub = _keepAlive.cancelRequests.listen((_) {
+      _queue.cancelAll();
+      _updater?.cancel();
+    });
     _finishedSub = _queue.events.listen(_finished);
+    _updateFinishedSub = _updater?.finished.listen(_updateFinished);
   }
 
   static bool _appResumed() => WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
   final bool Function() _inForeground;
   late final StreamSubscription<DownloadsFinished> _finishedSub;
+  late final StreamSubscription<LibraryUpdateResult>? _updateFinishedSub;
 
   final DownloadQueue _queue;
+  final LibraryUpdater? _updater;
   final BackgroundKeepAlive _keepAlive;
   final AppLog _log;
   late final StreamSubscription<void> _cancelSub;
   String? _shown; // last state sent, to skip duplicate updates
 
   void _update() {
+    final updater = _updater;
+    if (updater != null && updater.running) {
+      final queued = _queue.allProgress.fold<int>(0, (n, p) => n + p.remaining);
+      final text = [
+        '${updater.done + 1 > updater.total ? updater.total : updater.done + 1} of ${updater.total}',
+        if (updater.newChapters > 0) '${updater.newChapters} new chapters',
+        if (updater.failed > 0) '${updater.failed} failed',
+        if (queued > 0) '$queued downloads queued',
+      ].join(' · ');
+      final state = 'update|$text';
+      if (state == _shown) return;
+      _shown = state;
+      _keepAlive
+          .show(title: 'Updating library', text: text, done: updater.done, total: updater.total, route: updatesLocation)
+          .catchError(_failed);
+      return;
+    }
     final all = _queue.allProgress;
     if (all.isEmpty) {
       if (_shown != null) {
@@ -80,12 +106,26 @@ class DownloadNotification {
         .catchError(_failed);
   }
 
-  void _failed(Object e) => _log.warn(LogSource.app, 'Download notification failed', details: e);
+  void _updateFinished(LibraryUpdateResult r) {
+    if (_inForeground() || r.newChapters == 0) return;
+    _keepAlive
+        .notifyFinished(
+          id: 1999,
+          title: 'Library updated',
+          text: '${r.newChapters} new chapter${r.newChapters == 1 ? '' : 's'} in ${r.novelsWithNew} novel${r.novelsWithNew == 1 ? '' : 's'}',
+          route: updatesLocation,
+        )
+        .catchError(_failed);
+  }
+
+  void _failed(Object e) => _log.warn(LogSource.app, 'Activity notification failed', details: e);
 
   void dispose() {
     _queue.removeListener(_update);
+    _updater?.removeListener(_update);
     _cancelSub.cancel();
     _finishedSub.cancel();
+    _updateFinishedSub?.cancel();
     if (_shown != null) _keepAlive.stop().catchError(_failed);
   }
 }

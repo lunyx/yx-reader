@@ -20,6 +20,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 - Accounts + sync (deferred until later; early versions are local-only, see [sync touchpoints](architecture/sync.md#where-sync-will-plug-in-touchpoints)).
 - Global search with concurrency limit (also the fallback for library search).
 - Library update: background/scheduled, smart skip rules (completed, unstarted, has unread), category include/exclude, update on launch, auto-download new chapters, refresh metadata. Updates tab.
+  - **Step 1 done** (while the app is open): Update library (Library and Updates tabs, pull to refresh), "Update on launch" (off by default, at most hourly), skip completed (on) and not-started (off) novels, and an Updates tab listing new chapters by day. Step 2 (background checks with notifications) and step 3 (auto-download new chapters, off by default) are next.
   - Runs in the background and **notifies on new chapters** (user, Nov 9 2026). On Android this means scheduled background work (WorkManager), separate from the download service, which only runs while the app is alive.
 - Library search (user, Nov 9 2026): search the local library first (title, author); if nothing matches, offer to search **globally across all installed sources** (the global search below, with a concurrency limit).
 - Source health (user, Nov 9 2026): detect when an installed source stops working, e.g. after the site or the plugin repository changes. Approach not decided; see [open decisions](open-decisions.md#scope).

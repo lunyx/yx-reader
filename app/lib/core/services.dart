@@ -7,9 +7,10 @@ import 'package:plugin_host/plugin_host.dart';
 import 'package:plugin_services/plugin_services.dart';
 import 'package:storage/storage.dart';
 
-import '../novel/download_notification.dart';
+import '../library/library_updater.dart';
 import '../novel/download_queue.dart';
 import '../novel/novel_service.dart';
+import 'activity_notification.dart';
 import 'app_log.dart';
 import 'cover_cache.dart';
 import 'keep_alive.dart';
@@ -22,7 +23,7 @@ export 'package:plugin_services/plugin_services.dart' show CookieStore, MemoryCo
 
 /// Everything long-lived, created once at startup.
 class AppServices {
-  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this._downloadNotification, this.keepAlive, this.storage);
+  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this.updater, this._activity, this.keepAlive, this.storage);
 
   final AppDatabase db;
   final PluginHost host;
@@ -43,7 +44,9 @@ class AppServices {
 
   /// Manual chapter downloads (in-memory queue).
   final DownloadQueue downloads;
-  final DownloadNotification _downloadNotification;
+  /// Library updates (the Updates tab).
+  final LibraryUpdater updater;
+  final ActivityNotification _activity;
 
   /// Background keep-alive and notifications (taps open routes in the app).
   final BackgroundKeepAlive keepAlive;
@@ -112,7 +115,8 @@ class AppServices {
     final novels = NovelService(db: db, plugins: plugins, downloadsDir: Directory('${dataDir.path}/downloads'));
     final downloads = DownloadQueue(download: novels.downloadChapter, log: appLog);
     final alive = keepAlive ?? BackgroundKeepAlive.forPlatform();
-    final downloadNotification = DownloadNotification(downloads, alive, appLog);
+    final updater = LibraryUpdater(db: db, refresh: novels.refreshAndCount, log: appLog);
+    final activity = ActivityNotification(downloads, updater, alive, appLog);
     final covers = CoverCache(dir: Directory('${dataDir.path}/covers'), http: http);
     await covers.warm();
     final storage = StorageManager(db: db, novels: novels, covers: covers, databaseFile: databaseFile, log: appLog);
@@ -134,11 +138,12 @@ class AppServices {
       });
     }
     appLog.info(LogSource.app, 'Started');
-    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, downloadNotification, alive, storage);
+    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, updater, activity, alive, storage);
   }
 
   Future<void> dispose() async {
-    _downloadNotification.dispose();
+    _activity.dispose();
+    updater.dispose();
     downloads.dispose();
     await host.dispose();
     await hostServices.dispose();

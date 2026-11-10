@@ -25,6 +25,14 @@ The app is offline-first: every user action writes to the local database immedia
   - a bulk download skips chapters that are already downloaded, so re-requesting "download unread" resumes where it stopped
   - updates and refreshes simply check again
 
+  **Library updates** (implemented in `app/lib/library/library_updater.dart`; user request, Nov 10 2026):
+  - It refreshes each library novel's chapter list. New chapters (paths not seen at the last fetch) go to the local `update_log` table for the **Updates** tab, which groups them by day and novel.
+  - Each source gets one chain of requests, one novel after another, so no site is hit in parallel. Sources run side by side. After 3 failures in a row a source's remaining novels are skipped.
+  - A first fetch records nothing, and neither does a source that rewrote its chapter paths (almost none of the old chapters remain; every chapter would look new).
+  - Skip rules: completed novels (on by default) and novels with nothing read (off). "Update on launch" (off by default) runs a few seconds after start, at most once an hour.
+  - The foreground-service notification shows "Updating library · 12 of 40 · 5 new chapters" (downloads queued meanwhile are counted); tapping opens the Updates tab. If the app is in the background when it finishes, a "Library updated" notification opens the tab.
+  - Refreshing also clears saved previews of chapters that got unlocked (see below).
+
   **Locked chapters** (user, Nov 10 2026): plugins mark chapters the account can't read with 🔒 in the name (Wuxia World, and a common LNReader plugin convention). Fetching one gives a preview, so it's never saved (not as read, not as a download; "Next N" counts them and reports them skipped). When a chapter-list refresh shows a chapter lost its 🔒 (unlocked on the site), any saved copy is deleted, so the full chapter is fetched next time. "Download again" (chapter long-press) re-fetches any saved chapter by hand.
 
   Chapter downloads (implemented in `app/lib/novel/download_queue.dart`): one chapter at a time; already-queued and already-downloaded chapters are skipped (a chapter saved as read is marked manual, not refetched); after 3 failures in a row a novel's remaining chapters are dropped, with a notice. "Next N" starts at the furthest chapter reached and takes unread, not-downloaded chapters.
