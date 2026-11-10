@@ -125,6 +125,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       // Set last: build() reads _start as soon as _novel is non-null.
       _novel = novel;
       final state = await lib.stateOf(widget.novelId, widget.chapterPath);
+      // The chapter and both neighbours are requested together: each is its own
+      // request, and the neighbours are what makes turning the page instant.
+      unawaited(_ensure(_start + 1));
+      unawaited(_ensure(_start - 1));
       await _ensure(_start);
       final content = _loaded[_start]?.content;
       final anchor = state == null || widget.fromStart ? null : TextAnchor.fromRow(state);
@@ -315,9 +319,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   Future<void> _onBecameCurrent(int index) async {
     _save();
     unawaited(_updateResume());
-    // Preload one at a time so they never queue ahead of a chapter being read.
-    await _ensure(index + 1);
-    await _ensure(index - 1);
+    // Both neighbours at once (_ensure skips what's already loaded or loading).
+    await Future.wait([_ensure(index + 1), _ensure(index - 1)]);
   }
 
   void _markRead(List<int> indices) {
