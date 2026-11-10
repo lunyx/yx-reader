@@ -686,6 +686,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     if (note == null) return;
     _services.log.debug(LogSource.reader, 'Opened note ${note.label}');
     final base = TextStyle(color: settings.text, fontSize: settings.fontSize * 0.9, height: settings.lineHeight);
+    final scroll = ScrollController();
     showDialog<void>(
       context: context,
       builder: (context) => Dialog(
@@ -702,15 +703,25 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                   style: base.copyWith(fontWeight: FontWeight.bold, fontSize: settings.fontSize * 0.8, color: settings.text.withValues(alpha: 0.7))),
               const SizedBox(height: 8),
               Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    for (final b in note.body)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Text.rich(TextSpan(style: base, children: [for (final r in b.runs) TextSpan(text: r.text, style: _runStyle(r, base))])),
-                      ),
-                  ]),
+                // A long note scrolls; the bar is always shown (in the reader's colors) so it's
+                // clear there is more below, and a note isn't closed before its end.
+                child: ScrollbarTheme(
+                  data: ScrollbarThemeData(thumbColor: WidgetStatePropertyAll(settings.text.withValues(alpha: 0.5)), thickness: const WidgetStatePropertyAll(4)),
+                  child: Scrollbar(
+                    controller: scroll,
+                    thumbVisibility: true,
+                    child: SingleChildScrollView(
+                      controller: scroll,
+                      padding: const EdgeInsets.only(right: 12),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        for (final b in note.body)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Text.rich(TextSpan(style: base, children: [for (final r in b.runs) TextSpan(text: r.text, style: _runStyle(r, base))])),
+                          ),
+                      ]),
+                    ),
+                  ),
                 ),
               ),
               Align(
@@ -725,7 +736,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
           ),
         ),
       ),
-    );
+    ).whenComplete(scroll.dispose);
   }
 
   // --- building ---

@@ -40,6 +40,7 @@ class PluginManager {
   final PluginHost host;
   final PluginHttpClient http;
   final _loading = <String, Future<PluginMetadata>>{};
+  final _codeCache = <String, String>{}; // 'id|version' -> downloaded code (this session)
 
   Future<String> _get(String url) async {
     final res = await http.send(BridgeRequest(url: url, method: 'GET', headers: const {}));
@@ -80,7 +81,7 @@ class PluginManager {
 
   /// Downloads, validates (by loading it) and saves a plugin.
   Future<PluginMetadata> install(AvailablePlugin p) async {
-    final code = await _get(Uri.encodeFull(p.url));
+    final code = _codeCache['${p.id}|${p.version}'] ?? await _get(Uri.encodeFull(p.url));
     final meta = await host.load(PluginSource(id: p.id, code: code));
     await db.sourcesDao.savePlugin(
       pluginId: p.id,
@@ -96,6 +97,21 @@ class PluginManager {
     );
     _loading[p.id] = Future.value(meta);
     return meta;
+  }
+
+  /// Downloads and loads a plugin without installing it, to search or look at
+  /// a novel before deciding. Nothing is saved; call [releaseIfNotInstalled] when done.
+  Future<PluginMetadata> loadWithoutInstalling(AvailablePlugin p) async {
+    final loaded = host.metadata(p.id);
+    if (loaded != null) return loaded;
+    final code = _codeCache['${p.id}|${p.version}'] ??= await _get(Uri.encodeFull(p.url));
+    return host.load(PluginSource(id: p.id, code: code));
+  }
+
+  /// Unloads a plugin that was only loaded for a look (installed ones stay).
+  Future<void> releaseIfNotInstalled(String pluginId) async {
+    if (await db.sourcesDao.installedPluginById(pluginId) != null) return;
+    await host.unload(pluginId);
   }
 
   Future<void> uninstall(String pluginId) async {

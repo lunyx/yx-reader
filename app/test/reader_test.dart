@@ -171,6 +171,8 @@ void main() {
     await tester.tapOnText(find.textRange.ofSubstring('[1]'));
     await settle(tester, 3);
     expect(find.text('Note'), findsOneWidget);
+    expect(find.descendant(of: find.byType(Dialog), matching: find.byType(Scrollbar)), findsOneWidget,
+        reason: 'a long note shows its scroll bar, so it is clear there is more below');
     expect(find.textContaining('Qi meaning seven, Ye meaning night', findRichText: true), findsOneWidget,
         reason: 'the popup shows the note (hiding the end-of-chapter copy is covered in content_test)');
     expect(tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels, scroll, reason: 'the page did not move');

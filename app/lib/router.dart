@@ -13,6 +13,7 @@ import 'shell.dart';
 import 'settings/log_screen.dart';
 import 'settings/storage_screen.dart';
 import 'sources/browse_source_screen.dart';
+import 'sources/source_preview_screen.dart';
 import 'sources/sources_screen.dart';
 import 'webview/webview_screen.dart';
 
@@ -69,6 +70,13 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
           ),
         ),
         GoRoute(
+          // A novel from a source that isn't installed (opened with SourcePreviewArgs as extra).
+          path: '/preview',
+          builder: (_, s) => s.extra is SourcePreviewArgs
+              ? SourcePreviewScreen(args: s.extra! as SourcePreviewArgs)
+              : const Scaffold(body: Center(child: Text('Nothing to show.'))),
+        ),
+        GoRoute(
           path: '/webview',
           builder: (_, s) => WebViewScreen(
             url: s.uri.queryParameters['url']!,
@@ -77,6 +85,9 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
         ),
       ],
     ));
+
+/// A novel from a source that isn't installed: push with `extra: SourcePreviewArgs`.
+const previewLocation = '/preview';
 
 /// Searching the library.
 const librarySearchLocation = '/library-search';

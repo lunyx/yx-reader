@@ -8,8 +8,13 @@ import '../core/app_log.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
 import '../router.dart';
+import '../sources/blocked_sources.dart';
+import '../sources/plugin_manager.dart';
+import '../sources/sources_screen.dart' show availablePluginsProvider, installedPluginsProvider;
+import '../sources/source_preview_screen.dart';
 import '../sources/browse_source_screen.dart' show NovelTile;
 import 'library_screen.dart';
+import 'uninstalled_search.dart';
 
 enum SourceSearchState { loading, done, failed }
 
@@ -96,7 +101,10 @@ class GlobalSearchScreen extends ConsumerStatefulWidget {
 class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   late final _field = TextEditingController(text: widget.query);
   late final GlobalSearch _search;
+  late final UninstalledSearch _uninstalled;
+  late final PluginManager _plugins = ref.read(servicesProvider).plugins;
   var _noSources = false;
+  String? _lang; // language for the search of sources that aren't installed
 
   @override
   void initState() {
@@ -110,10 +118,30 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
       onError: (plugin, term, e, st) =>
           services.log.error(LogSource.plugin, '${plugin.pluginId}: search "$term" failed', error: e, stack: st),
     );
+    _plugins; // resolved now: the provider can't be read once the screen is gone
+    _uninstalled = UninstalledSearch(
+      search: (plugin, term) async {
+        try {
+          await services.plugins.loadWithoutInstalling(plugin);
+          final found = await services.host.searchNovels(plugin.id, term, 1);
+          // Keep the source loaded only while it has something to show (a tap opens it).
+          if (found.isEmpty) await services.plugins.releaseIfNotInstalled(plugin.id);
+          return found;
+        } catch (_) {
+          await services.plugins.releaseIfNotInstalled(plugin.id);
+          rethrow;
+        }
+      },
+      onError: (p, term, e, st) =>
+          services.log.error(LogSource.plugin, '${p.id}: search "$term" (not installed) failed', error: e, stack: st),
+    );
     _start(widget.query);
   }
 
   Future<void> _start(String term) async {
+    // A new term: the earlier search of sources that aren't installed no longer applies.
+    _uninstalled.cancel();
+    _uninstalled.run('', const []);
     final plugins = await ref.read(servicesProvider).db.sourcesDao.watchInstalledPlugins().first;
     if (!mounted) return;
     setState(() => _noSources = plugins.isEmpty);
@@ -122,6 +150,15 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
 
   @override
   void dispose() {
+    final loaded = _uninstalled.withResults.map((r) => r.plugin.id).toList();
+    _uninstalled.dispose();
+    // Unload the sources that were kept loaded for their results.
+    if (loaded.isNotEmpty) {
+      final plugins = _plugins;
+      for (final id in loaded) {
+        plugins.releaseIfNotInstalled(id);
+      }
+    }
     _search.dispose();
     _field.dispose();
     super.dispose();
@@ -146,18 +183,72 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           onSubmitted: (q) => _start(q),
         ),
       ),
-      body: _noSources
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Text('No sources installed.\n\nAdd a plugin repository and install sources under Browse.', textAlign: TextAlign.center),
-                  const SizedBox(height: 12),
-                  FilledButton(onPressed: () => context.go('/browse'), child: const Text('Browse')),
-                ]),
+      body: ListenableBuilder(
+        listenable: Listenable.merge([_search, _uninstalled]),
+        builder: (context, _) => _results(context, inLibrary),
+      ),
+    );
+  }
+
+  Widget _uninstalledPanel(BuildContext context) {
+    final u = _uninstalled;
+    final text = Theme.of(context).textTheme;
+    final available = ref.watch(availablePluginsProvider);
+    final blocked = ref.watch(blockedSourcesProvider).value ?? <String>{};
+    final installedIds = {for (final p in ref.watch(installedPluginsProvider).value ?? <InstalledPluginRow>[]) p.pluginId};
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text("Can't find it?", style: text.titleSmall),
+        const SizedBox(height: 4),
+        Text('Search sources you haven\'t installed. Nothing is installed until you add a novel.', style: text.bodySmall),
+        const SizedBox(height: 8),
+        available.when(
+          loading: () => const LinearProgressIndicator(),
+          error: (e, _) => Text('Could not load the source lists: ${describeError(e)}', style: text.bodySmall),
+          data: (all) {
+            final langs = languagesOf(all);
+            if (langs.isEmpty) return Text('Add a plugin repository under Browse to search more sources.', style: text.bodySmall);
+            final lang = _lang ?? (langs.contains('English') ? 'English' : langs.first);
+            final targets = searchableUninstalled(all, lang: lang, installedIds: installedIds, blocked: blocked);
+            return Row(children: [
+              DropdownButton<String>(
+                value: lang,
+                onChanged: u.running ? null : (v) => setState(() => _lang = v),
+                items: [for (final l in langs) DropdownMenuItem(value: l, child: Text(l))],
               ),
-            )
-          : ListenableBuilder(listenable: _search, builder: (context, _) => _results(context, inLibrary)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: u.running
+                    ? OutlinedButton(onPressed: u.cancel, child: const Text('Stop'))
+                    : FilledButton.icon(
+                        icon: const Icon(Icons.travel_explore),
+                        label: Text('Search ${targets.length} sources'),
+                        onPressed: targets.isEmpty ? null : () => u.run(_search.query, targets),
+                      ),
+              ),
+            ]);
+          },
+        ),
+        if (u.sources.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          if (u.running) const LinearProgressIndicator(),
+          Text(
+            '${u.running ? 'Searching' : 'Searched'} ${u.finished} of ${u.total} sources · ${u.withResults.length} with results'
+            '${u.failedCount > 0 ? ' · ${u.failedCount} failed' : ''}${u.skippedCount > 0 ? ' · ${u.skippedCount} skipped' : ''}',
+            style: text.bodySmall,
+          ),
+        ],
+        for (final r in u.withResults)
+          _SourceSection(
+            title: '${r.plugin.name} (not installed)',
+            iconUrl: r.plugin.iconUrl,
+            novels: r.novels,
+            inLibrary: const {},
+            onOpen: (n) => context.push(previewLocation,
+                extra: SourcePreviewArgs(plugin: r.plugin, path: n.path, name: n.name, cover: n.cover)),
+          ),
+      ]),
     );
   }
 
@@ -169,6 +260,15 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
     final empty = [for (final r in s.sources) if (r.state == SourceSearchState.done && r.novels.isEmpty) r];
     final text = Theme.of(context).textTheme;
     return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+      if (_noSources)
+        Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('No sources installed.\n\nAdd a plugin repository and install sources under Browse.', textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: () => context.go('/browse'), child: const Text('Browse')),
+          ]),
+        ),
       if (s.query.isNotEmpty)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
@@ -178,7 +278,15 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           ),
         ),
       if (s.searching) const LinearProgressIndicator(),
-      for (final r in withResults) _SourceSection(results: r, inLibrary: inLibrary),
+      for (final r in withResults)
+        _SourceSection(
+          title: r.plugin.name,
+          iconUrl: r.plugin.iconUrl,
+          novels: r.novels,
+          inLibrary: inLibrary,
+          pluginId: r.plugin.pluginId,
+          onOpen: (n) => context.push(novelLocation(r.plugin.pluginId, n.path)),
+        ),
       for (final r in loading)
         ListTile(
           dense: true,
@@ -203,26 +311,36 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: Text('No results in: ${empty.map((e) => e.plugin.name).join(', ')}', style: text.bodySmall),
         ),
+      if (s.query.isNotEmpty && !s.searching) _uninstalledPanel(context),
     ]);
   }
 }
 
 class _SourceSection extends StatelessWidget {
-  const _SourceSection({required this.results, required this.inLibrary});
-  final SourceResults results;
+  const _SourceSection({
+    required this.title,
+    required this.iconUrl,
+    required this.novels,
+    required this.inLibrary,
+    required this.onOpen,
+    this.pluginId,
+  });
+  final String title;
+  final String? iconUrl;
+  final List<NovelItem> novels;
   final Set<String> inLibrary;
+  final String? pluginId;
+  final void Function(NovelItem novel) onOpen;
 
   @override
   Widget build(BuildContext context) {
-    final p = results.plugin;
-    final novels = results.novels;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
         child: Row(children: [
-          SizedBox.square(dimension: 24, child: Cover(url: p.iconUrl)),
+          SizedBox.square(dimension: 24, child: Cover(url: iconUrl)),
           const SizedBox(width: 8),
-          Expanded(child: Text(p.name, style: Theme.of(context).textTheme.titleSmall, overflow: TextOverflow.ellipsis)),
+          Expanded(child: Text(title, style: Theme.of(context).textTheme.titleSmall, overflow: TextOverflow.ellipsis)),
           Text('${novels.length} result${novels.length == 1 ? '' : 's'}', style: Theme.of(context).textTheme.bodySmall),
         ]),
       ),
@@ -236,9 +354,9 @@ class _SourceSection extends StatelessWidget {
               width: 104,
               child: NovelTile(
                 title: n.name,
-                badge: inLibrary.contains('${p.pluginId}|${n.path}') ? 'In library' : null,
-                cover: Cover(url: n.cover, pluginId: p.pluginId),
-                onTap: () => context.push(novelLocation(p.pluginId, n.path)),
+                badge: pluginId != null && inLibrary.contains('$pluginId|${n.path}') ? 'In library' : null,
+                cover: Cover(url: n.cover, pluginId: pluginId),
+                onTap: () => onOpen(n),
               ),
             ),
           ],

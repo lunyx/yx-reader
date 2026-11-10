@@ -143,6 +143,10 @@ abstract interface class PluginHost {
 - **Cancellation:** callers can abandon a call; the result is discarded. Network-level cancellation can come later.
 - **Worker crashes:** if the worker isolate dies, pending calls fail with `PluginCrashed`. The next call respawns it and reloads the plugin from persisted state.
 
+## Trust model
+
+Plugins are code from the repositories the user adds, run in the QuickJS sandbox (no files, database or other plugins) with only the app's HTTP bridge. The bridge doesn't restrict hosts, and requests carry the cookies stored for the requested URL, including logins made in the in-app web view. So a malicious plugin could read a logged-in page of another site. This is a known limitation, accepted for now (user, Nov 10 2026: the sites involved hold little of value, and the user picks the repositories). The fix, if it's ever needed: attach cookies only to the plugin's declared site and its subdomains (ignoring `www.`), logging requests sent without them. Searching sources that aren't installed (see the [roadmap](../roadmap.md)) loads plugins from every added repository, which widens exposure a little but not beyond what installing them would.
+
 ## Package layout
 
 A pub workspace (one repo, several packages):

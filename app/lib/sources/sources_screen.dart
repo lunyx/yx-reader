@@ -6,6 +6,7 @@ import 'package:storage/storage.dart';
 import '../core/app_log.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
+import 'blocked_sources.dart';
 import 'plugin_manager.dart';
 
 final installedPluginsProvider = StreamProvider<List<InstalledPluginRow>>(
@@ -116,8 +117,9 @@ class _AvailableState extends ConsumerState<_Available> {
       error: (e, _) => ErrorRetry(error: e, onRetry: () => ref.invalidate(availablePluginsProvider)),
       data: (all) {
         final q = _query.toLowerCase();
-        final list = all.where((p) => q.isEmpty || p.name.toLowerCase().contains(q) || p.lang.toLowerCase().contains(q)).toList()
-          ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        final blocked = ref.watch(blockedSourcesProvider).value ?? <String>{};
+        final list = orderAvailable(
+            all.where((p) => q.isEmpty || p.name.toLowerCase().contains(q) || p.lang.toLowerCase().contains(q)).toList(), blocked);
         return Column(children: [
           Padding(
             padding: const EdgeInsets.all(8),
@@ -135,14 +137,34 @@ class _AvailableState extends ConsumerState<_Available> {
                   final p = list[i];
                   final have = installed[p.id];
                   final hasUpdate = have != null && have.version != p.version;
+                  if (blocked.contains(p.id)) {
+                    // Hidden by the user: grayed, last, and out of the search of uninstalled sources.
+                    return Opacity(
+                      opacity: 0.5,
+                      child: ListTile(
+                        leading: SizedBox.square(dimension: 40, child: Cover(url: p.iconUrl)),
+                        title: Text(p.name),
+                        subtitle: Text('${p.lang} · ${p.version} · hidden'),
+                        trailing: TextButton(onPressed: () => setSourceBlocked(ref, p.id, false), child: const Text('Restore')),
+                      ),
+                    );
+                  }
                   return ListTile(
                     leading: SizedBox.square(dimension: 40, child: Cover(url: p.iconUrl)),
                     title: Text(p.name),
                     subtitle: Text('${p.lang} · ${p.version}${hasUpdate ? ' (installed ${have.version})' : ''}'),
+                    onLongPress: have == null ? () => setSourceBlocked(ref, p.id, true) : null,
                     trailing: _busy.contains(p.id)
                         ? const SizedBox.square(dimension: 24, child: CircularProgressIndicator(strokeWidth: 2))
                         : have == null
-                            ? IconButton(icon: const Icon(Icons.download), tooltip: 'Install', onPressed: () => _install(p))
+                            ? Row(mainAxisSize: MainAxisSize.min, children: [
+                                PopupMenuButton<String>(
+                                  tooltip: 'More',
+                                  onSelected: (_) => setSourceBlocked(ref, p.id, true),
+                                  itemBuilder: (_) => const [PopupMenuItem(value: 'hide', child: Text('Hide this source'))],
+                                ),
+                                IconButton(icon: const Icon(Icons.download), tooltip: 'Install', onPressed: () => _install(p)),
+                              ])
                             : hasUpdate
                                 ? IconButton(icon: const Icon(Icons.update), tooltip: 'Update', onPressed: () => _install(p))
                                 : const Icon(Icons.check),
