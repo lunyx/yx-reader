@@ -6,8 +6,8 @@ import '../core/app_info.dart';
 import '../core/services.dart';
 import 'app_settings.dart';
 
-/// Choices for the gap between launch updates, in minutes.
-const _launchGaps = [30, 60, 180, 360, 720, 1440];
+/// Choices for how often to check automatically, in hours (0: off).
+const _intervals = [0, 1, 3, 6, 12, 24];
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -49,21 +49,15 @@ class SettingsScreen extends ConsumerWidget {
           onTap: () => context.push('/settings/storage'),
         ),
         const _Section('Library updates'),
-        SwitchListTile(
-          title: const Text('Update on launch'),
-          subtitle: const Text('Checks for new chapters shortly after the app starts'),
-          value: updates.onLaunch,
-          onChanged: (v) => saveUpdateSettings(ref, updates.copyWith(onLaunch: v)),
-        ),
         ListTile(
-          enabled: updates.onLaunch,
-          title: const Text('Not again within'),
-          subtitle: const Text('After a check, starting the app again within this time doesn\'t check again'),
+          title: const Text('Check for new chapters automatically'),
+          subtitle: const Text('When you open the app or come back to it, if the last check is older than this'),
           trailing: DropdownButton<int>(
-            value: _launchGaps.contains(updates.launchGapMinutes) ? updates.launchGapMinutes : 60,
-            onChanged: updates.onLaunch ? (m) => saveUpdateSettings(ref, updates.copyWith(launchGapMinutes: m)) : null,
+            value: _intervals.contains(updates.intervalHours) ? updates.intervalHours : 0,
+            onChanged: (h) => saveUpdateSettings(ref, updates.copyWith(intervalHours: h)),
             items: [
-              for (final m in _launchGaps) DropdownMenuItem(value: m, child: Text(m < 60 ? '$m min' : '${m ~/ 60} h')),
+              for (final h in _intervals)
+                DropdownMenuItem(value: h, child: Text(h == 0 ? 'Off' : (h == 1 ? 'Every hour' : 'Every $h hours'))),
             ],
           ),
         ),

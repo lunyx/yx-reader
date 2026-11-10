@@ -32,7 +32,10 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
   void initState() {
     super.initState();
     // Pooled connections may have died while the app was suspended.
-    _lifecycle = AppLifecycleListener(onResume: () => ref.read(servicesProvider).http.resetConnections());
+    _lifecycle = AppLifecycleListener(onResume: () {
+      ref.read(servicesProvider).http.resetConnections();
+      _scheduleAutoUpdate(const Duration(seconds: 3));
+    });
     // Tapped notifications open their screen (e.g. the novel being downloaded).
     final keepAlive = ref.read(servicesProvider).keepAlive;
     _openSub = keepAlive.openRequests.listen(_openRoute);
@@ -63,13 +66,9 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
             : null,
       ));
     });
-    // Update on launch (if enabled): a moment after start, so the first screen isn't competing.
-    _launchUpdate = Timer(const Duration(seconds: 8), () async {
-      if (!mounted) return;
-      final services = ref.read(servicesProvider);
-      final settings = await services.db.settingsDao.getSetting(updateSettingsKey);
-      await services.updater.runOnLaunch(UpdateSettings.fromJson(settings));
-    });
+    // The automatic check (if enabled and due): a moment after start, so the
+    // first screen isn't competing, and when the app comes back to the front.
+    _scheduleAutoUpdate(const Duration(seconds: 8));
     _sub = ref.read(servicesProvider).challenges.listen((c) {
       if (DateTime.now().difference(_lastShown) < const Duration(seconds: 10)) return;
       _lastShown = DateTime.now();
@@ -99,6 +98,16 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
   /// Library, then the screen. What was open before is discarded, as Android
   /// apps do for notifications, so Back goes to the Library (and then leaves
   /// the app) rather than to an unrelated screen.
+  void _scheduleAutoUpdate(Duration delay) {
+    if (_launchUpdate?.isActive ?? false) return;
+    _launchUpdate = Timer(delay, () async {
+      if (!mounted) return;
+      final services = ref.read(servicesProvider);
+      final settings = await services.db.settingsDao.getSetting(updateSettingsKey);
+      await services.updater.runIfDue(UpdateSettings.fromJson(settings));
+    });
+  }
+
   void _openRoute(String route) {
     if (!mounted) return;
     final router = ref.read(routerProvider);

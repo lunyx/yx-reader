@@ -141,7 +141,13 @@ void main() {
     await settle(3);
     expect(find.textContaining('Nothing in your library matches "dragon"'), findsOneWidget);
     await tester.tap(find.text('Search all sources'));
-    await settle(14);
+    // Wait for every source to answer (loading the plugins takes a moment, longer when tests run together).
+    final done = find.textContaining('sources have results');
+    for (var i = 0; i < 100 && done.evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await settle(3);
 
     // Every installed source was asked; results by source.
     expect(find.text('Source A'), findsOneWidget);

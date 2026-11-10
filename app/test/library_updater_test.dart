@@ -108,7 +108,7 @@ void main() {
     u.dispose();
   });
 
-  test('a second run while one is running does nothing; launch updates wait an hour between runs and need the setting', () async {
+  test('a second run while one is running does nothing; the automatic check runs only when enabled and due', () async {
     await addNovel('A', 'a1');
     var calls = 0;
     final gate = Completer<void>();
@@ -124,15 +124,18 @@ void main() {
     await first;
     expect(calls, 1);
 
-    await u.runOnLaunch(const UpdateSettings(onLaunch: false));
-    expect(calls, 1, reason: 'the setting is off');
-    await u.runOnLaunch(const UpdateSettings(onLaunch: true));
-    expect(calls, 1, reason: 'ran a moment ago');
+    await u.runIfDue(const UpdateSettings());
+    expect(calls, 1, reason: 'automatic checks are off');
+    await u.runIfDue(const UpdateSettings(intervalHours: 6));
+    expect(calls, 1, reason: 'the last check was a moment ago');
     clock = clock.add(const Duration(hours: 2));
-    await u.runOnLaunch(const UpdateSettings(onLaunch: true, launchGapMinutes: 6 * 60));
-    expect(calls, 1, reason: 'the gap is configurable: 6 hours is not over yet');
-    await u.runOnLaunch(const UpdateSettings(onLaunch: true));
-    expect(calls, 2, reason: 'the default gap is an hour');
+    await u.runIfDue(const UpdateSettings(intervalHours: 6));
+    expect(calls, 1, reason: 'every 6 hours: not due yet');
+    await u.runIfDue(const UpdateSettings(intervalHours: 1));
+    expect(calls, 2, reason: 'every hour: due after 2 hours');
+    clock = clock.add(const Duration(hours: 7));
+    await u.runIfDue(const UpdateSettings(intervalHours: 6));
+    expect(calls, 3, reason: 'and every 6 hours is due 7 hours later');
     u.dispose();
   });
 }

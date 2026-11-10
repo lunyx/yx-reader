@@ -76,12 +76,13 @@ class LibraryUpdater extends ChangeNotifier {
     return v is int ? DateTime.fromMillisecondsSinceEpoch(v) : null;
   }
 
-  /// Update on launch, at most once per [UpdateSettings.launchGap], so
-  /// restarting the app doesn't hit every site again.
-  Future<void> runOnLaunch(UpdateSettings settings) async {
-    if (!settings.onLaunch || _running) return;
+  /// The automatic check: runs if enabled and the last check is older than
+  /// [UpdateSettings.interval] (or there was none). Called when the app
+  /// starts and when it comes back to the front.
+  Future<void> runIfDue(UpdateSettings settings) async {
+    if (!settings.automatic || _running) return;
     final last = await lastRun();
-    if (last != null && _now().difference(last) < settings.launchGap) return;
+    if (last != null && _now().difference(last) < settings.interval) return;
     await run(settings);
   }
 

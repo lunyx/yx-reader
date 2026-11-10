@@ -219,14 +219,14 @@ Future<void> saveThemeMode(WidgetRef ref, AppThemeMode m) =>
 
 /// How library updates behave.
 class UpdateSettings {
-  const UpdateSettings({this.onLaunch = false, this.skipCompleted = true, this.skipNotStarted = false, this.launchGapMinutes = 60});
+  const UpdateSettings({this.intervalHours = 0, this.skipCompleted = true, this.skipNotStarted = false});
 
-  /// Check the library shortly after the app starts.
-  final bool onLaunch;
-
-  /// ...but not again within this many minutes of the last check.
-  final int launchGapMinutes;
-  Duration get launchGap => Duration(minutes: launchGapMinutes);
+  /// Check for new chapters automatically every this many hours (0: off):
+  /// when the app starts or comes back to the front and the last check is
+  /// older than that.
+  final int intervalHours;
+  bool get automatic => intervalHours > 0;
+  Duration get interval => Duration(hours: intervalHours);
 
   /// Don't check novels whose source says they're finished.
   final bool skipCompleted;
@@ -234,22 +234,19 @@ class UpdateSettings {
   /// Don't check novels you haven't started reading.
   final bool skipNotStarted;
 
-  UpdateSettings copyWith({bool? onLaunch, bool? skipCompleted, bool? skipNotStarted, int? launchGapMinutes}) => UpdateSettings(
-        launchGapMinutes: launchGapMinutes ?? this.launchGapMinutes,
-        onLaunch: onLaunch ?? this.onLaunch,
+  UpdateSettings copyWith({int? intervalHours, bool? skipCompleted, bool? skipNotStarted}) => UpdateSettings(
+        intervalHours: intervalHours ?? this.intervalHours,
         skipCompleted: skipCompleted ?? this.skipCompleted,
         skipNotStarted: skipNotStarted ?? this.skipNotStarted,
       );
 
-  Map<String, Object?> toJson() =>
-      {'onLaunch': onLaunch, 'skipCompleted': skipCompleted, 'skipNotStarted': skipNotStarted, 'launchGapMinutes': launchGapMinutes};
+  Map<String, Object?> toJson() => {'intervalHours': intervalHours, 'skipCompleted': skipCompleted, 'skipNotStarted': skipNotStarted};
 
   static UpdateSettings fromJson(Object? json) {
     if (json is! Map) return const UpdateSettings();
     const d = UpdateSettings();
     return UpdateSettings(
-      launchGapMinutes: json['launchGapMinutes'] is int && (json['launchGapMinutes'] as int) >= 0 ? json['launchGapMinutes'] as int : d.launchGapMinutes,
-      onLaunch: json['onLaunch'] is bool ? json['onLaunch'] as bool : d.onLaunch,
+      intervalHours: json['intervalHours'] is int && (json['intervalHours'] as int) >= 0 ? json['intervalHours'] as int : d.intervalHours,
       skipCompleted: json['skipCompleted'] is bool ? json['skipCompleted'] as bool : d.skipCompleted,
       skipNotStarted: json['skipNotStarted'] is bool ? json['skipNotStarted'] as bool : d.skipNotStarted,
     );
