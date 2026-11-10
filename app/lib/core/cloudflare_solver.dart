@@ -57,7 +57,6 @@ String unwrapBrowserText(String page, {String? contentType}) {
 class CloudflareSolver {
   CloudflareSolver({
     required Future<String?> Function() baseUrl,
-    this.maxConcurrent = 3,
     this.connectTimeout = const Duration(milliseconds: 1500),
     this.requestTimeout = const Duration(seconds: 80),
     this.unreachableBackoff = const Duration(seconds: 60),
@@ -67,13 +66,9 @@ class CloudflareSolver {
 
   final Future<String?> Function() _baseUrl;
 
-  /// A solve runs a browser on the server: a few at a time, not dozens.
-  final int maxConcurrent;
   final Duration connectTimeout, requestTimeout, unreachableBackoff;
   final DateTime Function() _now;
 
-  var _running = 0;
-  final _waiting = <Completer<void>>[];
   DateTime? _unreachableUntil;
 
   static String? normalize(String? url) {
@@ -100,28 +95,23 @@ class CloudflareSolver {
     if (base == null) return null;
     final until = _unreachableUntil;
     if (until != null && _now().isBefore(until)) return null;
-    await _acquire();
-    try {
-      final reply = await _post(base, {'cmd': 'request.get', 'url': url.toString(), 'maxTimeout': 60000});
-      if (reply['status'] != 'ok') throw StateError('Solver: ${reply['message'] ?? 'no answer'}');
-      final solution = reply['solution'];
-      if (solution is! Map) throw StateError('Solver: no solution in the answer');
-      final headers = <String, String>{
-        for (final e in (solution['headers'] as Map? ?? const {}).entries) '${e.key}'.toLowerCase(): '${e.value}',
-      }..removeWhere((k, _) => const {'content-length', 'content-encoding', 'transfer-encoding'}.contains(k));
-      // The solver returns text; it can't carry an image or other file.
-      final type = (headers['content-type'] ?? '').toLowerCase();
-      if (RegExp(r'^(image|audio|video|font)/|application/(octet-stream|pdf|zip)').hasMatch(type)) return null;
-      final text = unwrapBrowserText('${solution['response'] ?? ''}', contentType: headers['content-type']);
-      return BridgeResponse(
-        status: (solution['status'] as num?)?.toInt() ?? 200,
-        url: '${solution['url'] ?? url}',
-        headers: headers,
-        body: Uint8List.fromList(utf8.encode(text)),
-      );
-    } finally {
-      _release();
-    }
+    final reply = await _post(base, {'cmd': 'request.get', 'url': url.toString(), 'maxTimeout': 60000});
+    if (reply['status'] != 'ok') throw StateError('Solver: ${reply['message'] ?? 'no answer'}');
+    final solution = reply['solution'];
+    if (solution is! Map) throw StateError('Solver: no solution in the answer');
+    final headers = <String, String>{
+      for (final e in (solution['headers'] as Map? ?? const {}).entries) '${e.key}'.toLowerCase(): '${e.value}',
+    }..removeWhere((k, _) => const {'content-length', 'content-encoding', 'transfer-encoding'}.contains(k));
+    // The solver returns text; it can't carry an image or other file.
+    final type = (headers['content-type'] ?? '').toLowerCase();
+    if (RegExp(r'^(image|audio|video|font)/|application/(octet-stream|pdf|zip)').hasMatch(type)) return null;
+    final text = unwrapBrowserText('${solution['response'] ?? ''}', contentType: headers['content-type']);
+    return BridgeResponse(
+      status: (solution['status'] as num?)?.toInt() ?? 200,
+      url: '${solution['url'] ?? url}',
+      headers: headers,
+      body: Uint8List.fromList(utf8.encode(text)),
+    );
   }
 
   /// "Byparr 3.0.4" when the server at [baseUrl] answers its health check.
@@ -168,24 +158,6 @@ class CloudflareSolver {
       throw StateError('Solver did not answer in time');
     } finally {
       client.close(force: true);
-    }
-  }
-
-  Future<void> _acquire() async {
-    if (_running < maxConcurrent) {
-      _running++;
-      return;
-    }
-    final c = Completer<void>();
-    _waiting.add(c);
-    await c.future; // the slot is handed over by _release
-  }
-
-  void _release() {
-    if (_waiting.isNotEmpty) {
-      _waiting.removeAt(0).complete();
-    } else {
-      _running--;
     }
   }
 }

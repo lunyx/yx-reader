@@ -57,8 +57,8 @@ void main() {
   setUp(() async => byparr = await FakeByparr.start());
   tearDown(() => byparr.close());
 
-  CloudflareSolver solver({String? url, int max = 3, DateTime Function()? now}) =>
-      CloudflareSolver(baseUrl: () async => url ?? byparr.url, maxConcurrent: max, now: now, requestTimeout: const Duration(seconds: 5));
+  CloudflareSolver solver({String? url, DateTime Function()? now}) =>
+      CloudflareSolver(baseUrl: () async => url ?? byparr.url, now: now, requestTimeout: const Duration(seconds: 5));
 
   test('unwrapBrowserText: a viewer page around JSON or text becomes the original text; real HTML is left alone', () {
     const wrapped = '<html><head><link rel="stylesheet" href="x.css"></head><body><pre>{\n  "a": "&lt;b&gt; &amp; c"\n}</pre></body></html>';
@@ -111,13 +111,12 @@ void main() {
     await expectLater(s.solve(Uri.parse('https://x/')), throwsA(isA<StateError>()), reason: 'tried again after the backoff');
   });
 
-  test('at most the allowed number of solves run at once; the rest wait their turn', () async {
+  test('solves are not limited: several run at once', () async {
     byparr.delay = const Duration(milliseconds: 150);
-    final s = solver(max: 2);
+    final s = solver();
     final results = await Future.wait([for (var i = 0; i < 6; i++) s.solve(Uri.parse('https://x/$i'))]);
     expect(results.every((r) => r != null), isTrue);
-    expect(byparr.peak, 2);
-    expect(byparr.calls, 6);
+    expect(byparr.peak, greaterThan(3), reason: 'no cap of our own');
   });
 
   test('the test button: the version of a Byparr server, a clear error otherwise', () async {
