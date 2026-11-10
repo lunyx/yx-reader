@@ -622,15 +622,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
 
 /// Inline style of a run; note markers are small, bold and dotted-underlined
 /// so they read as tappable.
-TextStyle _runStyle(TextRun r, TextStyle base) => TextStyle(
+TextStyle _runStyle(TextRun r, TextStyle base, {Color? noteColor}) => TextStyle(
       fontWeight: r.bold || r.noteId != null ? FontWeight.bold : null,
       fontStyle: r.italic ? FontStyle.italic : null,
+      color: r.noteId != null ? noteColor : null,
       decoration: TextDecoration.combine([
         if (r.underline || r.noteId != null) TextDecoration.underline,
         if (r.strike) TextDecoration.lineThrough,
       ]),
       decorationStyle: r.noteId != null ? TextDecorationStyle.dotted : null,
-      fontSize: r.sup || r.sub || r.noteId != null ? base.fontSize! * 0.75 : null,
+      decorationColor: r.noteId != null ? noteColor : null,
+      fontSize: r.sup || r.sub || r.noteId != null ? base.fontSize! * 0.8 : null,
       fontFeatures: [if (r.sup) const FontFeature.superscripts(), if (r.sub) const FontFeature.subscripts()],
     );
 
@@ -769,7 +771,7 @@ class _BlockViewState extends State<_BlockView> {
                 for (final r in b.runs)
                   TextSpan(
                     text: r.text,
-                    style: _runStyle(r, widget.style),
+                    style: _runStyle(r, widget.style, noteColor: widget.settings.noteMarkerColor),
                     recognizer: r.noteId != null && widget.onNote != null ? _tapNote(r.noteId!) : null,
                   ),
               ],

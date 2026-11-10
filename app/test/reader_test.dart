@@ -148,6 +148,18 @@ void main() {
     await pumpReader(tester, '/c/0');
     final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels;
 
+    // The marker is drawn in the note color (automatic: a blue that suits the background).
+    TextSpan? marker;
+    for (final rt in tester.widgetList<RichText>(find.byType(RichText))) {
+      rt.text.visitChildren((span) {
+        if (span is TextSpan && span.text == '[1]') marker = span;
+        return marker == null;
+      });
+    }
+    const settings = ReaderSettings();
+    expect(marker?.style?.color, settings.noteMarkerColor);
+    expect(marker?.style?.color, isNot(settings.text));
+
     await tester.tapOnText(find.textRange.ofSubstring('[1]'));
     await settle(tester, 3);
     expect(find.text('Note'), findsOneWidget);

@@ -17,6 +17,21 @@ void main() {
     expect(legacy.fontSize, 20);
   });
 
+  test('note markers: automatic color stands out on every preset; custom color saves and resets', () {
+    for (final t in ReaderTheme.values) {
+      final c = autoNoteColor(t.background, t.text);
+      expect(contrastRatio(c, t.background), greaterThanOrEqualTo(3), reason: t.label);
+      expect(c, isNot(t.text), reason: '${t.label}: a different color from the text');
+    }
+    const custom = ReaderSettings(noteColor: Color(0xFFFF8800));
+    expect(ReaderSettings.fromJson(custom.toJson()).noteColor, const Color(0xFFFF8800));
+    expect(custom.noteMarkerColor, const Color(0xFFFF8800));
+    final auto = custom.copyWith(automaticNoteColor: true);
+    expect(auto.noteColor, isNull);
+    expect(auto.noteMarkerColor, autoNoteColor(auto.background, auto.text));
+    expect(ReaderSettings.fromJson(auto.toJson()).noteColor, isNull);
+  });
+
   test('contrast ratio', () {
     expect(contrastRatio(Colors.black, Colors.white), closeTo(21, 0.01));
     expect(contrastRatio(ReaderTheme.dark.background, ReaderTheme.dark.text), greaterThan(4.5));
