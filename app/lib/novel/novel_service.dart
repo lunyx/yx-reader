@@ -6,6 +6,11 @@ import 'package:storage/storage.dart';
 
 import '../sources/plugin_manager.dart';
 
+/// A chapter the account can't read yet: plugins mark these with 🔒 in the
+/// name (Wuxia World, and a common LNReader plugin convention). Fetching one
+/// gives a preview, which must not be saved as the chapter.
+bool isLockedChapter(String name) => name.contains('🔒');
+
 /// Fetching novels and chapters from plugins into the database and the
 /// download store.
 class NovelService {
@@ -17,6 +22,9 @@ class NovelService {
 
   /// Called after a chapter is saved as read (the storage limit is enforced there).
   void Function()? onSavedAsRead;
+
+  /// Notable events for the app log.
+  void Function(String message)? onLog;
 
   PluginHost get _host => plugins.host;
 
@@ -46,6 +54,10 @@ class NovelService {
       ];
     }
     if (!meta.hasParsePage) chapters = sideStoriesLast(chapters);
+    final existing = await db.libraryDao.novelBySource(pluginId, path);
+    final wasLocked = existing == null
+        ? const <String>{}
+        : {for (final c in await db.libraryDao.watchChapters(existing.id).first) if (isLockedChapter(c.chapter.name)) c.chapter.path};
     final id = await db.libraryDao.upsertNovel(NovelInput(
       pluginId: pluginId,
       path: path,
@@ -70,6 +82,15 @@ class NovelService {
           scanlator: chapters[i].scanlator,
         ),
     ]);
+    // Chapters unlocked since the last fetch: a saved copy is only the preview.
+    final unlocked = [
+      for (final c in chapters)
+        if (wasLocked.contains(c.path) && !isLockedChapter(c.name)) c.path,
+    ];
+    if (unlocked.isNotEmpty) {
+      final dropped = await deleteDownloads(id, unlocked);
+      if (dropped > 0) onLog?.call('Deleted $dropped saved previews of chapters now unlocked');
+    }
     return id;
   }
 
@@ -134,7 +155,7 @@ class NovelService {
     }
     await plugins.ensureLoaded(novel.pluginId);
     final html = await _host.parseChapter(novel.pluginId, chapterPath);
-    if (saveAsRead) {
+    if (saveAsRead && !await _locked(novel.id, chapterPath)) {
       await saveChapter(novel.id, chapterPath, html, DownloadOrigin.read);
       onSavedAsRead?.call();
     }
@@ -150,10 +171,26 @@ class NovelService {
       if (stored.origin != DownloadOrigin.manual) await db.downloadsDao.markManual(novel.id, [chapterPath]);
       return false;
     }
+    if (await _locked(novel.id, chapterPath)) throw StateError('Locked chapter: only a preview is available');
     await plugins.ensureLoaded(novel.pluginId);
     final html = await _host.parseChapter(novel.pluginId, chapterPath);
     await saveChapter(novel.id, chapterPath, html, DownloadOrigin.manual);
     return true;
+  }
+
+  /// Fetches a chapter again and replaces the saved copy (e.g. it was edited
+  /// on the site, or saved while locked). Keeps it a download if it was one.
+  Future<void> downloadAgain(NovelRow novel, String chapterPath) async {
+    if (await _locked(novel.id, chapterPath)) throw StateError('Locked chapter: only a preview is available');
+    final old = await db.downloadsDao.downloadOf(novel.id, chapterPath);
+    await plugins.ensureLoaded(novel.pluginId);
+    final html = await _host.parseChapter(novel.pluginId, chapterPath);
+    await saveChapter(novel.id, chapterPath, html, old?.origin ?? DownloadOrigin.manual);
+  }
+
+  Future<bool> _locked(String novelId, String chapterPath) async {
+    final c = await db.libraryDao.chapterOf(novelId, chapterPath);
+    return c != null && isLockedChapter(c.name);
   }
 
   /// Deletes downloaded chapters (all of the novel's when [chapterPaths] is

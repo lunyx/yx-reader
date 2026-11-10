@@ -11,6 +11,7 @@ import '../core/services.dart';
 import '../core/widgets.dart';
 import '../router.dart';
 import 'download_queue.dart';
+import 'novel_service.dart' show isLockedChapter;
 
 final _novelProvider = StreamProvider.family<NovelRow?, String>(
     (ref, id) => ref.watch(servicesProvider).db.libraryDao.watchNovel(id));
@@ -172,7 +173,10 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                   PopupMenuItem(value: _Download.delete, child: Text('Delete downloads')),
                 ],
               ),
-              if (_refreshing) const Padding(padding: EdgeInsets.all(16), child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+              // Refresh from anywhere in the list, without scrolling to the top.
+              _refreshing
+                  ? const Padding(padding: EdgeInsets.all(14), child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)))
+                  : IconButton(icon: const Icon(Icons.refresh), tooltip: 'Refresh chapters', onPressed: _refresh),
               IconButton(
                 icon: const Icon(Icons.public),
                 tooltip: 'Open in browser',
@@ -254,10 +258,19 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
           ListTile(leading: const Icon(Icons.check), title: Text(c.read ? 'Mark unread' : 'Mark read'), onTap: () => Navigator.pop(c2, 'read')),
           ListTile(leading: const Icon(Icons.done_all), title: const Text('Mark previous as read'), onTap: () => Navigator.pop(c2, 'previous')),
           ListTile(leading: const Icon(Icons.bookmark_outline), title: Text(c.bookmarked ? 'Remove bookmark' : 'Bookmark'), onTap: () => Navigator.pop(c2, 'bookmark')),
-          if (c.downloaded)
-            ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Delete download'), onTap: () => Navigator.pop(c2, 'delete'))
+          if (isLockedChapter(c.chapter.name))
+            ListTile(
+              enabled: false,
+              leading: const Icon(Icons.lock_outline),
+              title: const Text('Locked'),
+              subtitle: const Text('Unlock it on the site, then refresh the chapter list'),
+            )
+          else if (!c.downloaded)
+            ListTile(leading: const Icon(Icons.download_outlined), title: const Text('Download'), onTap: () => Navigator.pop(c2, 'download'))
           else
-            ListTile(leading: const Icon(Icons.download_outlined), title: const Text('Download'), onTap: () => Navigator.pop(c2, 'download')),
+            ListTile(leading: const Icon(Icons.refresh), title: const Text('Download again'), onTap: () => Navigator.pop(c2, 'again')),
+          if (c.downloaded)
+            ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Delete download'), onTap: () => Navigator.pop(c2, 'delete')),
         ]),
       ),
     );
@@ -273,6 +286,19 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
         if (novel != null) ref.read(servicesProvider).downloads.enqueue(novel, [c.chapter.path]);
       case 'delete':
         await ref.read(servicesProvider).novels.deleteDownloads(novelId, [c.chapter.path]);
+      case 'again':
+        if (!context.mounted) return;
+        final services = ref.read(servicesProvider);
+        final messenger = ScaffoldMessenger.of(context);
+        final novel = await lib.novelById(novelId);
+        if (novel == null) return;
+        try {
+          await services.novels.downloadAgain(novel, c.chapter.path);
+          messenger.showSnackBar(SnackBar(content: Text('Downloaded ${c.chapter.name} again')));
+        } catch (e, st) {
+          services.log.error(LogSource.plugin, 'Downloading ${c.chapter.path} again failed', error: e, stack: st);
+          messenger.showSnackBar(SnackBar(content: Text(describeError(e))));
+        }
     }
   }
 
@@ -307,10 +333,11 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
       if (count == null) return;
     }
     final from = await services.db.libraryDao.continueChapter(novel.id);
-    final paths = downloadSelection(chapters, all: choice == _Download.all, count: count, fromPath: from);
-    if (paths.isEmpty) return say('Nothing to download');
+    final (:paths, :locked) = downloadSelection(chapters, all: choice == _Download.all, count: count, fromPath: from);
+    final skipped = locked == 0 ? '' : ' · $locked locked skipped';
+    if (paths.isEmpty) return say(locked == 0 ? 'Nothing to download' : 'Nothing to download$skipped');
     final added = services.downloads.enqueue(novel, paths);
-    say(added == 0 ? 'Already queued' : 'Downloading $added chapter${added == 1 ? '' : 's'}');
+    say(added == 0 ? 'Already queued$skipped' : 'Downloading $added chapter${added == 1 ? '' : 's'}$skipped');
   }
 
   Future<int?> _askCount() async {
@@ -535,16 +562,23 @@ enum _Download { next1, next5, next10, custom, unread, all, delete }
 /// [all]: every chapter. Otherwise unread chapters only; with [count], the
 /// next [count] starting at [fromPath] (the furthest chapter reached), or at
 /// the start if the novel hasn't been read.
-List<String> downloadSelection(List<ChapterWithState> chapters, {bool all = false, int? count, String? fromPath}) {
+({List<String> paths, int locked}) downloadSelection(List<ChapterWithState> chapters,
+    {bool all = false, int? count, String? fromPath}) {
   var start = fromPath == null ? 0 : chapters.indexWhere((c) => c.chapter.path == fromPath);
   if (start < 0 || all || count == null) start = 0;
   final picked = <String>[];
+  var locked = 0;
   for (final c in chapters.skip(start)) {
     if (c.downloaded || (!all && c.read)) continue;
-    picked.add(c.chapter.path);
-    if (count != null && picked.length >= count) break;
+    // Locked chapters count toward "next N" but can't be downloaded (only a preview).
+    if (isLockedChapter(c.chapter.name)) {
+      locked++;
+    } else {
+      picked.add(c.chapter.path);
+    }
+    if (count != null && picked.length + locked >= count) break;
   }
-  return picked;
+  return (paths: picked, locked: locked);
 }
 
 class _DownloadProgress extends ConsumerWidget {

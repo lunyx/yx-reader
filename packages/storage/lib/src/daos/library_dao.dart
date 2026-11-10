@@ -115,6 +115,10 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
             ], mode: InsertMode.insertOrReplace));
       });
 
+  /// One cached chapter, or null if it's not in the stored list.
+  Future<ChapterRow?> chapterOf(String novelId, String path) =>
+      (select(chapter)..where((c) => c.novelId.equals(novelId) & c.path.equals(path))).getSingleOrNull();
+
   /// Chapters in source order, with reading state and download status.
   Stream<List<ChapterWithState>> watchChapters(String novelId) {
     final query = select(chapter).join([

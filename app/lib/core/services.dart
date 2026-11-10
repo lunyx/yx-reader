@@ -117,6 +117,7 @@ class AppServices {
     await covers.warm();
     final storage = StorageManager(db: db, novels: novels, covers: covers, databaseFile: databaseFile, log: appLog);
     novels.onSavedAsRead = storage.noteSaved;
+    novels.onLog = (m) => appLog.info(LogSource.app, m);
     if ((await db.sourcesDao.watchRepositories().first).isEmpty) {
       await db.sourcesDao.addRepository(PluginManager.officialRepository);
     }
