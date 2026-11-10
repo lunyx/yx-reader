@@ -23,7 +23,10 @@ class NovelService {
   /// The stored novel for a source path, fetching it first if it's new.
   Future<String> openNovel(String pluginId, String path) async {
     final existing = await db.libraryDao.novelBySource(pluginId, path);
-    if (existing != null) return existing.id;
+    if (existing != null) {
+      await orderStoredChapters(existing.id);
+      return existing.id;
+    }
     return refreshNovel(pluginId, path);
   }
 
@@ -86,6 +89,36 @@ class NovelService {
   static final _sideGroup = RegExp(
       r'\b(side[\s-]*stor(y|ies)|extras?|specials?|bonus(es)?|after\s*words?|omake|gaidens?|illustrations?)\b',
       caseSensitive: false);
+
+  /// Applies the side-stories-last order to a stored chapter list (lists
+  /// saved before the rule existed), locally; a no-op when already in order.
+  Future<void> orderStoredChapters(String novelId) async {
+    final rows = await db.libraryDao.watchChapters(novelId).first;
+    final side = <ChapterRow>[], main = <ChapterRow>[];
+    var outOfOrder = false;
+    for (final c in rows) {
+      if (_sideGroup.hasMatch(c.chapter.page)) {
+        side.add(c.chapter);
+      } else {
+        if (side.isNotEmpty) outOfOrder = true; // a main chapter after a side story
+        main.add(c.chapter);
+      }
+    }
+    if (!outOfOrder || main.isEmpty) return;
+    final ordered = [...main, ...side];
+    await db.libraryDao.replaceChapters(novelId, [
+      for (var i = 0; i < ordered.length; i++)
+        ChapterInput(
+          path: ordered[i].path,
+          name: ordered[i].name,
+          position: i,
+          number: ordered[i].number,
+          page: ordered[i].page,
+          releaseTime: ordered[i].releaseTime,
+          scanlator: ordered[i].scanlator,
+        ),
+    ]);
+  }
 
   static ChapterItem _withPage(ChapterItem c, String page) => ChapterItem(
       name: c.name, path: c.path, chapterNumber: c.chapterNumber, releaseTime: c.releaseTime, page: page, scanlator: c.scanlator);
