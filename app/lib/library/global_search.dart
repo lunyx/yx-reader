@@ -253,7 +253,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           ),
         // Failed sources, with the error: check the site in the browser, retry, or hide a source that is out of date.
         for (final r in u.failed.where((r) => !hidden.contains(r.plugin.id)))
-          _FailedSourceTile(
+          FailedSourceTile(
             name: '${r.plugin.name} (not installed)',
             error: r.error!,
             onOpenSite: () => context.push(webViewLocation(r.plugin.site, pluginId: r.plugin.id)),
@@ -306,7 +306,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           title: Text(r.plugin.name),
         ),
       for (final r in failed)
-        _FailedSourceTile(
+        FailedSourceTile(
           name: r.plugin.name,
           error: r.error!,
           onOpenSite: () => _openSite(r),
@@ -324,33 +324,44 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
 
 /// A source whose search failed: the error, the site in the browser (to tell
 /// an app problem from a site problem), Retry, and, for sources that aren't
-/// installed, Hide.
-class _FailedSourceTile extends StatelessWidget {
-  const _FailedSourceTile({required this.name, required this.error, required this.onOpenSite, required this.onRetry, this.onHide});
+/// installed, Hide. The text takes the full width and the actions sit below it,
+/// so it stays readable on a small screen.
+class FailedSourceTile extends StatelessWidget {
+  const FailedSourceTile({super.key, required this.name, required this.error, required this.onOpenSite, required this.onRetry, this.onHide});
   final String name;
   final Object error;
   final VoidCallback onOpenSite, onRetry;
   final VoidCallback? onHide;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-        dense: true,
-        isThreeLine: true,
-        leading: Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error),
-        title: Text(name),
-        subtitle: Text(describeError(error), maxLines: 3, overflow: TextOverflow.ellipsis),
-        onTap: onOpenSite,
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          IconButton(tooltip: 'Open in browser', icon: const Icon(Icons.public), onPressed: onOpenSite),
-          TextButton(onPressed: onRetry, child: const Text('Retry')),
-          if (onHide != null)
-            PopupMenuButton<String>(
-              tooltip: 'More',
-              onSelected: (_) => onHide!(),
-              itemBuilder: (_) => const [PopupMenuItem(value: 'hide', child: Text('Hide this source'))],
-            ),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: onOpenSite,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(padding: const EdgeInsets.only(top: 2), child: Icon(Icons.error_outline, size: 20, color: theme.colorScheme.error)),
+            const SizedBox(width: 12),
+            Expanded(child: Text(name, style: theme.textTheme.titleSmall)),
+          ]),
+          Padding(
+            padding: const EdgeInsets.only(left: 32, top: 2),
+            child: Text(describeError(error), style: theme.textTheme.bodySmall, maxLines: 4, overflow: TextOverflow.ellipsis),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(spacing: 4, children: [
+              TextButton.icon(onPressed: onOpenSite, icon: const Icon(Icons.public, size: 18), label: const Text('Open in browser')),
+              TextButton(onPressed: onRetry, child: const Text('Retry')),
+              if (onHide != null) TextButton(onPressed: onHide, child: const Text('Hide')),
+            ]),
+          ),
         ]),
-      );
+      ),
+    );
+  }
 }
 
 class _SourceSection extends StatelessWidget {

@@ -40,6 +40,31 @@ void main() {
     expect(describeError(const SourceNotInstalled('gone')), "This novel's source (gone) isn't installed.");
   });
 
+  testWidgets('a failed source is readable on a small screen: the text has the full width, the actions sit below', (tester) async {
+    tester.view.physicalSize = const Size(360 * 2, 800 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    var hid = false;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: FailedSourceTile(
+          name: 'Archive Of Our Own (not installed)',
+          error: StateError('x'),
+          onOpenSite: () {},
+          onRetry: () {},
+          onHide: () => hid = true,
+        ),
+      ),
+    ));
+    final name = tester.getSize(find.text('Archive Of Our Own (not installed)'));
+    expect(name.width, greaterThan(250), reason: 'not squeezed by buttons beside it');
+    expect(name.height, lessThan(50), reason: 'at most two lines (the test font is wide), not wrapped word by word');
+    final buttons = tester.getTopLeft(find.text('Retry')).dy;
+    expect(buttons, greaterThan(tester.getBottomLeft(find.text('Archive Of Our Own (not installed)')).dy), reason: 'actions below the text');
+    await tester.tap(find.text('Hide'));
+    expect(hid, isTrue);
+  });
+
   testWidgets('library covers: novels whose source is not installed are marked', (tester) async {
     await tester.pumpWidget(ProviderScope(
       child: MaterialApp(
