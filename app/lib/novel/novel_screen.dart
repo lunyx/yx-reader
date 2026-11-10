@@ -286,6 +286,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
               );
             },
           ),
+          const SliverBottomInset(),
         ]),
         ),
       ),

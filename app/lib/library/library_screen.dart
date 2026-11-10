@@ -153,6 +153,7 @@ class LibraryGrid extends StatelessWidget {
               ),
             ),
             if (footer != null) SliverToBoxAdapter(child: footer),
+            const SliverBottomInset(),
           ],
         ),
       );

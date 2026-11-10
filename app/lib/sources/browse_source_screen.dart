@@ -142,6 +142,7 @@ class _BrowseSourceScreenState extends ConsumerState<BrowseSourceScreen> {
                       ),
                       if (_loading)
                         const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()))),
+                      const SliverBottomInset(),
                     ]),
                   );
                 }),

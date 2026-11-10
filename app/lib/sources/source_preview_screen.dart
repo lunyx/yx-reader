@@ -180,6 +180,7 @@ class _SourcePreviewScreenState extends ConsumerState<SourcePreviewScreen> {
                   ),
                 ]),
               ],
+              const BottomInset(),
             ]),
     );
   }

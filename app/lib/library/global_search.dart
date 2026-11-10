@@ -321,6 +321,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           child: Text('No results in: ${empty.map((e) => e.plugin.name).join(', ')}', style: text.bodySmall),
         ),
       if (s.query.isNotEmpty && !s.searching) _uninstalledPanel(context),
+      const BottomInset(),
     ]);
   }
 }

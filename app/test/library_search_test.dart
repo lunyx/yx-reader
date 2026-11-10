@@ -9,7 +9,7 @@ import 'package:storage/storage.dart';
 import 'package:yx_reader/app.dart';
 import 'package:yx_reader/core/services.dart';
 import 'package:yx_reader/core/blocked_notes.dart';
-import 'package:yx_reader/core/widgets.dart' show ErrorRetry, describeError;
+import 'package:yx_reader/core/widgets.dart' show BottomInset, ErrorRetry, describeError;
 import 'package:yx_reader/sources/plugin_manager.dart' show PluginDownloadError, SourceNotInstalled;
 import 'package:yx_reader/library/global_search.dart';
 import 'package:yx_reader/library/library_screen.dart';
@@ -103,6 +103,42 @@ void main() {
     expect(find.text(BlockedNotes.hint), findsNWidgets(2));
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: FailedSourceTile(name: 'Arcane', error: StateError('x'), onOpenSite: () {}, onRetry: () {}))));
     expect(find.text(BlockedNotes.hint), findsNothing, reason: 'no hint unless it applies');
+  });
+
+  testWidgets('the end of a scrolling screen clears the navigation bar (edge to edge)', (tester) async {
+    const bar = 48.0; // logical px
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(400 * 2, 800 * 2);
+    tester.view.padding = const FakeViewPadding(bottom: bar * 2);
+    tester.view.viewPadding = const FakeViewPadding(bottom: bar * 2);
+    addTearDown(tester.view.reset);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+
+    // A grid (library, browse) ends above the bar...
+    await tester.pumpWidget(ProviderScope(
+      child: MaterialApp(
+        home: Scaffold(body: LibraryGrid(novels: [for (var i = 0; i < 40; i++) lib(novel('N$i'))])),
+      ),
+    ));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -20000));
+    await tester.pumpAndSettle();
+    final last = tester.getRect(find.text('N39'));
+    expect(last.bottom, lessThanOrEqualTo(screen.height - bar), reason: 'the last title is not under the navigation bar');
+
+    // ...and so does a list with its own padding (global search, preview).
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ListView(padding: const EdgeInsets.all(16), children: [
+          for (var i = 0; i < 40; i++) Text('Row $i'),
+          const BottomInset(),
+        ]),
+      ),
+    ));
+    await tester.drag(find.byType(ListView), const Offset(0, -20000));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('Row 39')).bottom, lessThanOrEqualTo(screen.height - bar));
   });
 
   testWidgets('library covers: novels whose source is not installed are marked', (tester) async {

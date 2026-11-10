@@ -98,5 +98,24 @@ class ErrorRetry extends StatelessWidget {
       );
 }
 
+/// Room at the end of a scrolling screen for the system navigation bar, which
+/// the app draws under (edge to edge). Zero where a bottom bar already
+/// accounts for it. A list with its own padding, or a CustomScrollView, doesn't
+/// add this by itself, so the last items would sit under the bar.
+class BottomInset extends StatelessWidget {
+  const BottomInset({super.key});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(height: MediaQuery.paddingOf(context).bottom);
+}
+
+/// [BottomInset] for a CustomScrollView.
+class SliverBottomInset extends StatelessWidget {
+  const SliverBottomInset({super.key});
+
+  @override
+  Widget build(BuildContext context) => const SliverToBoxAdapter(child: BottomInset());
+}
+
 /// Grid column count for a width (adapts on fold/unfold and window resizes).
 int gridColumns(double width, {double target = 140}) => (width / target).floor().clamp(2, 12);
