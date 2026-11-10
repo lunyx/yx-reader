@@ -369,10 +369,16 @@ void main() {
     expect(find.textContaining('Chapter 3 paragraph 5.', findRichText: true).hitTestable(), findsOneWidget, reason: 'crossed into chapter 3');
     expect(find.text('3 of 3'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Next result'));
+    // No wrapping: at the last result, Next is disabled.
+    expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.keyboard_arrow_down)).onPressed, isNull);
+    await tester.tap(find.byTooltip('Previous result'));
+    await settle(tester, 12);
+    await tester.tap(find.byTooltip('Previous result'));
     await settle(tester, 12);
     expect(find.textContaining('Chapter 1 paragraph 5.', findRichText: true).hitTestable(), findsOneWidget);
-    expect(find.text('1 of 3'), findsOneWidget, reason: 'wraps to the first result');
+    expect(find.text('1 of 3'), findsOneWidget);
+    expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.keyboard_arrow_up)).onPressed, isNull,
+        reason: 'and Previous at the first');
 
     // Matches past the furthest point read are counted, not shown or reachable.
     await tester.enterText(find.byType(TextField), 'paragraph 20.');
@@ -380,7 +386,7 @@ void main() {
     await settle(tester, 8);
     expect(find.textContaining('of 2 · 1 unread'), findsOneWidget, reason: "chapter 3's paragraph 20 is past paragraph 10");
     for (var i = 0; i < 3; i++) {
-      await tester.tap(find.byTooltip('Next result'));
+      await tester.tap(find.byTooltip('Next result'), warnIfMissed: false); // disabled at the last readable result
       await settle(tester, 12);
       expect(find.textContaining('Chapter 3 paragraph 20.', findRichText: true).hitTestable(), findsNothing,
           reason: 'never jumps into unread text');

@@ -603,9 +603,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     if (!keepCurrent && _hitIndex >= 0) _goToHit(_hitIndex);
   }
 
+  /// Moves to the previous/next result; no wrapping at the ends (it would
+  /// jump across chapters unexpectedly).
   void _stepHit(int direction) {
-    if (_hits.isEmpty) return;
-    _goToHit((_hitIndex + direction) % _hits.length);
+    final next = _hitIndex + direction;
+    if (next < 0 || next >= _hits.length) return;
+    _goToHit(next);
   }
 
   /// Puts the result's line at the top of the screen. Moving into another
@@ -647,14 +650,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
           IconButton(
             icon: const Icon(Icons.keyboard_arrow_up),
             tooltip: 'Previous result',
-            onPressed: _hits.isEmpty ? null : () => _stepHit(-1),
+            onPressed: _hitIndex <= 0 ? null : () => _stepHit(-1),
           ),
           IconButton(
             icon: const Icon(Icons.keyboard_arrow_down),
             tooltip: 'Next result',
-            onPressed: _hits.isEmpty && _searchField.text.trim().isEmpty
-                ? null
-                : () => _searchField.text.trim() != (_query ?? '').trim() || _hits.isEmpty ? _runSearch(_searchField.text) : _stepHit(1),
+            onPressed: _searchField.text.trim() != (_query ?? '').trim()
+                ? () => _runSearch(_searchField.text) // a new query: search
+                : (_hitIndex < 0 || _hitIndex >= _hits.length - 1 ? null : () => _stepHit(1)),
           ),
           IconButton(icon: const Icon(Icons.close), tooltip: 'Close search', onPressed: _closeSearch),
         ]),
