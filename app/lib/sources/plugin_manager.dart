@@ -41,6 +41,15 @@ class SourceNotInstalled implements Exception {
   String toString() => 'Source $pluginId is not installed';
 }
 
+/// The plugin's script couldn't be downloaded from its repository (e.g.
+/// raw.githubusercontent.com). The source's own site was never contacted.
+class PluginDownloadError implements Exception {
+  const PluginDownloadError(this.pluginName, this.host, this.detail);
+  final String pluginName, host, detail;
+  @override
+  String toString() => 'Could not download $pluginName from $host: $detail';
+}
+
 /// Repositories, installing plugins, and loading them into the plugin host on demand.
 class PluginManager {
   PluginManager({required this.db, required this.host, required this.http});
@@ -90,7 +99,7 @@ class PluginManager {
 
   /// Downloads, validates (by loading it) and saves a plugin.
   Future<PluginMetadata> install(AvailablePlugin p) async {
-    final code = _codeCache['${p.id}|${p.version}'] ?? await _get(Uri.encodeFull(p.url));
+    final code = await _code(p);
     final meta = await host.load(PluginSource(id: p.id, code: code));
     await db.sourcesDao.savePlugin(
       pluginId: p.id,
@@ -108,12 +117,24 @@ class PluginManager {
     return meta;
   }
 
+  /// The plugin's script: this session's copy, else downloaded from its repository.
+  Future<String> _code(AvailablePlugin p) async {
+    final key = '${p.id}|${p.version}';
+    final cached = _codeCache[key];
+    if (cached != null) return cached;
+    try {
+      return _codeCache[key] = await _get(Uri.encodeFull(p.url));
+    } catch (e) {
+      throw PluginDownloadError(p.name, Uri.tryParse(p.url)?.host ?? p.url, '$e');
+    }
+  }
+
   /// Downloads and loads a plugin without installing it, to search or look at
   /// a novel before deciding. Nothing is saved; call [releaseIfNotInstalled] when done.
   Future<PluginMetadata> loadWithoutInstalling(AvailablePlugin p) async {
     final loaded = host.metadata(p.id);
     if (loaded != null) return loaded;
-    final code = _codeCache['${p.id}|${p.version}'] ??= await _get(Uri.encodeFull(p.url));
+    final code = await _code(p);
     return host.load(PluginSource(id: p.id, code: code));
   }
 

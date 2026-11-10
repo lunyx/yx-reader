@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:plugin_host/plugin_host.dart';
 
 import 'package:plugin_services/plugin_services.dart' show offlineMessage;
-import '../sources/plugin_manager.dart' show SourceNotInstalled;
+import '../sources/plugin_manager.dart' show PluginDownloadError, SourceNotInstalled;
 import 'services.dart';
 
 /// Cover image from the on-disk cover cache (instant after the first load),
@@ -69,6 +69,8 @@ String describeError(Object e) => switch (e) {
       PluginCrashed() => 'The source stopped unexpectedly. Try again.',
       PluginLoadError(:final message) => 'The plugin could not be loaded: $message',
       PluginNotLoaded() => 'The plugin is not installed.',
+      PluginDownloadError(:final host, :final detail) =>
+        "Couldn't download this source's plugin from its repository ($host). The source's own site wasn't contacted.\n\n$detail",
       SourceNotInstalled(:final pluginId) => "This novel's source ($pluginId) isn't installed.",
       _ => '$e',
     };

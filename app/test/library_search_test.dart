@@ -10,7 +10,7 @@ import 'package:yx_reader/app.dart';
 import 'package:yx_reader/core/services.dart';
 import 'package:yx_reader/core/blocked_notes.dart';
 import 'package:yx_reader/core/widgets.dart' show ErrorRetry, describeError;
-import 'package:yx_reader/sources/plugin_manager.dart' show SourceNotInstalled;
+import 'package:yx_reader/sources/plugin_manager.dart' show PluginDownloadError, SourceNotInstalled;
 import 'package:yx_reader/library/global_search.dart';
 import 'package:yx_reader/library/library_screen.dart';
 import 'package:yx_reader/novel/novel_screen.dart';
@@ -39,6 +39,13 @@ exports.default = {
 void _noop() {}
 
 void main() {
+  test('a failed plugin download is explained as the repository, not the source site', () {
+    final text = describeError(const PluginDownloadError('Arcane', 'raw.githubusercontent.com', 'Failed host lookup'));
+    expect(text, contains('plugin from its repository (raw.githubusercontent.com)'));
+    expect(text, contains("source's own site wasn't contacted"));
+    expect(text, contains('Failed host lookup'));
+  });
+
   test('a source that is not installed is explained, not shown as a raw error', () {
     expect(describeError(const SourceNotInstalled('gone')), "This novel's source (gone) isn't installed.");
   });
