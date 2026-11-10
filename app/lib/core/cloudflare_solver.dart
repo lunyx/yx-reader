@@ -149,10 +149,11 @@ class CloudflareSolver {
       final json = jsonDecode(body);
       if (json is! Map<String, dynamic>) throw StateError('Solver: unexpected answer');
       return json;
-    } on SocketException catch (e) {
-      // Not on the VPN, server off: don't make every blocked request wait for this.
+    } on IOException catch (e) {
+      // Any failure to talk to the server: no route (VPN off), server off, a connection
+      // dropped mid-solve (the network changed). Don't make every blocked request wait for this.
       _unreachableUntil = _now().add(unreachableBackoff);
-      throw StateError('Solver unreachable: ${e.message}');
+      throw StateError('Solver unreachable: ${e is SocketException ? e.message : e}');
     } on TimeoutException {
       _unreachableUntil = _now().add(unreachableBackoff);
       throw StateError('Solver did not answer in time');

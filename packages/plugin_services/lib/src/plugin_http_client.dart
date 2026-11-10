@@ -229,7 +229,7 @@ class PluginHttpClient {
           if (solved != null) return solved;
           if (suppressPrompt != null && await suppressPrompt!()) {
             onLog?.call(HttpLogEntry(
-                pluginId: pluginId, method: hopMethod, url: hopUrl, duration: Duration.zero, note: 'solver unreachable: web view prompt skipped'));
+                pluginId: pluginId, method: hopMethod, url: hopUrl, duration: Duration.zero, note: 'Cloudflare challenge: solver unreachable, web view prompt skipped'));
           } else {
             onChallenge?.call(CloudflareChallenge(pluginId, url));
           }

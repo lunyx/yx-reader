@@ -129,6 +129,23 @@ void main() {
     await expectLater(CloudflareSolver.check('http://127.0.0.1:$port'), throwsA(isA<StateError>()));
   });
 
+  test('a connection dropped mid-solve counts as unreachable too (the network changed), so the prompt can be skipped', () async {
+    // A server that accepts the connection and drops it: the client sees an HttpException, not a SocketException.
+    final dropper = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    dropper.listen((socket) => socket.destroy());
+    addTearDown(dropper.close);
+    final s = solver(url: 'http://127.0.0.1:${dropper.port}');
+    await expectLater(s.solve(Uri.parse('https://x/')), throwsA(isA<StateError>().having((e) => e.message, 'message', contains('unreachable'))));
+    expect(await s.setButUnreachable, isTrue);
+  });
+
+  test('a solver that answers but cannot solve is not unreachable (the web view may still help)', () async {
+    byparr.answer = (_) => {'status': 'error', 'message': 'Timeout solving'};
+    final s = solver();
+    await expectLater(s.solve(Uri.parse('https://x/')), throwsA(isA<StateError>()));
+    expect(await s.setButUnreachable, isFalse);
+  });
+
   test('files are not carried: an image reply is not an answer', () async {
     byparr.answer = (req) => {'status': 'ok', 'solution': {'url': req['url'], 'status': 200, 'headers': {'content-type': 'image/jpeg'}, 'response': '<html>viewer</html>'}};
     expect(await solver().solve(Uri.parse('https://x/cover')), isNull);

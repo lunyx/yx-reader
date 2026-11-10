@@ -113,7 +113,7 @@ class AppServices {
         } else if (e.status == null) {
           // Not a response: a note only (the web view prompt was skipped because the solver is unreachable).
           if (e.note != null && e.note!.contains('prompt skipped')) blockedNotes.add(e.pluginId);
-          appLog.warn(LogSource.network, '$who${e.method} ${e.url}: blocked by Cloudflare, ${e.note}');
+          appLog.warn(LogSource.network, '$who${e.method} ${e.url}: ${e.note}');
         } else {
           final level = (e.status ?? 0) >= 400 || e.note != null ? LogLevel.warn : LogLevel.debug;
           final cookies = e.cookieNames.isEmpty ? '' : ', cookies sent: ${e.cookieNames.join(', ')}';
