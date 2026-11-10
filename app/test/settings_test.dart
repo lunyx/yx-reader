@@ -48,4 +48,12 @@ void main() {
     final [name, build] = appVersion.split('+');
     expect(appVersionLabel, '$name (build $build)');
   });
+
+  test('update settings round-trip, with defaults for anything missing', () {
+    const s = UpdateSettings(onLaunch: true, skipCompleted: false, skipNotStarted: true, launchGapMinutes: 360);
+    final back = UpdateSettings.fromJson(s.toJson());
+    expect((back.onLaunch, back.skipCompleted, back.skipNotStarted, back.launchGap), (true, false, true, const Duration(hours: 6)));
+    final defaults = UpdateSettings.fromJson(null);
+    expect((defaults.onLaunch, defaults.skipCompleted, defaults.skipNotStarted, defaults.launchGapMinutes), (false, true, false, 60));
+  });
 }

@@ -13,6 +13,7 @@ import '../novel/novel_service.dart';
 import 'activity_notification.dart';
 import 'app_log.dart';
 import 'cover_cache.dart';
+import 'foreground_gate.dart';
 import 'keep_alive.dart';
 import 'storage_manager.dart';
 import '../sources/plugin_manager.dart';
@@ -112,10 +113,11 @@ class AppServices {
           '[${r.pluginId}] ${r.message}',
         ));
     final plugins = PluginManager(db: db, host: host, http: http);
-    final novels = NovelService(db: db, plugins: plugins, downloadsDir: Directory('${dataDir.path}/downloads'));
-    final downloads = DownloadQueue(download: novels.downloadChapter, log: appLog);
+    final gate = ForegroundGate();
+    final novels = NovelService(db: db, plugins: plugins, downloadsDir: Directory('${dataDir.path}/downloads'), gate: gate);
+    final downloads = DownloadQueue(download: novels.downloadChapter, log: appLog, gate: gate);
     final alive = keepAlive ?? BackgroundKeepAlive.forPlatform();
-    final updater = LibraryUpdater(db: db, refresh: novels.refreshAndCount, log: appLog);
+    final updater = LibraryUpdater(db: db, refresh: novels.refreshAndCount, log: appLog, gate: gate);
     final activity = ActivityNotification(downloads, updater, alive, appLog);
     final covers = CoverCache(dir: Directory('${dataDir.path}/covers'), http: http);
     await covers.warm();

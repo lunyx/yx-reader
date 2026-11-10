@@ -219,10 +219,14 @@ Future<void> saveThemeMode(WidgetRef ref, AppThemeMode m) =>
 
 /// How library updates behave.
 class UpdateSettings {
-  const UpdateSettings({this.onLaunch = false, this.skipCompleted = true, this.skipNotStarted = false});
+  const UpdateSettings({this.onLaunch = false, this.skipCompleted = true, this.skipNotStarted = false, this.launchGapMinutes = 60});
 
-  /// Check the library shortly after the app starts (at most hourly).
+  /// Check the library shortly after the app starts.
   final bool onLaunch;
+
+  /// ...but not again within this many minutes of the last check.
+  final int launchGapMinutes;
+  Duration get launchGap => Duration(minutes: launchGapMinutes);
 
   /// Don't check novels whose source says they're finished.
   final bool skipCompleted;
@@ -230,18 +234,21 @@ class UpdateSettings {
   /// Don't check novels you haven't started reading.
   final bool skipNotStarted;
 
-  UpdateSettings copyWith({bool? onLaunch, bool? skipCompleted, bool? skipNotStarted}) => UpdateSettings(
+  UpdateSettings copyWith({bool? onLaunch, bool? skipCompleted, bool? skipNotStarted, int? launchGapMinutes}) => UpdateSettings(
+        launchGapMinutes: launchGapMinutes ?? this.launchGapMinutes,
         onLaunch: onLaunch ?? this.onLaunch,
         skipCompleted: skipCompleted ?? this.skipCompleted,
         skipNotStarted: skipNotStarted ?? this.skipNotStarted,
       );
 
-  Map<String, Object?> toJson() => {'onLaunch': onLaunch, 'skipCompleted': skipCompleted, 'skipNotStarted': skipNotStarted};
+  Map<String, Object?> toJson() =>
+      {'onLaunch': onLaunch, 'skipCompleted': skipCompleted, 'skipNotStarted': skipNotStarted, 'launchGapMinutes': launchGapMinutes};
 
   static UpdateSettings fromJson(Object? json) {
     if (json is! Map) return const UpdateSettings();
     const d = UpdateSettings();
     return UpdateSettings(
+      launchGapMinutes: json['launchGapMinutes'] is int && (json['launchGapMinutes'] as int) >= 0 ? json['launchGapMinutes'] as int : d.launchGapMinutes,
       onLaunch: json['onLaunch'] is bool ? json['onLaunch'] as bool : d.onLaunch,
       skipCompleted: json['skipCompleted'] is bool ? json['skipCompleted'] as bool : d.skipCompleted,
       skipNotStarted: json['skipNotStarted'] is bool ? json['skipNotStarted'] as bool : d.skipNotStarted,

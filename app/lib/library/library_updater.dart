@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:storage/storage.dart';
 
 import '../core/app_log.dart';
+import '../core/foreground_gate.dart';
 import '../settings/app_settings.dart';
 
 /// What a library update did.
@@ -33,15 +34,25 @@ class LibraryUpdater extends ChangeNotifier {
     required NovelRefresher refresh,
     required AppLog log,
     this.maxConsecutiveFailures = 3,
+    this.maxParallelSources = 3,
+    ForegroundGate? gate,
     DateTime Function()? now,
   })  : _refresh = refresh,
         _log = log,
+        _gate = gate,
         _now = now ?? DateTime.now;
 
   final AppDatabase db;
   final NovelRefresher _refresh;
   final AppLog _log;
   final int maxConsecutiveFailures;
+
+  /// Sources checked side by side: few, so connections and CPU stay free for
+  /// the user.
+  final int maxParallelSources;
+
+  /// Each novel waits for what the user is loading (see [ForegroundGate]).
+  final ForegroundGate? _gate;
   final DateTime Function() _now;
 
   static const lastRunKey = 'libraryUpdate.lastRun';
@@ -75,12 +86,12 @@ class LibraryUpdater extends ChangeNotifier {
     return v is int ? DateTime.fromMillisecondsSinceEpoch(v) : null;
   }
 
-  /// Update on launch: at most once an hour, so restarting the app doesn't
-  /// hit every site again.
-  Future<void> runOnLaunch(UpdateSettings settings, {Duration minGap = const Duration(hours: 1)}) async {
+  /// Update on launch, at most once per [UpdateSettings.launchGap], so
+  /// restarting the app doesn't hit every site again.
+  Future<void> runOnLaunch(UpdateSettings settings) async {
     if (!settings.onLaunch || _running) return;
     final last = await lastRun();
-    if (last != null && _now().difference(last) < minGap) return;
+    if (last != null && _now().difference(last) < settings.launchGap) return;
     await run(settings);
   }
 
@@ -104,7 +115,17 @@ class LibraryUpdater extends ChangeNotifier {
     for (final n in novels) {
       bySource.putIfAbsent(n.pluginId, () => []).add(n);
     }
-    await Future.wait([for (final group in bySource.values) _runSource(group)]);
+    // A small pool of source chains.
+    final groups = bySource.values.toList();
+    var next = 0;
+    await Future.wait([
+      for (var w = 0; w < maxParallelSources && w < groups.length; w++)
+        () async {
+          while (next < groups.length && !_cancelled && !_disposed) {
+            await _runSource(groups[next++]);
+          }
+        }(),
+    ]);
 
     final result = LibraryUpdateResult(
         checked: done, failed: failed, newChapters: newChapters, novelsWithNew: _novelsWithNew, cancelled: _cancelled);
@@ -124,6 +145,7 @@ class LibraryUpdater extends ChangeNotifier {
   Future<void> _runSource(List<NovelRow> novels) async {
     var streak = 0;
     for (var i = 0; i < novels.length; i++) {
+      if (_gate?.busy ?? false) await _gate!.whenIdle();
       if (_cancelled || _disposed) return;
       final novel = novels[i];
       currentName = novel.customName ?? novel.name;

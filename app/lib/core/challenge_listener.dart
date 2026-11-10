@@ -64,7 +64,7 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
       ));
     });
     // Update on launch (if enabled): a moment after start, so the first screen isn't competing.
-    _launchUpdate = Timer(const Duration(seconds: 4), () async {
+    _launchUpdate = Timer(const Duration(seconds: 8), () async {
       if (!mounted) return;
       final services = ref.read(servicesProvider);
       final settings = await services.db.settingsDao.getSetting(updateSettingsKey);

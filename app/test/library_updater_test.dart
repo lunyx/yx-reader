@@ -72,6 +72,23 @@ void main() {
     u.dispose();
   });
 
+  test('few sources are checked side by side, so connections and CPU stay free for the user', () async {
+    for (var i = 0; i < 6; i++) {
+      await addNovel('S$i', 'n$i');
+    }
+    var active = 0, peak = 0;
+    final u = LibraryUpdater(db: db, log: AppLog(), maxParallelSources: 3, now: () => clock, refresh: (plugin, path) async {
+      active++;
+      peak = active > peak ? active : peak;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      active--;
+      return (id: 'x', newChapters: 0);
+    });
+    final r = (await u.run(const UpdateSettings()))!;
+    expect((r.checked, peak), (6, 3));
+    u.dispose();
+  });
+
   test('after repeated failures a source is skipped; others carry on; failures are counted', () async {
     for (final n in ['a1', 'a2', 'a3', 'a4', 'a5']) {
       await addNovel('A', n);
@@ -129,8 +146,10 @@ void main() {
     await u.runOnLaunch(const UpdateSettings(onLaunch: true));
     expect(calls, 1, reason: 'ran a moment ago');
     clock = clock.add(const Duration(hours: 2));
+    await u.runOnLaunch(const UpdateSettings(onLaunch: true, launchGapMinutes: 6 * 60));
+    expect(calls, 1, reason: 'the gap is configurable: 6 hours is not over yet');
     await u.runOnLaunch(const UpdateSettings(onLaunch: true));
-    expect(calls, 2);
+    expect(calls, 2, reason: 'the default gap is an hour');
     u.dispose();
   });
 }

@@ -6,6 +6,9 @@ import '../core/app_info.dart';
 import '../core/services.dart';
 import 'app_settings.dart';
 
+/// Choices for the gap between launch updates, in minutes.
+const _launchGaps = [30, 60, 180, 360, 720, 1440];
+
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
@@ -48,9 +51,21 @@ class SettingsScreen extends ConsumerWidget {
         const _Section('Library updates'),
         SwitchListTile(
           title: const Text('Update on launch'),
-          subtitle: const Text('Checks for new chapters shortly after the app starts, at most once an hour'),
+          subtitle: const Text('Checks for new chapters shortly after the app starts'),
           value: updates.onLaunch,
           onChanged: (v) => saveUpdateSettings(ref, updates.copyWith(onLaunch: v)),
+        ),
+        ListTile(
+          enabled: updates.onLaunch,
+          title: const Text('Not again within'),
+          subtitle: const Text('After a check, starting the app again within this time doesn\'t check again'),
+          trailing: DropdownButton<int>(
+            value: _launchGaps.contains(updates.launchGapMinutes) ? updates.launchGapMinutes : 60,
+            onChanged: updates.onLaunch ? (m) => saveUpdateSettings(ref, updates.copyWith(launchGapMinutes: m)) : null,
+            items: [
+              for (final m in _launchGaps) DropdownMenuItem(value: m, child: Text(m < 60 ? '$m min' : '${m ~/ 60} h')),
+            ],
+          ),
         ),
         SwitchListTile(
           title: const Text('Skip completed novels'),
