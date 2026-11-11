@@ -66,13 +66,19 @@ Decided with the user, Nov 11 2026, done first as its own step (nothing is synce
 
 ## Where it is set up
 
-(User, Nov 11 2026.) **Settings > Local books is the only place** to choose the folder: "Choose folder" (then "Change folder" and "Remove"). Removing only forgets the folder: files, library entries and progress stay. Choosing a folder runs the first scan, which hashes every file (see above).
+(User, Nov 11 2026; replaces the earlier idea of a Settings entry.) There is **no Local setting**. Local is a built-in record at the top of **Browse > Repositories**, and the folder is set there:
 
-**Browse > Sources** shows a built-in "Local" row only while a folder is set, with the folder's path under it for reference. It has no setup of its own (no picker, no prompt, no remove): everything about the folder is changed in Settings, so the picker is written once. Opening the row lists the subfolders, one per novel, and you add them to the library from there like any source's novels. Searching inside Local filters that list by name, and the global search (library first, then all sources) includes Local, so its novels show up in the results like any other source's (user, Nov 11 2026).
+- **Disabled by default**, with no folder. Trying to enable it opens the folder picker; if you cancel it stays disabled. Enabling is only possible with a folder.
+- **Enabled with a folder:** "Local" shows up under **Browse > Sources** like an installed plugin, with the folder's path under it for reference. Opening it lists the subfolders, one per novel, and you add them to the library from there. Searching inside Local filters that list by name, and the global search (library first, then all sources) includes Local, so its novels show up like any other source's.
+- **Turning it off** hides the source and keeps the folder, so turning it on again needs no picker. Library entries and progress are kept; their chapters can't be opened until it is back on, like a source that is switched off.
+- **Deleting the record** forgets the folder and disables it again. Nothing is deleted from the folder, the library or progress.
+- Choosing a folder runs the first scan, which hashes every file (see above).
+
+The picker is written once, reached from the enable switch. Local is not a real repository (no URL, no plugin index), only a row that behaves like one in the list; it lives next to the repository records in storage (a setting for the path and enabled flag, no repository row needed).
 
 ## Android folder access
 
-Android 11 and later restrict reading arbitrary folders. The app asks for the parent folder through Android's folder picker and keeps that permission (a document-tree URI), then lists, reads and compares files through it. A plain path picker isn't enough. A package that supports document trees has to be chosen and can only be properly tested on a device. Windows, Linux and macOS use plain file access.
+Android 11 and later restrict reading arbitrary folders. The app asks for the parent folder, when Local is enabled, through Android's folder picker and keeps that permission (a document-tree URI), then lists, reads and compares files through it. A plain path picker isn't enough. A package that supports document trees has to be chosen and can only be properly tested on a device. Windows, Linux and macOS use plain file access.
 
 ## How a remote source looks: Atsumaru (checked Nov 11 2026)
 
