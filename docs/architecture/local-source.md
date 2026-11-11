@@ -28,8 +28,10 @@ Read books you already have as EPUB files, with the same library, progress, cate
 Always on, no setting: it is cheap because of a fingerprint.
 
 - Each volume is remembered by (file name, size, modified time, SHA-256 of the content).
-- A scan lists the folder and compares size and modified time. Nothing is read for files that match.
-- A file whose size or time differs is hashed; only if the hash differs is it parsed again (copying or syncing tools change times without changing content).
+- **The first import hashes every file**, which gives each volume its baseline.
+- After that, one rule for every scan, manual or automatic (user, Nov 11 2026): a scan lists the folder and compares size and modified time, and **a file is only read again if either differs**. The hash then decides: if it matches, nothing is parsed and only the stored size and time are updated (sync and copy tools change times without changing content); if it differs, that volume is parsed again. A manual refresh doesn't re-hash files that look unchanged.
+- The one gap: a file edited to the same size with an unchanged modified time goes unnoticed until it changes again; in practice that essentially never happens. Hashing is about 43 MB/s in Dart (measured), so hashing everything on every scan would cost seconds per 100s of MB, against about 2 ms for a size and time check.
+- Some Android storage providers report no modified time: compare size only; if a provider reports neither, hash.
 - **New file** = a new volume; its chapters appear in the Updates tab like any new chapters. **Changed file** = that volume is parsed again, keeping progress where chapters still match. **Removed file** = its chapters and your progress are kept and the volume is marked missing, so deleting a file never loses your place.
 - It runs on a manual refresh, when you open the novel, and as part of the library update. A local novel's check needs no network, so the offline rules ("skipped while offline") don't apply to it.
 
