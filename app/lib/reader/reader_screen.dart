@@ -125,6 +125,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       // Set last: build() reads _start as soon as _novel is non-null.
       _novel = novel;
       final state = await lib.stateOf(widget.novelId, widget.chapterPath);
+      _tapPaging = await _services.db.settingsDao.getSetting(tapPagingKey) == true;
       // The chapter and both neighbours are requested together: each is its own
       // request, and the neighbours are what makes turning the page instant.
       unawaited(_ensure(_start + 1));
@@ -147,6 +148,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _restoreWithinBlock();
         _updateAfterLayout(); // progress and current chapter right away
+        _coverIfTapPaging();
       });
     } catch (e, st) {
       _services.log.error(LogSource.reader, 'Opening ${widget.chapterPath} failed', error: e, stack: st);
@@ -336,7 +338,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   }
 
   void _save() {
-    final top = _topPosition();
+    // When the reader is closing its layout is already gone: use the last
+    // position seen, so leaving right after a page turn keeps that page.
+    final top = _topPosition() ?? _lastTop;
     if (top == null) return;
     final content = _loaded[top.chapter]?.content;
     if (content == null || content.blocks.isEmpty) return;
@@ -391,6 +395,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
         _restoreWithinBlock();
         _reanchoring = false;
         _updateAfterLayout();
+        _coverIfTapPaging();
       });
       WidgetsBinding.instance.ensureVisualUpdate();
     });
@@ -405,6 +410,37 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   /// the user scrolls. Null when nothing is covered.
   double? _pageEnd;
   var _paging = false;
+
+  /// Tap paging is on: the last way of moving was a page turn, not a hand
+  /// scroll. App-wide and saved, so the page cover is back after leaving and
+  /// reopening the reader, jumping to a chapter or search result, or a
+  /// resize. A tap-turn sets it; a real hand scroll (drag, fling, wheel)
+  /// clears it. The reader's own jumps don't count as scrolling.
+  static const tapPagingKey = 'reader.tapPaging';
+  var _tapPaging = false;
+
+  void _setTapPaging(bool on) {
+    if (on == _tapPaging) return;
+    _tapPaging = on;
+    unawaited(_services.db.settingsDao.setSetting(tapPagingKey, on));
+  }
+
+  /// With tap paging on, covers what's below the last full line, as a page
+  /// turn ends: for screens no tap led to (opening, jumps, reflow). Measured
+  /// after the layout settles.
+  void _coverIfTapPaging() {
+    if (!_tapPaging) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_tapPaging || _paging) return;
+      final now = _viewportRect();
+      if (now == null) return;
+      final cut = _lineAt(now.bottom - 0.5);
+      final end = cut != null && cut.$2 > now.bottom + 0.5 ? cut.$1 : now.bottom;
+      setState(() => _pageEnd = end < now.bottom - 0.5 ? end - now.top : null);
+      _updateAfterLayout();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
 
   /// The text line at global [y], if [y] is on one.
   (double, double)? _lineAt(double y) {
@@ -442,6 +478,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     }
     final from = _scroll.offset;
     final target = (from + newTop - vp.top).clamp(_scroll.position.minScrollExtent, _scroll.position.maxScrollExtent);
+    _setTapPaging(true);
     _paging = true;
     try {
       await _scroll.animateTo(target, duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
@@ -865,7 +902,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
             onTapUp: (d) => _onTapUp(d, c.maxWidth),
             child: NotificationListener<ScrollNotification>(
               onNotification: (n) {
-                // Scrolling by hand shows everything again.
+                // Scrolling by hand shows everything again, and ends tap paging.
+                if (n is UserScrollNotification && n.direction != ScrollDirection.idle && !_paging) _setTapPaging(false);
                 if (n is ScrollUpdateNotification && !_paging && _pageEnd != null) setState(() => _pageEnd = null);
                 if (n is ScrollUpdateNotification) _onScroll();
                 if (n is ScrollEndNotification) {

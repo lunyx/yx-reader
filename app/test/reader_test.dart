@@ -277,6 +277,82 @@ void main() {
     await tearDownServices(tester);
   });
 
+  testWidgets('tap paging is remembered: reopening, a resize and another chapter keep the cover; a hand scroll ends it', (tester) async {
+    await setUpServices(tester);
+    await pumpReader(tester, '/c/0');
+    final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+    final cover = find.byKey(const ValueKey('page-end-cover'));
+    Rect vp() => tester.getRect(find.byType(CustomScrollView));
+    Future<Object?> setting() => tester.runAsync<Object?>(() => services.db.settingsDao.getSetting('reader.tapPaging'));
+    // The text line at global y: (top, bottom), as the reader measures it.
+    (double, double)? lineAt(double y) {
+      for (final p in tester.renderObjectList<RenderParagraph>(find.byType(RichText))) {
+        if (!p.attached || !p.hasSize) continue;
+        final local = p.globalToLocal(Offset(0, y)).dy;
+        if (local < 0 || local >= p.size.height) continue;
+        for (final b in p.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: p.text.toPlainText().length),
+            boxHeightStyle: ui.BoxHeightStyle.includeLineSpacingMiddle)) {
+          if (local >= b.top && local < b.bottom) {
+            final o = p.localToGlobal(Offset.zero).dy;
+            return (o + b.top, o + b.bottom);
+          }
+        }
+      }
+      return null;
+    }
+
+    // Paging view: a line cut at the bottom edge is covered from its top; with no cut line, nothing is covered.
+    var covered = 0;
+    void expectPaged(String why) {
+      final bottom = vp().bottom;
+      final cut = lineAt(bottom - 0.5);
+      if (cut != null && cut.$2 > bottom + 0.5) {
+        expect(cover, findsOneWidget, reason: '$why: a line is cut at the bottom');
+        expect(tester.getRect(cover).top, closeTo(cut.$1, 1), reason: '$why: covered from that line');
+        covered++;
+      } else {
+        expect(cover, findsNothing, reason: '$why: nothing is cut');
+      }
+    }
+
+    expect(cover, findsNothing, reason: 'not paging yet');
+    await tester.tapAt(Offset(size.width * 0.9, size.height * 0.5));
+    await settle(tester, 4);
+    expectPaged('after a tap-turn');
+    expect(await setting(), true);
+
+    // Leave the reader and come back: still paging, so the cover is back.
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester, 3);
+    await pumpReader(tester, '/c/0');
+    expectPaged('reopened');
+
+    // A resize (unfolding) reflows the text: the cover follows the new lines.
+    tester.view.physicalSize = const Size(1800, 2000);
+    await settle(tester, 12);
+    expectPaged('after a resize');
+    tester.view.physicalSize = const Size(1080, 2000);
+    await settle(tester, 12);
+
+    // Opening another chapter (a jump) keeps it too.
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester, 3);
+    await pumpReader(tester, '/c/1');
+    expectPaged('another chapter');
+    expect(covered, greaterThanOrEqualTo(3), reason: 'these layouts do cut lines, so the cover really came back');
+
+    // Scrolling by hand: no cover, and not paging next time either.
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -40));
+    await settle(tester, 3);
+    expect(cover, findsNothing);
+    expect(await setting(), false);
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester, 3);
+    await pumpReader(tester, '/c/1');
+    expect(cover, findsNothing, reason: 'the last move was a scroll');
+    await tearDownServices(tester);
+  });
+
   testWidgets('chapter list: revisit an earlier chapter from its start, then Resume returns to the saved spot', (tester) async {
     await setUpServices(tester);
     // Furthest point: chapter 3, paragraph 30. Chapter 2 was read.
