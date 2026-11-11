@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/core/services.dart';
+import 'package:yx_reader/novel/novel_categories_line.dart';
 import 'package:yx_reader/novel/novel_screen.dart';
 
 // Chapter 2 is locked until the second fetch (unlocked on the site meanwhile).
@@ -40,6 +41,10 @@ void main() {
       id = await services.novels.openNovel('ww', '/ed'); // first fetch: chapter 2 locked
       // A preview of the locked chapter saved before this change existed.
       await services.novels.saveChapter(id, '/c2', '<p>preview…</p>', DownloadOrigin.read);
+      // In the library, in two categories: they show in the header.
+      await services.db.libraryDao.setInLibrary(id, true);
+      await services.db.categoriesDao.setNovelCategories(
+          id, {await services.db.categoriesDao.ensureCategory('Reading'), await services.db.categoriesDao.ensureCategory('Cultivation')});
     });
     Future<void> settle([int rounds = 8]) async {
       for (var i = 0; i < rounds; i++) {
@@ -57,6 +62,8 @@ void main() {
         .where((n) => n.startsWith('Chapter') || n.startsWith('Side'))
         .toList();
     expect(names(), ['Chapter 1', 'Chapter 2 🔒', 'Side Story 1']);
+    expect(tester.widget<NovelCategoriesLine>(find.byType(NovelCategoriesLine)).names, ['Reading', 'Cultivation'],
+        reason: 'your categories, in the header');
 
     expect(find.byTooltip('Refresh chapters'), findsNothing, reason: 'the bar keeps jump and download; the rest is in the menu');
     expect(find.byTooltip('Open in browser'), findsNothing);

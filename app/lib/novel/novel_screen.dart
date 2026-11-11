@@ -15,6 +15,7 @@ import '../library/library_updater.dart';
 import '../settings/app_settings.dart';
 import '../router.dart';
 import '../sources/uninstall_flow.dart';
+import 'novel_categories_line.dart';
 import 'download_queue.dart';
 import 'novel_service.dart' show isLockedChapter;
 
@@ -432,6 +433,10 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
 final _pluginNameProvider = FutureProvider.family<String?, String>(
     (ref, id) async => (await ref.watch(servicesProvider).db.sourcesDao.installedPluginById(id))?.name);
 
+/// The names of a novel's categories, in category order.
+final _categoryNamesProvider = StreamProvider.family<List<String>, String>(
+    (ref, novelId) => ref.watch(servicesProvider).db.categoriesDao.watchCategoryNamesOf(novelId));
+
 class _Header extends ConsumerStatefulWidget {
   const _Header({required this.novel});
   final NovelRow novel;
@@ -445,6 +450,7 @@ class _HeaderState extends ConsumerState<_Header> {
   Widget build(BuildContext context) {
     final n = widget.novel;
     final text = Theme.of(context).textTheme;
+    final categories = ref.watch(_categoryNamesProvider(n.id)).value ?? const <String>[];
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -466,6 +472,11 @@ class _HeaderState extends ConsumerState<_Header> {
               if (n.artist != null && n.artist != n.author) Text(tidyInline(n.artist!) ?? '', style: text.bodySmall),
               const SizedBox(height: 4),
               Text('${n.status} · ${ref.watch(_pluginNameProvider(n.pluginId)).value ?? n.pluginId}', style: text.bodySmall),
+              // Your categories (not the source's genres, which are chips below): tap to edit.
+              if (n.inLibrary && categories.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                NovelCategoriesLine(names: categories, onTap: () => context.push(editNovelLocation(n.id))),
+              ],
             ]),
           ),
         ]),

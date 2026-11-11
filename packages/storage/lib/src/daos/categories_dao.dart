@@ -48,6 +48,14 @@ class CategoriesDao extends DatabaseAccessor<AppDatabase> with _$CategoriesDaoMi
       (update(category)..where((c) => c.id.equals(id)))
           .write(CategoryCompanion(excludeFromUpdates: Value(exclude), updatedAt: Value(db.now())));
 
+  /// The names of the novel's categories, in category order.
+  Stream<List<String>> watchCategoryNamesOf(String novelId) => customSelect(
+        'SELECT c.name AS name FROM novel_category nc JOIN category c ON c.id = nc.category_id '
+        'WHERE nc.novel_id = ? AND nc.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY c.sort',
+        variables: [Variable.withString(novelId)],
+        readsFrom: {novelCategory, category},
+      ).watch().map((rows) => [for (final r in rows) r.read<String>('name')]);
+
   /// How many novels are in the category.
   Future<int> countNovels(String id) async {
     final n = novelCategory.novelId.count();

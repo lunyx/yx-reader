@@ -57,8 +57,14 @@ void main() {
     expect(library['C']!.categoryIds, isEmpty, reason: 'Default');
     expect((library['A']!.inExcludedCategory, library['B']!.inExcludedCategory, library['C']!.inExcludedCategory), (false, true, false));
 
+    expect(await c.watchCategoryNamesOf(b).first, ['Reading', 'Dropped'], reason: 'names in category order');
+    await c.reorderCategories([dropped, reading]);
+    expect(await c.watchCategoryNamesOf(b).first, ['Dropped', 'Reading']);
+    expect(await c.watchCategoryNamesOf(loose).first, isEmpty);
+
     await c.deleteCategory(dropped);
     expect(await c.isNovelExcluded(b), isFalse, reason: 'a deleted category no longer excludes');
+    expect(await c.watchCategoryNamesOf(b).first, ['Reading']);
     expect((await lib.watchLibrary().first).firstWhere((n) => n.novel.name == 'B').categoryIds, {reading});
   });
 
