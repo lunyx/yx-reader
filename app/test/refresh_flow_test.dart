@@ -65,14 +65,14 @@ void main() {
     expect(tester.widget<NovelCategoriesLine>(find.byType(NovelCategoriesLine)).names, ['Reading', 'Cultivation'],
         reason: 'your categories, in the header');
 
-    expect(find.byTooltip('Refresh chapters'), findsNothing, reason: 'the bar keeps jump and download; the rest is in the menu');
+    expect(find.byIcon(Icons.refresh), findsNothing, reason: 'the bar keeps jump and download; the rest is in the menu');
     expect(find.byTooltip('Open in browser'), findsNothing);
     await tester.tap(find.byTooltip('More'));
     await tester.pump(); // the menu opens
     await tester.pump(const Duration(milliseconds: 400)); // and finishes opening
-    expect(find.text('Edit title, cover and categories'), findsOneWidget);
+    expect(find.text('Edit'), findsOneWidget);
     expect(find.text('Open in browser'), findsOneWidget);
-    await tester.tap(find.text('Refresh chapters'));
+    await tester.tap(find.text('Refresh'));
     await settle(12);
     expect(names(), ['Chapter 1', 'Chapter 2', 'Side Story 1']);
     expect(await tester.runAsync(() => services.db.downloadsDao.downloadOf(id, '/c2')), isNull,

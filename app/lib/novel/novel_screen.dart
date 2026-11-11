@@ -234,11 +234,11 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                   PopupMenuItem(
                     value: _More.refresh,
                     enabled: !_refreshing,
-                    child: const _MenuRow(Icons.refresh, 'Refresh chapters'),
+                    child: const _MenuRow(Icons.refresh, 'Refresh'),
                   ),
                   const PopupMenuItem(
                     value: _More.edit,
-                    child: _MenuRow(Icons.edit_outlined, 'Edit title, cover and categories'),
+                    child: _MenuRow(Icons.edit_outlined, 'Edit'),
                   ),
                   const PopupMenuItem(
                     value: _More.browser,

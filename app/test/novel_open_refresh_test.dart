@@ -96,7 +96,7 @@ void main() {
     await tester.tap(find.byTooltip('More'));
     await tester.pump(); // the menu opens
     await tester.pump(const Duration(milliseconds: 400)); // and finishes opening
-    await tester.tap(find.text('Refresh chapters'));
+    await tester.tap(find.text('Refresh'));
     await settle(14);
     expect(find.text('6 chapters'), findsOneWidget);
 
