@@ -68,7 +68,7 @@ Decided with the user, Nov 11 2026, done first as its own step (nothing is synce
 
 (User, Nov 11 2026.) **Settings > Local books is the only place** to choose the folder: "Choose folder" (then "Change folder" and "Remove"). Removing only forgets the folder: files, library entries and progress stay. Choosing a folder runs the first scan, which hashes every file (see above).
 
-**Browse > Sources** shows a built-in "Local" row only while a folder is set, with the folder's path under it for reference. It has no setup of its own (no picker, no prompt, no remove): everything about the folder is changed in Settings, so the picker is written once. Opening the row lists the subfolders, one per novel, like any source.
+**Browse > Sources** shows a built-in "Local" row only while a folder is set, with the folder's path under it for reference. It has no setup of its own (no picker, no prompt, no remove): everything about the folder is changed in Settings, so the picker is written once. Opening the row lists the subfolders, one per novel, and you add them to the library from there like any source's novels. Searching inside Local filters that list by name, and the global search (library first, then all sources) includes Local, so its novels show up in the results like any other source's (user, Nov 11 2026).
 
 ## Android folder access
 
