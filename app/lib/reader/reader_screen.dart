@@ -462,7 +462,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     void visit(RenderObject o) {
       if (found != null) return;
       if (o is RenderParagraph) {
-        if (!o.attached || !o.hasSize || !_laidOutNow(o)) return;
+        if (!o.attached || !o.hasSize) return;
         final top = o.localToGlobal(Offset.zero).dy;
         if (y < top || y >= top + o.size.height) return;
         final local = y - top;
@@ -482,35 +482,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     return found;
   }
 
-  /// A point in the text, kept as (block, distance from its top) so it can be
-  /// found again after scrolling: while scrolling, the list may correct its
-  /// scroll offset without the text moving, so offsets alone can't track it.
-  /// The block holding [y], else the nearest one below.
-  ({_BlockId id, double dy})? _anchorAt(double y) {
-    _BlockViewState? best;
-    Rect? bestRect;
-    for (final b in _blocks.values) {
-      final r = b.globalRect();
-      if (r == null) continue;
-      if (r.top <= y && y < r.bottom) {
-        best = b;
-        bestRect = r;
-        break;
-      }
-      if (r.top > y && (bestRect == null || r.top < bestRect.top)) {
-        best = b;
-        bestRect = r;
-      }
-    }
-    if (best == null) return null;
-    return (id: (best.chapterIndex, best.blockIndex), dy: y - bestRect!.top);
-  }
-
-  double? _anchorY(({_BlockId id, double dy}) a) {
-    final r = _blocks[a.id]?.globalRect();
-    return r == null ? null : r.top + a.dy;
-  }
-
   /// Turns a page. Pages are whole lines: forward, the first line not fully
   /// shown becomes the top line; backward, the page before is shown with its
   /// top line whole and everything from where this page started covered.
@@ -519,45 +490,30 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   Future<void> _page(int direction) async {
     final vp = _viewportRect();
     if (vp == null || !_scroll.hasClients) return;
-    // The text point that must land at a known place: forward, the new top line
-    // at the top; backward, where this page starts, at the bottom.
-    ({_BlockId id, double dy})? keep;
-    double keepAt;
-    double shift;
+    double newTop;
+    double? previousPageStart; // global, before scrolling (backward only)
     if (direction > 0) {
       final bottom = _pageEnd == null ? vp.bottom : vp.top + _pageEnd!;
       final cut = _lineAt(bottom - 0.5);
-      var newTop = cut != null && cut.$2 > bottom + 0.5 ? cut.$1 : bottom;
+      newTop = cut != null && cut.$2 > bottom + 0.5 ? cut.$1 : bottom;
       if (newTop - vp.top < _lineHeight) newTop = vp.bottom; // always move on
-      keep = _anchorAt(newTop);
-      keepAt = 0;
-      shift = newTop - vp.top;
     } else {
       // A line cut at the top belongs to the previous page.
       final first = _lineAt(vp.top + 0.5);
-      final start = first != null && first.$1 < vp.top - 0.5 ? first.$2 : vp.top;
-      keep = _anchorAt(start);
-      keepAt = vp.height;
-      shift = start - vp.bottom; // one screen up
+      previousPageStart = first != null && first.$1 < vp.top - 0.5 ? first.$2 : vp.top;
+      // One screen up. Its top line is made whole once it's on screen: text a
+      // screen above isn't always laid out yet (around chapter changes), so
+      // measuring it there can be wrong.
+      newTop = previousPageStart - vp.height;
     }
     final from = _scroll.offset;
     double clamp(double o) => o.clamp(_scroll.position.minScrollExtent, _scroll.position.maxScrollExtent);
     _setTapPaging(true);
     _paging = true;
     try {
-      await _scroll.animateTo(clamp(from + shift), duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
+      await _scroll.animateTo(clamp(from + newTop - vp.top), duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
       // Measure the final layout, not the frame before it.
       await WidgetsBinding.instance.endOfFrame;
-      // Put the kept point exactly in place (only off if the list corrected its offset).
-      final top = _viewportRect();
-      final y = keep == null ? null : _anchorY(keep);
-      if (mounted && top != null && y != null) {
-        final off = y - (top.top + keepAt);
-        if (off.abs() > 0.5) {
-          _scroll.jumpTo(clamp(_scroll.offset + off));
-          await WidgetsBinding.instance.endOfFrame;
-        }
-      }
       if (direction < 0 && mounted) {
         // No half line at the top: move down to the start of the next line (less than a line).
         final top = _viewportRect();
@@ -573,14 +529,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     if (!mounted) return;
     final now = _viewportRect();
     if (now != null) {
-      double end;
-      if (direction > 0) {
+      final double end;
+      if (previousPageStart == null) {
         // Below the last full line.
         final cut = _lineAt(now.bottom - 0.5);
         end = cut != null && cut.$2 > now.bottom + 0.5 ? cut.$1 : now.bottom;
       } else {
         // Everything from where the page we left starts.
-        end = (keep == null ? null : _anchorY(keep)) ?? now.bottom;
+        end = previousPageStart - (_scroll.offset - from);
       }
       setState(() => _pageEnd = end < now.bottom - 0.5 ? end - now.top : null);
     }
@@ -1100,19 +1056,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   }
 }
 
-/// Whether [o] belongs to a part of the list laid out in the latest pass. A
-/// list keeps one item of a part that's off screen (beyond the cache), with
-/// an outdated position: it must not be measured.
-bool _laidOutNow(RenderObject o) {
-  RenderObject? p = o.parent;
-  while (p != null && p is! RenderSliver) {
-    p = p.parent;
-  }
-  if (p == null) return true;
-  final g = (p as RenderSliver).geometry;
-  return g != null && g.cacheExtent > 0;
-}
-
 /// Inline style of a run; note markers are small, bold and dotted-underlined
 /// so they read as tappable.
 TextStyle _runStyle(TextRun r, TextStyle base, {Color? accent}) => TextStyle(
@@ -1201,7 +1144,7 @@ class _BlockViewState extends State<_BlockView> {
 
   Rect? globalRect() {
     final box = context.findRenderObject() as RenderBox?;
-    if (box == null || !box.attached || !box.hasSize || !_laidOutNow(box)) return null;
+    if (box == null || !box.attached || !box.hasSize) return null;
     return box.localToGlobal(Offset.zero) & box.size;
   }
 

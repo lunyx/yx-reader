@@ -23,18 +23,6 @@ String chapterHtml(int n) {
   return out.toString();
 }
 
-/// Text that's really laid out now: a list keeps one item of a part that's off screen, with an
-/// outdated position, which isn't drawn and must not be counted.
-bool laidOutNow(RenderObject o) {
-  RenderObject? p = o.parent;
-  while (p != null && p is! RenderSliver) {
-    p = p.parent;
-  }
-  if (p == null) return true;
-  final g = (p as RenderSliver).geometry;
-  return g != null && g.cacheExtent > 0;
-}
-
 void main() {
   late AppServices services;
   late String novelId;
@@ -89,7 +77,7 @@ void main() {
     final end = cover.evaluate().isEmpty ? vp.bottom : tester.getRect(cover).top;
     final out = <String>[];
     for (final p in tester.renderObjectList<RenderParagraph>(find.descendant(of: find.byType(CustomScrollView), matching: find.byType(RichText)))) {
-      if (!p.attached || !p.hasSize || !laidOutNow(p)) continue;
+      if (!p.attached || !p.hasSize) continue;
       final text = p.text.toPlainText();
       if (text.isEmpty) continue;
       final origin = p.localToGlobal(Offset.zero);
@@ -107,7 +95,7 @@ void main() {
   (String, double)? topLine(WidgetTester tester) {
     final vp = tester.getRect(find.byType(CustomScrollView));
     for (final p in tester.renderObjectList<RenderParagraph>(find.descendant(of: find.byType(CustomScrollView), matching: find.byType(RichText)))) {
-      if (!p.attached || !p.hasSize || !laidOutNow(p)) continue;
+      if (!p.attached || !p.hasSize) continue;
       final top = p.localToGlobal(Offset.zero).dy;
       final local = vp.top + 1 - top;
       if (local < 0 || local >= p.size.height) continue;
@@ -122,7 +110,7 @@ void main() {
   /// Where a remembered line is now (global top of its glyphs), if on screen.
   double? findLine(WidgetTester tester, (String, double) line) {
     for (final p in tester.renderObjectList<RenderParagraph>(find.descendant(of: find.byType(CustomScrollView), matching: find.byType(RichText)))) {
-      if (!p.attached || !p.hasSize || !laidOutNow(p) || p.text.toPlainText() != line.$1) continue;
+      if (!p.attached || !p.hasSize || p.text.toPlainText() != line.$1) continue;
       return p.localToGlobal(Offset.zero).dy + line.$2;
     }
     return null;
