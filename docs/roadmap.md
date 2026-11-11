@@ -59,7 +59,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 ## Phase 3
 
 - TTS with background playback and media controls, auto-advance.
-- EPUB import (local novels) and export.
+- EPUB: reading a folder of EPUBs as novels with volumes is planned in detail (user, Nov 11 2026): see [local source](architecture/local-source.md). Exporting novels as EPUB comes later.
 - Source migration.
 - Trackers: AniList, MyAnimeList.
 - Custom CSS/JS snippets (global and per plugin), bionic reading, reader search.
