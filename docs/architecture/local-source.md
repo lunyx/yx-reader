@@ -33,16 +33,25 @@ Always on, no setting: it is cheap because of a fingerprint.
 - **New file** = a new volume; its chapters appear in the Updates tab like any new chapters. **Changed file** = that volume is parsed again, keeping progress where chapters still match. **Removed file** = its chapters and your progress are kept and the volume is marked missing, so deleting a file never loses your place.
 - It runs on a manual refresh, when you open the novel, and as part of the library update. A local novel's check needs no network, so the offline rules ("skipped while offline") don't apply to it.
 
-## Navigation: a volume selector
+## Navigation: sections and a section selector
 
-(Chosen over one mixed list because chapter numbers repeat in every volume, which makes jumping ambiguous.)
+**Terminology (user, Nov 11 2026):** the generic word is **section**. "Volume" is only right for books, and some sources split only side stories; "page" clashes with the reader's page turning, "group" with scanlation groups, "part" with split chapters. A section shows under **its own name**: "Volume 2" for an EPUB, "Side Stories", "Chapters 1-99", or "Section 3" when a source gives only a bare number. The word "section" itself appears only in the setting and in screen-reader labels. Internally a section is the chapter's `page`.
 
-- The novel screen shows **one volume at a time**, with a selector ("Volume 2 of 12"). Jump to chapter and its search work inside the selected volume, so numbers never collide, and a "Side Stories" volume needs no special ordering.
-- It opens on the volume holding the continue chapter, or the first; the choice is remembered per novel. Continue and Resume still work across the whole novel and switch the selector.
-- **Reader:** the continuous column ends at the end of a volume with an **end-of-volume card**, "End of Volume 1 · Continue to Volume 2" (when there is one). One tap opens the next volume's first chapter. Volumes are usually standalone, with their own prologue and epilogue, so this is the boundary the book already has.
-- The end-of-volume card counts as the trigger that marks the volume's last chapter read (a chapter is otherwise read when the next chapter's text shows). The last chapter of a novel has the same gap today (its end marker marks nothing); fix both together.
-- Outside the list (reader title, History, Updates, notifications) chapters show the volume, "Volume 2 · Chapter 3", because a bare "Chapter 3" is ambiguous there.
-- **Web sources keep their flat chapter list.** Several sources use pages only to split a huge list (a 4,000-chapter novel in chunks), and a selector would make "jump to chapter 3000" harder. A per-novel "group by volume" switch could come later.
+**Why a selector, not one mixed list:** chapter numbers repeat in every volume, which makes jumping ambiguous.
+
+- The novel screen shows **one section at a time**, with a selector ("Volume 2 of 12"). Jump to chapter and its search work inside the selected section, so numbers never collide. If nothing matches there, it offers to search the other sections too, so grouping never makes a chapter unreachable.
+- Sections are ordered by where their first chapter sits in the list, so a "Side Stories" section can't come before chapter 1 and needs no special ordering.
+- Continue and Resume still work across the whole novel and switch the selector to the section holding the chapter.
+- **Reader:** the continuous column ends at the end of a section with an **end-of-section card**, "End of Volume 1 · Continue to Volume 2" (when there is one). One tap opens the next section's first chapter. Volumes are usually standalone, with their own prologue and epilogue, so this is the boundary the book already has.
+- The end-of-section card counts as the trigger that marks the section's last chapter read (a chapter is otherwise read when the next chapter's text shows). The last chapter of a novel has the same gap today (its end marker marks nothing); fix both together.
+- Outside the list (reader title, History, Updates, notifications) chapters of a grouped novel show their section, "Volume 2 · Chapter 3", because a bare "Chapter 3" is ambiguous there.
+
+### The setting
+
+- **Local novels are always grouped**: they are volumes by definition.
+- **Online sources** are grouped only if you ask. A global setting, worded to make clear it is for online sources only, sets the default (off): *Settings > Chapter list > "Group chapters by section (online sources)"*, with the explanation "For online sources that split their chapters into sections, such as volumes or side stories. Local books are always grouped. You can change it for one novel in its ⋮ menu."
+- **Per novel:** a "Group by section" switch in the novel screen's ⋮ menu, shown only when the novel has two or more sections. It overrides the default, so one novel with real volumes can be grouped while a 4,000-chapter list split into chunks of 50 stays flat.
+- With grouping off, online novels look exactly as they do today.
 
 ## Android folder access
 
@@ -55,12 +64,12 @@ Overlord on Atsumaru (`atsu.moe`, JSON API: `/api/manga/page`, `/api/manga/allCh
 - The API has **no volume field**. Chapters carry a running number across the whole series (1 to 143) and a title; the volume is only in the title text ("Chapter 3: Vol1 C3 Battle of Carne Village", "Chapter 143: Vol 16 Epilogue"). A pattern on the title finds the volume for 168 of 173 entries.
 - There are **two scanlation groups with different layouts**: NovelBuddy (173 entries, global numbering, volume in the title) and Red (137 entries, "Chapter 1…" then "Volume 14: 4 - Well-Prepared Traps (Part 9)" with fractional numbers). The plugin shows only one of them (NovelBuddy).
 - **Split chapters share a number** (142.2.1 to 142.2.3 all 142.2; 142.3.1 to 142.3.4 all 142.3), and the plugin keeps one entry per number, so **5 parts are dropped** (the story text of "Vol 16 Chapter 5: Kill Steal"). A plugin bug, reported upstream as a fix to `plugins/english/atsumaru.ts` in the LNReader plugins repo (version 1.0.2): sort by number then the site's own `index`, and drop only exact duplicates (same number and title). Verified offline against the site's real replies: 173 chapters instead of 168.
-- So for remote sources, volumes could only be guessed from titles. Don't group them automatically; if wanted, make it an opt-in "volume from title" pattern per source.
+- So for remote sources, sections can only be guessed from titles. Grouping online sources is opt-in (the setting above) and uses the sections the source itself provides; a "section from title" pattern per source could come later.
 - Note: from the build sandbox, the app's HTTP client gets a 403 from this site while curl gets 200 with identical headers (curl speaks HTTP/2; the app's client only HTTP/1.1). It fits the Cloudflare fingerprint behavior described in [web view](webview.md#cloudflare-solver-byparr).
 
 ## Build order and open items
 
-1. **Volume support in the app:** selector on the novel screen, volume-aware jump, end-of-volume card, volume names outside the list, the read marking at volume and novel ends. Needs nothing from EPUBs; can be tested with fake multi-volume data.
+1. **Sections in the app:** the setting and per-novel switch, the section selector on the novel screen, section-aware jump, the end-of-section card, section names outside the list, the read marking at section and novel ends. Needs nothing from EPUBs; can be tested with fake multi-section data. Each part is reviewed with the user before it is built.
 2. **Local source:** the parent-folder setting, Browse > Local, the fingerprint scan.
 3. **EPUB reading:** zip, package file and table of contents (Dart `archive` and `xml`), nav document and NCX, books with several chapters per file or one chapter over several files, front matter and illustration pages. Tested with EPUBs generated in the tests, and real ones on a device.
 
