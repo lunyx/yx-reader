@@ -33,7 +33,7 @@ Always on, no setting: it is cheap because of a fingerprint.
 - The one gap: a file edited to the same size with an unchanged modified time goes unnoticed until it changes again; in practice that essentially never happens. Hashing is about 43 MB/s in Dart (measured), so hashing everything on every scan would cost seconds per 100s of MB, against about 2 ms for a size and time check.
 - "Differs" means any signal the platform gives differs: size (always available), the modified time (some Android storage providers report none), and on desktop the file system's changed time. Creation time is not used: Android's folder access doesn't report it, it stays the same when a file is overwritten in place, and a delete-and-recreate changes the modified time anyway. More signals only mean fewer missed edits, because the hash always decides. If a provider reports neither size nor time, hash.
 - **New file** = a new volume; its chapters appear in the Updates tab like any new chapters. **Changed file** = that volume is parsed again, keeping progress where chapters still match. **Removed file** = its chapters and your progress are kept and the volume is marked missing, so deleting a file never loses your place.
-- It runs on a manual refresh, when you open the novel, and as part of the library update. A local novel's check needs no network, so the offline rules ("skipped while offline") don't apply to it.
+- It runs once when a folder is chosen or changed, on a manual refresh, when you open the novel, and as part of the library update (which follows the automatic-check schedule). There is no separate "check now" button (user, Nov 11 2026). A local novel's check needs no network, so the offline rules ("skipped while offline") don't apply to it.
 
 ## Renaming `page` to `section` in the database
 
@@ -63,6 +63,10 @@ Decided with the user, Nov 11 2026, done first as its own step (nothing is synce
 - **Per novel:** on the **Edit novel** screen, "Group by section": Follow default, On or Off. Shown only for online novels with two or more sections (local novels are always grouped). It overrides the default, so one novel with real volumes can be grouped while a 4,000-chapter list split into chunks of 50 stays flat. Stored in `novel_setting`.
 - **Indicator:** an icon in the chapter list's "N chapters" row shows whether the novel is grouped; only online novels that have sections show it. It is **not tappable**: everything is edited on the Edit screen (the categories line in the header is just text too).
 - With grouping off, online novels look exactly as they do today.
+
+## Where it is set up
+
+(User, Nov 11 2026.) **Settings > Local books** holds the one stored folder, with "Change folder" and "Remove" (removing only forgets the folder: files, library entries and progress stay). **Browse > Sources** has a built-in "Local" row; before a folder is set, opening it offers "Choose folder" with the same picker, afterwards it lists the subfolders, one per novel, like any source. Choosing a folder runs the first scan, which hashes every file (see above).
 
 ## Android folder access
 
