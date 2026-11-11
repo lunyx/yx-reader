@@ -48,6 +48,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
   - To build, in this order: **keep screen on** (not implemented; setting, on by default), **find/replace/remove text rules** (junk lines in translated novels; global and per source), optionally **volume buttons for paging** (Android).
   - Cut: paragraph spacing (pointless, user), battery/time (pointless, fullscreen can be turned off and the system bar shows them), swipe gestures (swipe scrolls; continuous cross-chapter scrolling replaces chapter swipes), tap to scroll (whole-page tap paging is better).
   - Low priority: auto-scroll.
+- Inline images (user, Nov 11 2026; not built): show chapter images in the text instead of the "Show image" button (a setting: always / on Wi-Fi / tap to show), and save them with downloaded and saved chapters so they work offline (today only the text is stored). Their space must be known before they load, or the page cover redone after, so tap paging stays exact.
 - Novel screen extras: multi-select, jump to chapter (done in 0.1.4), bulk download (done in 0.1.4), edit info, custom cover, scanlator filter, continue reading.
 - Library extras: badges, novels per row, multi-select actions, incognito mode, downloaded-only mode.
 - Local export/import, download cooldown, user agent setting, data management (clear updates).

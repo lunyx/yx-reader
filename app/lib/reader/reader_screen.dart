@@ -442,58 +442,146 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  /// The text line at global [y], if [y] is on one.
+  /// The line at global [y], if [y] is on one: a line of text, or an element
+  /// that isn't text (scene break, image, chapter title) as one unit, so a
+  /// page edge never falls inside it. Null in the space between them.
   (double, double)? _lineAt(double y) {
     for (final b in _blocks.values) {
       final r = b.globalRect();
       if (r == null || y < r.top || y >= r.bottom) continue;
-      return b.lineSpanAt(y);
+      return b.lineSpanAt(y) ?? b.unitSpanAt(y); // null in the spacing below a block
     }
-    return null;
+    return _otherLineAt(y);
+  }
+
+  /// Text outside the chapter blocks (chapter titles, the end marker, loading text), by its lines.
+  (double, double)? _otherLineAt(double y) {
+    final root = _viewportKey.currentContext?.findRenderObject();
+    if (root == null) return null;
+    (double, double)? found;
+    void visit(RenderObject o) {
+      if (found != null) return;
+      if (o is RenderParagraph) {
+        if (!o.attached || !o.hasSize || !_laidOutNow(o)) return;
+        final top = o.localToGlobal(Offset.zero).dy;
+        if (y < top || y >= top + o.size.height) return;
+        final local = y - top;
+        for (final b in o.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: o.text.toPlainText().length),
+            boxHeightStyle: ui.BoxHeightStyle.includeLineSpacingMiddle)) {
+          if (local >= b.top && local < b.bottom) {
+            found = (top + b.top, top + b.bottom);
+            return;
+          }
+        }
+        return;
+      }
+      o.visitChildren(visit);
+    }
+
+    root.visitChildren(visit);
+    return found;
+  }
+
+  /// A point in the text, kept as (block, distance from its top) so it can be
+  /// found again after scrolling: while scrolling, the list may correct its
+  /// scroll offset without the text moving, so offsets alone can't track it.
+  /// The block holding [y], else the nearest one below.
+  ({_BlockId id, double dy})? _anchorAt(double y) {
+    _BlockViewState? best;
+    Rect? bestRect;
+    for (final b in _blocks.values) {
+      final r = b.globalRect();
+      if (r == null) continue;
+      if (r.top <= y && y < r.bottom) {
+        best = b;
+        bestRect = r;
+        break;
+      }
+      if (r.top > y && (bestRect == null || r.top < bestRect.top)) {
+        best = b;
+        bestRect = r;
+      }
+    }
+    if (best == null) return null;
+    return (id: (best.chapterIndex, best.blockIndex), dy: y - bestRect!.top);
+  }
+
+  double? _anchorY(({_BlockId id, double dy}) a) {
+    final r = _blocks[a.id]?.globalRect();
+    return r == null ? null : r.top + a.dy;
   }
 
   /// Turns a page. Pages are whole lines: forward, the first line not fully
-  /// shown becomes the top line; backward, the previous page ends exactly
-  /// where this one starts, with its own top line aligned. Afterwards
-  /// anything below the page's last full line is covered, so each tap shows
-  /// one page and nothing is read twice.
+  /// shown becomes the top line; backward, the page before is shown with its
+  /// top line whole and everything from where this page started covered.
+  /// Afterwards anything that belongs to the next page is covered, so each
+  /// tap shows one page and nothing is read twice.
   Future<void> _page(int direction) async {
     final vp = _viewportRect();
     if (vp == null || !_scroll.hasClients) return;
-    double newTop;
-    double? previousPageEnd; // global, before scrolling (backward only)
+    // The text point that must land at a known place: forward, the new top line
+    // at the top; backward, where this page starts, at the bottom.
+    ({_BlockId id, double dy})? keep;
+    double keepAt;
+    double shift;
     if (direction > 0) {
       final bottom = _pageEnd == null ? vp.bottom : vp.top + _pageEnd!;
       final cut = _lineAt(bottom - 0.5);
-      newTop = cut != null && cut.$2 > bottom + 0.5 ? cut.$1 : bottom;
+      var newTop = cut != null && cut.$2 > bottom + 0.5 ? cut.$1 : bottom;
       if (newTop - vp.top < _lineHeight) newTop = vp.bottom; // always move on
+      keep = _anchorAt(newTop);
+      keepAt = 0;
+      shift = newTop - vp.top;
     } else {
       // A line cut at the top belongs to the previous page.
       final first = _lineAt(vp.top + 0.5);
-      final end = first != null && first.$1 < vp.top - 0.5 ? first.$2 : vp.top;
-      previousPageEnd = end;
-      final y0 = end - vp.height;
-      final atTop = _lineAt(y0 + 0.5);
-      newTop = atTop != null && atTop.$1 < y0 - 0.5 ? atTop.$2 : y0; // no half line at the top
+      final start = first != null && first.$1 < vp.top - 0.5 ? first.$2 : vp.top;
+      keep = _anchorAt(start);
+      keepAt = vp.height;
+      shift = start - vp.bottom; // one screen up
     }
     final from = _scroll.offset;
-    final target = (from + newTop - vp.top).clamp(_scroll.position.minScrollExtent, _scroll.position.maxScrollExtent);
+    double clamp(double o) => o.clamp(_scroll.position.minScrollExtent, _scroll.position.maxScrollExtent);
     _setTapPaging(true);
     _paging = true;
     try {
-      await _scroll.animateTo(target, duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
+      await _scroll.animateTo(clamp(from + shift), duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
       // Measure the final layout, not the frame before it.
       await WidgetsBinding.instance.endOfFrame;
+      // Put the kept point exactly in place (only off if the list corrected its offset).
+      final top = _viewportRect();
+      final y = keep == null ? null : _anchorY(keep);
+      if (mounted && top != null && y != null) {
+        final off = y - (top.top + keepAt);
+        if (off.abs() > 0.5) {
+          _scroll.jumpTo(clamp(_scroll.offset + off));
+          await WidgetsBinding.instance.endOfFrame;
+        }
+      }
+      if (direction < 0 && mounted) {
+        // No half line at the top: move down to the start of the next line (less than a line).
+        final top = _viewportRect();
+        final atTop = top == null ? null : _lineAt(top.top + 0.5);
+        if (top != null && atTop != null && atTop.$1 < top.top - 0.5) {
+          _scroll.jumpTo(clamp(_scroll.offset + atTop.$2 - top.top));
+          await WidgetsBinding.instance.endOfFrame;
+        }
+      }
     } finally {
       _paging = false;
     }
     if (!mounted) return;
     final now = _viewportRect();
     if (now != null) {
-      final moved = _scroll.offset - from;
-      final cut = _lineAt(now.bottom - 0.5);
-      var end = cut != null && cut.$2 > now.bottom + 0.5 ? cut.$1 : now.bottom;
-      if (previousPageEnd != null) end = math.min(end, previousPageEnd - moved);
+      double end;
+      if (direction > 0) {
+        // Below the last full line.
+        final cut = _lineAt(now.bottom - 0.5);
+        end = cut != null && cut.$2 > now.bottom + 0.5 ? cut.$1 : now.bottom;
+      } else {
+        // Everything from where the page we left starts.
+        end = (keep == null ? null : _anchorY(keep)) ?? now.bottom;
+      }
       setState(() => _pageEnd = end < now.bottom - 0.5 ? end - now.top : null);
     }
     _updateAfterLayout();
@@ -1012,6 +1100,19 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   }
 }
 
+/// Whether [o] belongs to a part of the list laid out in the latest pass. A
+/// list keeps one item of a part that's off screen (beyond the cache), with
+/// an outdated position: it must not be measured.
+bool _laidOutNow(RenderObject o) {
+  RenderObject? p = o.parent;
+  while (p != null && p is! RenderSliver) {
+    p = p.parent;
+  }
+  if (p == null) return true;
+  final g = (p as RenderSliver).geometry;
+  return g != null && g.cacheExtent > 0;
+}
+
 /// Inline style of a run; note markers are small, bold and dotted-underlined
 /// so they read as tappable.
 TextStyle _runStyle(TextRun r, TextStyle base, {Color? accent}) => TextStyle(
@@ -1062,6 +1163,9 @@ class _BlockView extends StatefulWidget {
 
 class _BlockViewState extends State<_BlockView> {
   final _textKey = GlobalKey();
+
+  /// The visible part of a block that isn't text (scene break, image), without its spacing.
+  final _unitKey = GlobalKey();
   var _showImage = false;
 
   int get chapterIndex => widget.chapterIndex;
@@ -1097,7 +1201,7 @@ class _BlockViewState extends State<_BlockView> {
 
   Rect? globalRect() {
     final box = context.findRenderObject() as RenderBox?;
-    if (box == null || !box.attached || !box.hasSize) return null;
+    if (box == null || !box.attached || !box.hasSize || !_laidOutNow(box)) return null;
     return box.localToGlobal(Offset.zero) & box.size;
   }
 
@@ -1145,6 +1249,17 @@ class _BlockViewState extends State<_BlockView> {
       }
     }
     return null;
+  }
+
+  /// For a block that isn't text (scene break, image): its visible part as
+  /// one unit, if global [y] is on it.
+  (double, double)? unitSpanAt(double globalY) {
+    if (widget.block is TextBlock || widget.hidden) return null;
+    final box = _unitKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached || !box.hasSize) return null;
+    final top = box.localToGlobal(Offset.zero).dy;
+    final bottom = top + box.size.height;
+    return globalY >= top && globalY < bottom ? (top, bottom) : null;
   }
 
   /// On-screen rectangles of this block's note markers, with their note ids
@@ -1219,13 +1334,16 @@ class _BlockViewState extends State<_BlockView> {
     return switch (widget.block) {
       SceneBreak() => Padding(
           padding: pad.copyWith(top: s.fontSize * 0.5),
-          child: Center(child: Text('* * *', style: widget.style.copyWith(color: widget.style.color!.withValues(alpha: 0.6)))),
+          child: Center(key: _unitKey, child: Text('* * *', style: widget.style.copyWith(color: widget.style.color!.withValues(alpha: 0.6)))),
         ),
       ImageBlock(:final src) => Padding(
           padding: pad,
-          child: _showImage
+          child: KeyedSubtree(
+            key: _unitKey,
+            child: _showImage
               ? Image.network(src, errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined))
               : OutlinedButton.icon(onPressed: () => setState(() => _showImage = true), icon: const Icon(Icons.image_outlined), label: const Text('Show image')),
+          ),
         ),
       final TextBlock b => Padding(
           padding: pad.copyWith(left: b.kind == TextKind.quote || b.kind == TextKind.listItem ? s.horizontalPadding + s.fontSize : null),
