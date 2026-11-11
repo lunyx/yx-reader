@@ -31,6 +31,18 @@ void main() {
     expect(names('c2', existing: {'c1'}), ['A', 'B', 'C'], reason: 'the category is gone');
   });
 
+  test('All can hide categories: a novel in any hidden one is left out, even with another category; other views are unaffected', () {
+    final novels = [entry('Reading only', categories: {'r'}), entry('Reading and dropped', categories: {'r', 'd'}), entry('Dropped', categories: {'d'}), entry('None')];
+    List<String> names(String view, {Set<String> hidden = const {'d'}, Set<String> existing = const {'r', 'd'}}) =>
+        filterByCategory(novels, view, existing, hiddenFromAll: hidden).map((l) => l.novel.name).toList();
+    expect(names(categoryAll), ['Reading only', 'None']);
+    expect(names('d'), ['Reading and dropped', 'Dropped'], reason: 'its own view still shows them');
+    expect(names('r'), ['Reading only', 'Reading and dropped']);
+    expect(names(categoryDefault), ['None']);
+    expect(names(categoryAll, existing: {'r'}), ['Reading only', 'Reading and dropped', 'Dropped', 'None'], reason: 'a deleted category hides nothing');
+    expect(names(categoryAll, hidden: {}), hasLength(4));
+  });
+
   test('category helpers: counts, taken names, cover addresses', () {
     expect(categoryCounts([entry('A', categories: {'c1'}), entry('B', categories: {'c1', 'c2'}), entry('C')]), {'c1': 2, 'c2': 1});
     final all = [category('1', 'Reading'), category('2', 'Dropped')];
@@ -249,6 +261,25 @@ void main() {
       await settle(tester);
       expect(find.text('Alpha Novel'), findsNothing);
       expect(find.text('Bravo Novel'), findsOneWidget);
+
+      // Long press All: hide Reading from it.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
+      await settle(tester);
+      expect(find.byIcon(Icons.visibility_off_outlined), findsNothing);
+      await tester.longPress(find.widgetWithText(ChoiceChip, 'All'));
+      await settle(tester, 3);
+      expect(find.text('Hide from All'), findsOneWidget);
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'Reading'));
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await settle(tester);
+      expect(await tester.runAsync(() => services.db.settingsDao.getSetting(libraryAllHiddenKey)), [reading]);
+      expect(find.text('Alpha Novel'), findsNothing, reason: 'hidden from All');
+      expect(find.text('Bravo Novel'), findsOneWidget);
+      expect(find.byIcon(Icons.visibility_off_outlined), findsOneWidget, reason: 'All says it hides something');
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Reading'));
+      await settle(tester);
+      expect(find.text('Alpha Novel'), findsOneWidget, reason: 'still in its own view');
       await finish(tester);
     });
   });

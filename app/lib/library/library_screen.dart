@@ -27,10 +27,27 @@ final libraryCategoryProvider = StreamProvider<String>((ref) => ref
     .watchSetting(libraryCategoryKey)
     .map((v) => v is String && v.isNotEmpty ? v : categoryAll));
 
-/// The novels in the chosen view. A category that no longer exists shows everything.
-List<LibraryNovel> filterByCategory(List<LibraryNovel> novels, String selected, Set<String> existingIds) {
+/// Categories left out of the All view (long press All), e.g. Dropped. Stored as a setting.
+const libraryAllHiddenKey = 'libraryAllHidden';
+
+final libraryAllHiddenProvider = StreamProvider<Set<String>>((ref) => ref
+    .watch(servicesProvider)
+    .db
+    .settingsDao
+    .watchSetting(libraryAllHiddenKey)
+    .map((v) => v is List ? {for (final e in v) if (e is String) e} : <String>{}));
+
+/// The novels in the chosen view. A category that no longer exists shows All.
+/// All leaves out novels in any of [hiddenFromAll] (even if they're also in
+/// another category); a category's own view and Default are unaffected.
+List<LibraryNovel> filterByCategory(List<LibraryNovel> novels, String selected, Set<String> existingIds,
+    {Set<String> hiddenFromAll = const {}}) {
   if (selected == categoryDefault) return [for (final l in novels) if (l.categoryIds.isEmpty) l];
-  if (selected == categoryAll || !existingIds.contains(selected)) return novels;
+  if (selected == categoryAll || !existingIds.contains(selected)) {
+    final hidden = hiddenFromAll.intersection(existingIds);
+    if (hidden.isEmpty) return novels;
+    return [for (final l in novels) if (!l.categoryIds.any(hidden.contains)) l];
+  }
   return [for (final l in novels) if (l.categoryIds.contains(selected)) l];
 }
 
@@ -141,12 +158,13 @@ class LibraryScreen extends ConsumerWidget {
           }
           final categories = ref.watch(categoriesProvider).value ?? const <CategoryRow>[];
           final selected = ref.watch(libraryCategoryProvider).value ?? categoryAll;
-          final shown = filterByCategory(novels, selected, {for (final c in categories) c.id});
+          final hidden = ref.watch(libraryAllHiddenProvider).value ?? const <String>{};
+          final shown = filterByCategory(novels, selected, {for (final c in categories) c.id}, hiddenFromAll: hidden);
           return Column(children: [
             if (categories.isNotEmpty) CategoryChips(categories: categories, selected: selected),
             Expanded(
               child: shown.isEmpty
-                  ? const Center(child: Text('No novels in this category.'))
+                  ? Center(child: Text(selected == categoryAll ? 'No novels to show here. Long press All to choose what it hides.' : 'No novels in this category.', textAlign: TextAlign.center))
                   : RefreshIndicator(onRefresh: () => _update(ref), child: LibraryGrid(novels: shown, missingSources: _missingSources(ref))),
             ),
           ]);
@@ -166,11 +184,13 @@ class CategoryChips extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final dao = ref.read(servicesProvider).db.settingsDao;
-    Widget chip(String id, String label, {CategoryRow? category}) => Padding(
+    final hidden = (ref.watch(libraryAllHiddenProvider).value ?? const <String>{}).intersection({for (final c in categories) c.id});
+    Widget chip(String id, String label, {CategoryRow? category, VoidCallback? onLongPress, Widget? avatar}) => Padding(
           padding: const EdgeInsets.only(right: 8),
           child: GestureDetector(
-            onLongPress: category == null ? null : () => showCategoryDialog(context, ref, category: category),
+            onLongPress: onLongPress ?? (category == null ? null : () => showCategoryDialog(context, ref, category: category)),
             child: ChoiceChip(
+              avatar: avatar,
               label: Text(label),
               selected: selected == id || (id == categoryAll && !categories.any((c) => c.id == selected) && selected != categoryDefault),
               onSelected: (_) => dao.setSetting(libraryCategoryKey, id),
@@ -183,13 +203,67 @@ class CategoryChips extends ConsumerWidget {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         children: [
-          chip(categoryAll, 'All'),
+          chip(
+            categoryAll,
+            'All',
+            onLongPress: () => showHideFromAllDialog(context, ref),
+            // Something is left out of All: say so, so it isn't mistaken for missing novels.
+            avatar: hidden.isEmpty ? null : Tooltip(message: '${hidden.length} hidden', child: const Icon(Icons.visibility_off_outlined, size: 18)),
+          ),
           chip(categoryDefault, 'Default'),
           for (final c in categories) chip(c.id, c.name, category: c),
         ],
       ),
     );
   }
+}
+
+/// Choose the categories the All view leaves out.
+Future<void> showHideFromAllDialog(BuildContext context, WidgetRef ref) async {
+  final categories = ref.read(categoriesProvider).value ?? const <CategoryRow>[];
+  final current = ref.read(libraryAllHiddenProvider).value ?? const <String>{};
+  final chosen = await showDialog<Set<String>>(
+    context: context,
+    builder: (_) => _HideFromAllDialog(categories: categories, initial: current),
+  );
+  if (chosen == null) return;
+  await ref.read(servicesProvider).db.settingsDao.setSetting(libraryAllHiddenKey, chosen.toList()..sort());
+}
+
+class _HideFromAllDialog extends StatefulWidget {
+  const _HideFromAllDialog({required this.categories, required this.initial});
+  final List<CategoryRow> categories;
+  final Set<String> initial;
+
+  @override
+  State<_HideFromAllDialog> createState() => _HideFromAllDialogState();
+}
+
+class _HideFromAllDialogState extends State<_HideFromAllDialog> {
+  late final _chosen = {...widget.initial};
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Hide from All'),
+        content: widget.categories.isEmpty
+            ? const Text('No categories yet.')
+            : SizedBox(
+                width: double.maxFinite,
+                child: ListView(shrinkWrap: true, children: [
+                  for (final c in widget.categories)
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(c.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      value: _chosen.contains(c.id),
+                      onChanged: (v) => setState(() => v == true ? _chosen.add(c.id) : _chosen.remove(c.id)),
+                    ),
+                ]),
+              ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, _chosen), child: const Text('Save')),
+        ],
+      );
 }
 
 /// The library as a grid of covers, with an optional footer after it.

@@ -142,6 +142,7 @@ class CategoriesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final categories = ref.watch(categoriesProvider).value ?? const <CategoryRow>[];
     final counts = categoryCounts(ref.watch(libraryProvider).value ?? const []);
+    final hiddenFromAll = ref.watch(libraryAllHiddenProvider).value ?? const <String>{};
     final dao = ref.read(servicesProvider).db.categoriesDao;
     return Scaffold(
       appBar: AppBar(title: const Text('Categories')),
@@ -175,7 +176,7 @@ class CategoriesScreen extends ConsumerWidget {
                 return ListTile(
                   key: ValueKey(c.id),
                   title: Text(c.name),
-                  subtitle: Text('$n novel${n == 1 ? '' : 's'}${c.excludeFromUpdates ? ' · skips updates' : ''}'),
+                  subtitle: Text('$n novel${n == 1 ? '' : 's'}${c.excludeFromUpdates ? ' · skips updates' : ''}${hiddenFromAll.contains(c.id) ? ' · hidden from All' : ''}'),
                   trailing: const Icon(Icons.drag_handle),
                   onTap: () => showCategoryDialog(context, ref, category: c),
                 );
