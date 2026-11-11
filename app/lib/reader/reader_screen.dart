@@ -1012,7 +1012,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                             color: theme.text,
                             text: 'Start of ${sectionName(_chapters[first].chapter.section)}',
                             buttonLabel: 'Back to ${sectionName(_chapters[previousSection].chapter.section)}',
-                            onPressed: () => _jumpToChapter(previousSection, fromStart: true),
+                            onPressed: () => _jumpToChapter(previousSection), // at its saved spot, usually near the end
                             padding: const EdgeInsets.fromLTRB(24, 48, 24, 0),
                           ),
                         ),

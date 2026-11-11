@@ -20,7 +20,7 @@ Read books you already have as EPUB files, with the same library, progress, cate
 
 - A chapter's identity is (volume file, place in the file), so a rescan keeps read marks and positions.
 - If the folder isn't available (storage removed, access revoked) chapters say so instead of failing oddly. Nothing is lost: the library entry, progress and history stay.
-- Reading is offline by nature. Downloads, the storage manager and the saved-chapter limit don't apply.
+- **Downloads and refresh mirror online sources** (user, Nov 11 2026); the only difference is that the source is the file system. A chapter's text is fetched from the EPUB instead of the network, "Download" saves its cleaned text in the app's downloads like any chapter (the EPUB itself is still never copied), and the storage manager and the saved-chapter limit apply the same way. A downloaded chapter stays readable if the folder goes away. Refresh is the folder check below.
 - Images inside chapters wait for the inline images feature (see the roadmap); until then they show as the "Show image" placeholder.
 
 ## Checking the folder for changes
@@ -51,6 +51,8 @@ Decided with the user, Nov 11 2026, done first as its own step (nothing is synce
 - The section that opens is the one holding the continue chapter, else the first. A section picked during a visit stays until you leave; nothing is remembered (the last used section isn't tracked). Continue and Resume still work across the whole novel and switch the selector.
 - **Reader:** the continuous column ends at the end of a section with an **end-of-section card**, "End of Volume 1 · Continue to Volume 2" (when there is one). One tap opens the next section's first chapter. Volumes are usually standalone, with their own prologue and epilogue, so this is the boundary the book already has.
 - **The end card depends on where it is:** between sections, "End of Volume 1 · Continue to Volume 2" with a button. At the end of the last section of an online novel: ongoing, "You're all caught up"; completed, "The End"; any other status, the status itself ("On hiatus"); unknown, "No more chapters yet". A local novel's last volume says only "End of Volume 12". No refresh hints or buttons.
+- **Start of a section:** the top of the column has a matching card, "Start of Volume 2 · Back to Volume 1". It opens the previous section's last chapter at its saved position, which is usually near the end because you read through it.
+- **Downloads:** the Download menu stays scoped to the whole novel, grouped or not (user, Nov 11 2026); there are no per-section download actions.
 - The end-of-section card counts as the trigger that marks the section's last chapter read (a chapter is otherwise read when the next chapter's text shows). The last chapter of a novel has the same gap today (its end marker marks nothing); fix both together.
 - Outside the list (reader title, History, Updates, notifications) chapters of a grouped novel show their section, "Volume 2 · Chapter 3", because a bare "Chapter 3" is ambiguous there.
 
