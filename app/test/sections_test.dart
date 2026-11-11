@@ -32,4 +32,15 @@ void main() {
     expect(groupModeFromJson(null), GroupMode.followDefault);
     expect(groupModeFromJson('nonsense'), GroupMode.followDefault);
   });
+
+  test('outside the chapter list the section is named only for grouped novels', () {
+    String l(String? section, {int count = 2, GroupMode? mode, bool def = false}) =>
+        chapterLabel('Chapter 3', section, sectionCount: count, mode: mode, defaultOn: def);
+    expect(l('Volume 2', def: true), 'Volume 2 · Chapter 3');
+    expect(l('2', mode: GroupMode.on), 'Section 2 · Chapter 3');
+    expect(l('Volume 2'), 'Chapter 3', reason: 'not grouped by default');
+    expect(l('Volume 2', mode: GroupMode.off, def: true), 'Chapter 3');
+    expect(l('Volume 2', count: 1, mode: GroupMode.on), 'Chapter 3', reason: 'one section: nothing to tell apart');
+    expect(l(null, mode: GroupMode.on), 'Chapter 3', reason: 'chapter no longer listed');
+  });
 }

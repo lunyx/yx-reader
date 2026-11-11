@@ -320,7 +320,8 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
 
   /// Latest chapter read per novel, most recent first.
   Stream<List<HistoryEntry>> watchHistory({int limit = 200}) => customSelect(
-        'SELECT s.*, c.name AS chapter_name FROM chapter_state s '
+        'SELECT s.*, c.name AS chapter_name, c.section AS chapter_section, '
+        '(SELECT COUNT(DISTINCT section) FROM chapter WHERE novel_id = s.novel_id) AS section_count FROM chapter_state s '
         'JOIN novel n ON n.id = s.novel_id AND n.deleted_at IS NULL '
         'LEFT JOIN chapter c ON c.novel_id = s.novel_id AND c.path = s.chapter_path '
         'WHERE s.last_read_at IS NOT NULL AND s.orphaned = 0 AND s.last_read_at = '
@@ -335,7 +336,8 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
         };
         return [
           for (final r in rows)
-            HistoryEntry(novels[r.read<String>('novel_id')]!, chapterState.map(r.data), r.readNullable<String>('chapter_name')),
+            HistoryEntry(novels[r.read<String>('novel_id')]!, chapterState.map(r.data), r.readNullable<String>('chapter_name'),
+                section: r.readNullable<String>('chapter_section'), sectionCount: r.read<int>('section_count')),
         ];
       });
 

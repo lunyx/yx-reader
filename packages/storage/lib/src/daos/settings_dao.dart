@@ -42,6 +42,10 @@ class SettingsDao extends DatabaseAccessor<AppDatabase> with _$SettingsDaoMixin 
           .watchSingleOrNull()
           .map((r) => r == null ? null : jsonDecode(r.value));
 
+  /// One key across all novels: novel id to value.
+  Stream<Map<String, Object?>> watchNovelSettingValues(String key) =>
+      (select(novelSetting)..where((s) => s.key.equals(key))).watch().map((rows) => {for (final r in rows) r.novelId: jsonDecode(r.value)});
+
   Future<void> setNovelSetting(String novelId, String key, Object? value) async {
     if (value == null) {
       await (delete(novelSetting)..where((s) => s.novelId.equals(novelId) & s.key.equals(key))).go();

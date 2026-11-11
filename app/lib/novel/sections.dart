@@ -77,3 +77,28 @@ Future<void> saveChapterListSettings(WidgetRef ref, ChapterListSettings s) =>
 
 final groupModeProvider = StreamProvider.family<GroupMode, String>((ref, novelId) =>
     ref.watch(servicesProvider).db.settingsDao.watchNovelSetting(novelId, groupModeKey).map(groupModeFromJson));
+
+/// What the card at the end of a novel's last chapter says, from the source's status.
+String endOfNovelText(String status) => switch (status.trim().toLowerCase()) {
+      'ongoing' => "You're all caught up",
+      'completed' || 'publishing finished' => 'The End',
+      '' || 'unknown' || 'stub' => 'No more chapters yet',
+      _ => status.trim(),
+    };
+
+/// Each novel's own grouping choice (novels that never chose are absent).
+final groupModesProvider = StreamProvider<Map<String, GroupMode>>((ref) => ref
+    .watch(servicesProvider)
+    .db
+    .settingsDao
+    .watchNovelSettingValues(groupModeKey)
+    .map((m) => {for (final e in m.entries) e.key: groupModeFromJson(e.value)}));
+
+/// A chapter's name for use outside the chapter list: "Volume 2 · Chapter 3"
+/// when its novel is grouped, because a bare "Chapter 3" is ambiguous there.
+String chapterLabel(String name, String? section, {required int sectionCount, required GroupMode? mode, required bool defaultOn}) {
+  if (section == null || !isGrouped(sectionCount: sectionCount, local: false, mode: mode ?? GroupMode.followDefault, defaultOn: defaultOn)) {
+    return name;
+  }
+  return '${sectionName(section)} · $name';
+}

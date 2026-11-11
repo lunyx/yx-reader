@@ -6,6 +6,7 @@ import 'package:storage/storage.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
 import '../router.dart';
+import '../novel/sections.dart';
 import 'library_updater.dart';
 import '../settings/app_settings.dart';
 
@@ -153,18 +154,21 @@ class _Progress extends StatelessWidget {
       );
 }
 
-class _NovelRow extends StatelessWidget {
+class _NovelRow extends ConsumerWidget {
   const _NovelRow({required this.group});
   final NovelUpdates group;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(groupModesProvider).value?[group.novel.id];
+    final defaultOn = ref.watch(chapterListSettingsProvider).value?.groupOnlineBySection ?? false;
+    String label(UpdateEntry e) => chapterLabel(e.chapterName, e.section, sectionCount: e.sectionCount, mode: mode, defaultOn: defaultOn);
     final n = group.novel;
     final entries = group.entries;
     final muted = group.allRead ? Theme.of(context).disabledColor : null;
     final subtitle = entries.length == 1
-        ? entries.first.chapterName
-        : '${entries.length} new chapters · ${entries.first.chapterName} – ${entries.last.chapterName}';
+        ? label(entries.first)
+        : '${entries.length} new chapters · ${label(entries.first)} – ${label(entries.last)}';
     return ListTile(
       leading: SizedBox(width: 40, height: 56, child: ClipRRect(borderRadius: BorderRadius.circular(4), child: Cover(url: n.customCover ?? n.cover, pluginId: n.customCover == null ? n.pluginId : null))),
       title: Text(n.customName ?? n.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: muted)),

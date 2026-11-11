@@ -245,6 +245,23 @@ void main() {
     expect(seen.first, [false, false]);
     expect(seen.last, [false, true]);
   });
+
+
+  group('sections outside the chapter list', () {
+    test('history and updates carry the chapter section and how many sections the novel has', () async {
+      final id = await lib.upsertNovel(novelInput('/sec'));
+      await lib.replaceChapters(id, const [
+        ChapterInput(path: '/a', name: 'A', position: 0, section: 'Volume 1'),
+        ChapterInput(path: '/b', name: 'B', position: 1, section: 'Volume 2'),
+      ]);
+      await lib.savePosition(id, '/b', const TextAnchor(offset: 1, length: 5, prefix: '', suffix: ''));
+      await env.db.updatesDao.record(id, ['/b']);
+      final h = (await lib.watchHistory().first).single;
+      expect((h.chapterName, h.section, h.sectionCount), ('B', 'Volume 2', 2));
+      final u = (await env.db.updatesDao.watchUpdates().first).single;
+      expect((u.chapterName, u.section, u.sectionCount), ('B', 'Volume 2', 2));
+    });
+  });
 }
 
 Future<void> pumpEvents() => Future<void>.delayed(const Duration(milliseconds: 50));

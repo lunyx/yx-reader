@@ -140,10 +140,22 @@ class LibraryNovel {
 /// A chapter found by a library update.
 @immutable
 class UpdateEntry {
-  const UpdateEntry({required this.novel, required this.chapterPath, required this.chapterName, required this.foundAt, required this.read});
+  const UpdateEntry({
+    required this.novel,
+    required this.chapterPath,
+    required this.chapterName,
+    required this.foundAt,
+    required this.read,
+    this.section = '1',
+    this.sectionCount = 1,
+  });
   final NovelRow novel;
   final String chapterPath;
   final String chapterName;
+
+  /// The chapter's section, and how many sections its novel has.
+  final String section;
+  final int sectionCount;
   final DateTime foundAt;
   final bool read;
 }
@@ -151,10 +163,14 @@ class UpdateEntry {
 /// The latest chapter read in a novel.
 @immutable
 class HistoryEntry {
-  const HistoryEntry(this.novel, this.state, this.chapterName);
+  const HistoryEntry(this.novel, this.state, this.chapterName, {this.section, this.sectionCount = 1});
   final NovelRow novel;
   final ChapterStateRow state;
 
   /// Null when the chapter is no longer in the cached list.
   final String? chapterName;
+
+  /// The chapter's section (null with the name) and how many sections the novel has.
+  final String? section;
+  final int sectionCount;
 }

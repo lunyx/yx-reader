@@ -15,6 +15,7 @@ import '../core/services.dart';
 import '../core/widgets.dart';
 import '../settings/app_settings.dart';
 import '../novel/novel_screen.dart' show findChapter;
+import '../novel/sections.dart';
 import '../router.dart';
 import 'content.dart';
 import 'reader_settings_panel.dart';
@@ -53,6 +54,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   final _loaded = <int, _Loaded>{};
 
   NovelRow? _novel;
+
+  /// The novel's chapters are grouped by section: the column is one section,
+  /// ending with a card instead of running into the next one.
+  var _grouped = false;
+  final _endKey = GlobalKey(debugLabel: 'reader-end');
   List<ChapterWithState> _chapters = const [];
   late int _start; // chapter the column is centred on
   var _startBlock = 0; // first block of the centre sliver
@@ -121,6 +127,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       await _services.novels.orderStoredChapters(widget.novelId); // e.g. opened from History
       final novel = await lib.novelById(widget.novelId);
       _chapters = await lib.watchChapters(widget.novelId).first;
+      final mode = groupModeFromJson((await _services.db.settingsDao.novelSettings(widget.novelId))[groupModeKey]);
+      final defaultOn = ChapterListSettings.fromJson(await _services.db.settingsDao.getSetting(chapterListSettingsKey)).groupOnlineBySection;
+      _grouped = isGrouped(sectionCount: sectionsOf(_chapters).length, local: false, mode: mode, defaultOn: defaultOn);
       _start = math.max(0, _chapters.indexWhere((c) => c.chapter.path == widget.chapterPath));
       // Set last: build() reads _start as soon as _novel is non-null.
       _novel = novel;
@@ -128,8 +137,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       _tapPaging = await _services.db.settingsDao.getSetting(tapPagingKey) == true;
       // The chapter and both neighbours are requested together: each is its own
       // request, and the neighbours are what makes turning the page instant.
-      unawaited(_ensure(_start + 1));
-      unawaited(_ensure(_start - 1));
+      unawaited(_ensure(_neighbour(_start, 1)));
+      unawaited(_ensure(_neighbour(_start, -1)));
       await _ensure(_start);
       final content = _loaded[_start]?.content;
       final anchor = state == null || widget.fromStart ? null : TextAnchor.fromRow(state);
@@ -154,6 +163,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       _services.log.error(LogSource.reader, 'Opening ${widget.chapterPath} failed', error: e, stack: st);
       if (mounted) setState(() => _error = e);
     }
+  }
+
+  /// The chapter [step] away from [index], or -1 when the column ends there:
+  /// at the list's ends, and with sections at the section's ends.
+  int _neighbour(int index, int step) {
+    final n = index + step;
+    if (n < 0 || n >= _chapters.length) return -1;
+    return _grouped && _chapters[n].chapter.section != _chapters[index].chapter.section ? -1 : n;
   }
 
   Future<void> _ensure(int index) async {
@@ -263,6 +280,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       return r != null && r.top < vp.bottom && r.bottom > vp.top;
     });
     if (nextVisible) _markRead([top.chapter]);
+    // The end card stands in for the next chapter's text at the end of a section or novel.
+    final endBox = _endKey.currentContext?.findRenderObject() as RenderBox?;
+    if (endBox != null && endBox.hasSize) {
+      final r = endBox.localToGlobal(Offset.zero) & endBox.size;
+      if (r.top < vp.bottom && r.bottom > vp.top) _markRead([_loaded.keys.reduce(math.max)]);
+    }
     if (top.chapter != _current) {
       final previous = _current;
       if (top.chapter > previous && previous >= 0) _markRead([for (var i = previous; i < top.chapter; i++) i]);
@@ -322,7 +345,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     _save();
     unawaited(_updateResume());
     // Both neighbours at once (_ensure skips what's already loaded or loading).
-    await Future.wait([_ensure(index + 1), _ensure(index - 1)]);
+    await Future.wait([_ensure(_neighbour(index, 1)), _ensure(_neighbour(index, -1))]);
   }
 
   void _markRead(List<int> indices) {
@@ -867,7 +890,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     final indices = _loaded.keys.toList()..sort();
     final before = indices.where((i) => i < _start).toList();
     final after = indices.where((i) => i > _start).toList();
-    final title = _current >= 0 && _current < _chapters.length ? _chapters[_current].chapter.name : '';
+    final here = _current >= 0 && _current < _chapters.length ? _chapters[_current].chapter : null;
+    // A bare "Chapter 3" is ambiguous when chapter numbers repeat in every section.
+    final title = here == null ? '' : (_grouped ? '${sectionName(here.section)} · ${here.name}' : here.name);
 
     return Scaffold(
       backgroundColor: theme.background,
@@ -927,6 +952,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   }
 
   Widget _readerBody(ReaderSettings settings, ({Color background, Color text}) theme, TextStyle style, List<int> before, List<int> after, String title) {
+    final last = after.isEmpty ? _start : after.last;
+    final endsHere = _neighbour(last, 1) < 0 && (_loaded[last]?.content != null || _loaded[last]?.error != null);
+    final nextSection = last + 1 < _chapters.length && endsHere ? last + 1 : -1;
     return LayoutBuilder(builder: (context, c) {
         // Reflow detection: width or text settings changed -> return to the same line.
         final signature = (c.maxWidth.round(), settings.layoutSignature);
@@ -982,7 +1010,18 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                       _chapterSliver(_start, 0, style, settings, column, withHeader: !_atChapterStart, endBlock: _startBlock, reversed: true),
                       _chapterSliver(_start, _startBlock, style, settings, column, withHeader: _atChapterStart, key: _centerKey),
                       for (final i in after) _chapterSliver(i, 0, style, settings, column, withHeader: true),
-                      if (after.isEmpty || after.last == _chapters.length - 1) SliverToBoxAdapter(child: _EndMarker(color: theme.text)),
+                      if (endsHere)
+                        SliverToBoxAdapter(
+                          child: _EndCard(
+                            key: _endKey,
+                            color: theme.text,
+                            text: nextSection < 0
+                                ? endOfNovelText(_novel!.status)
+                                : 'End of ${sectionName(_chapters[last].chapter.section)}',
+                            next: nextSection < 0 ? null : sectionName(_chapters[nextSection].chapter.section),
+                            onNext: nextSection < 0 ? null : () => _jumpToChapter(nextSection, fromStart: true),
+                          ),
+                        ),
                     ],
                   ),
                   // After a tap-turn: hide text that belongs to the next page.
@@ -1326,13 +1365,24 @@ class _ChapterHeader extends StatelessWidget {
       );
 }
 
-class _EndMarker extends StatelessWidget {
-  const _EndMarker({required this.color});
+/// The end of the column: the end of a section (with a button to the next
+/// one) or of the novel (by the source's status).
+class _EndCard extends StatelessWidget {
+  const _EndCard({super.key, required this.color, required this.text, this.next, this.onNext});
   final Color color;
+  final String text;
+  final String? next;
+  final VoidCallback? onNext;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 64),
-        child: Center(child: Text('No more chapters yet', style: TextStyle(color: color.withValues(alpha: 0.6)))),
+        padding: const EdgeInsets.symmetric(vertical: 64, horizontal: 24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(text, textAlign: TextAlign.center, style: TextStyle(color: color.withValues(alpha: 0.6))),
+          if (next != null) ...[
+            const SizedBox(height: 16),
+            FilledButton.tonal(onPressed: onNext, child: Text('Continue to $next', overflow: TextOverflow.ellipsis)),
+          ],
+        ]),
       );
 }
 

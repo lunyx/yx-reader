@@ -5,6 +5,7 @@ import 'package:storage/storage.dart';
 
 import '../core/services.dart';
 import '../core/widgets.dart';
+import '../novel/sections.dart';
 import '../router.dart';
 
 final historyProvider =
@@ -16,6 +17,8 @@ class HistoryScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final history = ref.watch(historyProvider).value ?? const <HistoryEntry>[];
+    final modes = ref.watch(groupModesProvider).value ?? const <String, GroupMode>{};
+    final defaultOn = ref.watch(chapterListSettingsProvider).value?.groupOnlineBySection ?? false;
     return Scaffold(
       appBar: AppBar(title: const Text('History')),
       body: history.isEmpty
@@ -27,7 +30,8 @@ class HistoryScreen extends ConsumerWidget {
                 return ListTile(
                   leading: SizedBox(width: 40, height: 60, child: ClipRRect(borderRadius: BorderRadius.circular(4), child: Cover(url: h.novel.cover, pluginId: h.novel.pluginId))),
                   title: Text(h.novel.customName ?? h.novel.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text('${h.chapterName ?? h.state.chapterPath} · ${_ago(h.state.lastReadAt!)}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(
+                      '${h.chapterName == null ? h.state.chapterPath : chapterLabel(h.chapterName!, h.section, sectionCount: h.sectionCount, mode: modes[h.novel.id], defaultOn: defaultOn)} · ${_ago(h.state.lastReadAt!)}', maxLines: 1, overflow: TextOverflow.ellipsis),
                   onTap: () => context.push(readerLocation(h.novel.id, h.state.chapterPath)),
                   trailing: IconButton(
                     icon: const Icon(Icons.info_outline),

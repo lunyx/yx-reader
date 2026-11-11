@@ -35,7 +35,8 @@ class UpdatesDao extends DatabaseAccessor<AppDatabase> with _$UpdatesDaoMixin {
   /// Newest first, then novel, then chapters in reading order. Chapters the
   /// source no longer lists and deleted novels are left out.
   Stream<List<UpdateEntry>> watchUpdates({int limit = 1000}) => customSelect(
-        'SELECT n.*, u.chapter_path AS u_chapter_path, u.found_at AS u_found_at, c.name AS u_chapter_name, '
+        'SELECT n.*, u.chapter_path AS u_chapter_path, u.found_at AS u_found_at, c.name AS u_chapter_name, c.section AS u_section, '
+        '(SELECT COUNT(DISTINCT section) FROM chapter WHERE novel_id = u.novel_id) AS u_section_count, '
         'COALESCE(s.read, 0) AS u_read '
         'FROM update_log u '
         'JOIN novel n ON n.id = u.novel_id AND n.deleted_at IS NULL '
@@ -50,6 +51,8 @@ class UpdatesDao extends DatabaseAccessor<AppDatabase> with _$UpdatesDaoMixin {
                 novel: novel.map(r.data),
                 chapterPath: r.read<String>('u_chapter_path'),
                 chapterName: r.read<String>('u_chapter_name'),
+                section: r.read<String>('u_section'),
+                sectionCount: r.read<int>('u_section_count'),
                 foundAt: const EpochMs().fromSql(r.read<int>('u_found_at')),
                 read: r.read<int>('u_read') == 1,
               ),
