@@ -472,10 +472,10 @@ class _HeaderState extends ConsumerState<_Header> {
               if (n.artist != null && n.artist != n.author) Text(tidyInline(n.artist!) ?? '', style: text.bodySmall),
               const SizedBox(height: 4),
               Text('${n.status} · ${ref.watch(_pluginNameProvider(n.pluginId)).value ?? n.pluginId}', style: text.bodySmall),
-              // Your categories (not the source's genres, which are chips below): tap to edit.
+              // Your categories (not the source's genres, which are chips below); edited on the Edit screen.
               if (n.inLibrary && categories.isNotEmpty) ...[
                 const SizedBox(height: 4),
-                NovelCategoriesLine(names: categories, onTap: () => context.push(editNovelLocation(n.id))),
+                NovelCategoriesLine(names: categories),
               ],
             ]),
           ),

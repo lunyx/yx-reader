@@ -3,14 +3,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yx_reader/novel/novel_categories_line.dart';
 
 void main() {
-  Future<void> pump(WidgetTester tester, List<String> names, {double width = 260, double scale = 1, VoidCallback? onTap}) =>
+  Future<void> pump(WidgetTester tester, List<String> names, {double width = 260, double scale = 1}) =>
       tester.pumpWidget(MaterialApp(
         home: MediaQuery(
           data: MediaQueryData(textScaler: TextScaler.linear(scale)),
           child: Scaffold(
             body: Align(
               alignment: Alignment.topLeft,
-              child: SizedBox(width: width, child: NovelCategoriesLine(names: names, onTap: onTap ?? () {})),
+              child: SizedBox(width: width, child: NovelCategoriesLine(names: names)),
             ),
           ),
         ),
@@ -57,11 +57,10 @@ void main() {
     expect(find.byKey(const ValueKey('more')), findsOneWidget);
   });
 
-  testWidgets('tapping opens the editor; nothing is shown without categories', (tester) async {
-    var tapped = false;
-    await pump(tester, ['Reading'], onTap: () => tapped = true);
-    await tester.tap(find.byType(NovelCategoriesLine));
-    expect(tapped, isTrue);
+  testWidgets('it is only text (edited on the Edit screen); nothing is shown without categories', (tester) async {
+    await pump(tester, ['Reading']);
+    expect(find.descendant(of: find.byType(NovelCategoriesLine), matching: find.byType(InkWell)), findsNothing);
+    expect(find.descendant(of: find.byType(NovelCategoriesLine), matching: find.byType(GestureDetector)), findsNothing);
     await pump(tester, const []);
     expect(find.byIcon(Icons.label_outline), findsNothing);
   });

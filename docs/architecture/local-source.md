@@ -33,6 +33,10 @@ Always on, no setting: it is cheap because of a fingerprint.
 - **New file** = a new volume; its chapters appear in the Updates tab like any new chapters. **Changed file** = that volume is parsed again, keeping progress where chapters still match. **Removed file** = its chapters and your progress are kept and the volume is marked missing, so deleting a file never loses your place.
 - It runs on a manual refresh, when you open the novel, and as part of the library update. A local novel's check needs no network, so the offline rules ("skipped while offline") don't apply to it.
 
+## Renaming `page` to `section` in the database
+
+Decided with the user, Nov 11 2026, done first as its own step (nothing is synced yet). The `chapter.page` column becomes `chapter.section` and our own code follows; the names LNReader plugins use (`parsePage`, a chapter's `page` field, a novel's `totalPages`) stay, with the mapping where plugin data enters. The database also sorts chapters with `CAST(page AS INTEGER)` in about eight queries, a leftover from when it meant a number (every name casts to 0). `position` is already the global order of the whole list, so those queries sort by position alone, and the chapter index becomes (novel, position). Schema version 5, with a migration test on a real file.
+
 ## Navigation: sections and a section selector
 
 **Terminology (user, Nov 11 2026):** the generic word is **section**. "Volume" is only right for books, and some sources split only side stories; "page" clashes with the reader's page turning, "group" with scanlation groups, "part" with split chapters. A section shows under **its own name**: "Volume 2" for an EPUB, "Side Stories", "Chapters 1-99", or "Section 3" when a source gives only a bare number. The word "section" itself appears only in the setting and in screen-reader labels. Internally a section is the chapter's `page`.
@@ -41,8 +45,10 @@ Always on, no setting: it is cheap because of a fingerprint.
 
 - The novel screen shows **one section at a time**, with a selector ("Volume 2 of 12"). Jump to chapter and its search work inside the selected section, so numbers never collide. If nothing matches there, it offers to search the other sections too, so grouping never makes a chapter unreachable.
 - Sections are ordered by where their first chapter sits in the list, so a "Side Stories" section can't come before chapter 1 and needs no special ordering.
-- Continue and Resume still work across the whole novel and switch the selector to the section holding the chapter.
+- **Names:** a section's own name; bare numbers become "Section 1", "Section 2"; a numeric default section next to named ones (chapters the source didn't put in a section, stored as "1", beside "Side Stories") is called "Chapters".
+- The section that opens is the one holding the continue chapter, else the first. A section picked during a visit stays until you leave; nothing is remembered (the last used section isn't tracked). Continue and Resume still work across the whole novel and switch the selector.
 - **Reader:** the continuous column ends at the end of a section with an **end-of-section card**, "End of Volume 1 · Continue to Volume 2" (when there is one). One tap opens the next section's first chapter. Volumes are usually standalone, with their own prologue and epilogue, so this is the boundary the book already has.
+- **The end card depends on where it is:** between sections, "End of Volume 1 · Continue to Volume 2" with a button. At the end of the last section of an online novel: ongoing, "You're all caught up"; completed, "The End"; any other status, the status itself ("On hiatus"); unknown, "No more chapters yet". A local novel's last volume says only "End of Volume 12". No refresh hints or buttons.
 - The end-of-section card counts as the trigger that marks the section's last chapter read (a chapter is otherwise read when the next chapter's text shows). The last chapter of a novel has the same gap today (its end marker marks nothing); fix both together.
 - Outside the list (reader title, History, Updates, notifications) chapters of a grouped novel show their section, "Volume 2 · Chapter 3", because a bare "Chapter 3" is ambiguous there.
 
@@ -50,7 +56,8 @@ Always on, no setting: it is cheap because of a fingerprint.
 
 - **Local novels are always grouped**: they are volumes by definition.
 - **Online sources** are grouped only if you ask. A global setting, worded to make clear it is for online sources only, sets the default (off): *Settings > Chapter list > "Group chapters by section (online sources)"*, with the explanation "For online sources that split their chapters into sections, such as volumes or side stories. Local books are always grouped. You can change it for one novel in its ⋮ menu."
-- **Per novel:** a "Group by section" switch in the novel screen's ⋮ menu, shown only when the novel has two or more sections. It overrides the default, so one novel with real volumes can be grouped while a 4,000-chapter list split into chunks of 50 stays flat.
+- **Per novel:** on the **Edit novel** screen, "Group by section": Follow default, On or Off. Shown only for online novels with two or more sections (local novels are always grouped). It overrides the default, so one novel with real volumes can be grouped while a 4,000-chapter list split into chunks of 50 stays flat. Stored in `novel_setting`.
+- **Indicator:** an icon in the chapter list's "N chapters" row shows whether the novel is grouped; only online novels that have sections show it. It is **not tappable**: everything is edited on the Edit screen (the categories line in the header is just text too).
 - With grouping off, online novels look exactly as they do today.
 
 ## Android folder access
