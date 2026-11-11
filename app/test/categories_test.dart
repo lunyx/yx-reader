@@ -104,8 +104,10 @@ void main() {
       expect(find.textContaining('Enter an address starting with'), findsOneWidget);
       expect(tester.widget<TextButton>(find.widgetWithText(TextButton, 'Save')).onPressed, isNull, reason: 'a bad address cannot be saved');
       await tester.enterText(find.widgetWithText(TextField, 'Cover image address'), 'https://img.example/c.jpg');
-      await tester.tap(find.widgetWithText(FilterChip, 'Reading'));
-      await tester.enterText(find.widgetWithText(TextField, 'Add a category'), 'Archive');
+      await tester.tap(find.widgetWithText(ActionChip, 'Reading')); // a suggestion: choose it
+      await tester.pump();
+      expect(find.widgetWithText(InputChip, 'Reading'), findsOneWidget, reason: 'now part of the field');
+      await tester.enterText(find.byType(TextField).last, 'Archive');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(find.widgetWithText(InputChip, 'Archive'), findsOneWidget, reason: 'a new name waits for Save');
@@ -124,9 +126,9 @@ void main() {
       await tester.tap(find.text('open'));
       await settle(tester, 14);
       expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, 'My own title');
-      await tester.tap(find.byTooltip("Use the source's title"));
-      await tester.tap(find.byTooltip("Use the source's cover"));
-      await tester.tap(find.widgetWithText(FilterChip, 'Reading')); // deselect
+      await tester.enterText(find.widgetWithText(TextField, 'Title'), ''); // blank: the source's again
+      await tester.enterText(find.widgetWithText(TextField, 'Cover image address'), '');
+      tester.widget<InputChip>(find.widgetWithText(InputChip, 'Reading')).onDeleted!(); // remove from the field
       await tester.pump();
       await tester.tap(find.widgetWithText(TextButton, 'Save'));
       await settle(tester, 10);
@@ -144,11 +146,12 @@ void main() {
       await tester.pumpWidget(host(NovelEditScreen(novelId: id)));
       await tester.tap(find.text('open'));
       await settle(tester);
-      await tester.enterText(find.widgetWithText(TextField, 'Add a category'), ' reading ');
+      await tester.enterText(find.byType(TextField).last, ' reading ');
+      await tester.pump();
+      expect(find.textContaining('New:'), findsNothing, reason: 'it exists already, so no second one is offered');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
-      expect(find.byType(InputChip), findsNothing);
-      expect(tester.widget<FilterChip>(find.widgetWithText(FilterChip, 'Reading')).selected, isTrue);
+      expect(find.widgetWithText(InputChip, 'Reading'), findsOneWidget, reason: 'the existing category is chosen');
       await tester.tap(find.widgetWithText(TextButton, 'Save'));
       await settle(tester);
       expect(await tester.runAsync(() => services.db.categoriesDao.watchCategories().first), hasLength(1));
@@ -158,7 +161,7 @@ void main() {
       await tester.tap(find.text('open'));
       await settle(tester, 14);
       expect(find.textContaining('Add the novel to your library to put it in categories'), findsOneWidget);
-      expect(find.widgetWithText(TextField, 'Add a category'), findsNothing);
+      expect(find.text('Add a category'), findsNothing);
       await finish(tester);
     });
 
@@ -180,7 +183,7 @@ void main() {
       await settle(tester);
       final dropped = (await tester.runAsync(() => services.db.categoriesDao.watchCategories().first))!.single;
       expect((dropped.name, dropped.excludeFromUpdates), ('Dropped', true));
-      expect(find.text('0 novels · skipped in updates'), findsOneWidget);
+      expect(find.text('0 novels · skips updates'), findsOneWidget);
 
       await tester.tap(find.text('New category'));
       await settle(tester, 3);
@@ -194,7 +197,7 @@ void main() {
       await tester.runAsync(() => services.db.categoriesDao.setNovelCategories(a, {dropped.id}));
       await tester.runAsync(() => services.db.categoriesDao.setNovelCategories(b, {dropped.id}));
       await settle(tester);
-      expect(find.text('2 novels · skipped in updates'), findsOneWidget);
+      expect(find.text('2 novels · skips updates'), findsOneWidget);
 
       await tester.tap(find.text('Dropped'));
       await settle(tester, 3);
@@ -210,7 +213,7 @@ void main() {
       await settle(tester, 3);
       await tester.tap(find.widgetWithText(TextButton, 'Delete'));
       await settle(tester, 3);
-      expect(find.text('2 novels stay in your library, in Default.'), findsOneWidget);
+      expect(find.text('Deleting a category does not affect its novels.'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
       await settle(tester);
       expect(await tester.runAsync(() => services.db.categoriesDao.watchCategories().first), isEmpty);

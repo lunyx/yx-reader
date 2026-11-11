@@ -100,6 +100,57 @@ class _NovelEditScreenState extends ConsumerState<NovelEditScreen> {
     if (mounted) Navigator.of(context).pop();
   }
 
+  /// One field: the chosen categories as chips with the typing area after them, and
+  /// suggestions below (existing categories not chosen yet, and creating the typed name).
+  Widget _categoryField(List<CategoryRow> categories) {
+    final typed = _newCategory.text.trim();
+    final lower = typed.toLowerCase();
+    final chosen = [for (final c in categories) if (_selected.contains(c.id)) c];
+    final suggestions = [
+      for (final c in categories)
+        if (!_selected.contains(c.id) && (lower.isEmpty || c.name.toLowerCase().contains(lower))) c,
+    ];
+    final exists = categories.any((c) => c.name.trim().toLowerCase() == lower) || _pendingNew.any((n) => n.toLowerCase() == lower);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      InputDecorator(
+        decoration: const InputDecoration(labelText: 'Categories', border: OutlineInputBorder()),
+        child: Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          for (final c in chosen) InputChip(label: Text(c.name), onDeleted: () => setState(() => _selected.remove(c.id))),
+          for (final name in _pendingNew) InputChip(label: Text(name), onDeleted: () => setState(() => _pendingNew.remove(name))),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 140, maxWidth: 260),
+            child: IntrinsicWidth(
+              child: TextField(
+                controller: _newCategory,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.done,
+                decoration: const InputDecoration.collapsed(hintText: 'Add a category'),
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => _addTyped(categories),
+              ),
+            ),
+          ),
+        ]),
+      ),
+      if (suggestions.isNotEmpty || (typed.isNotEmpty && !exists))
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Wrap(spacing: 8, runSpacing: 4, children: [
+            for (final c in suggestions)
+              ActionChip(
+                label: Text(c.name),
+                onPressed: () => setState(() {
+                  _selected.add(c.id);
+                  _newCategory.clear();
+                }),
+              ),
+            if (typed.isNotEmpty && !exists)
+              ActionChip(avatar: const Icon(Icons.add, size: 18), label: Text('New: $typed'), onPressed: () => _addTyped(categories)),
+          ]),
+        ),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final novel = _novel;
@@ -125,7 +176,6 @@ class _NovelEditScreenState extends ConsumerState<NovelEditScreen> {
             labelText: 'Title',
             hintText: novel.name,
             helperText: "Blank uses the source's title",
-            suffixIcon: IconButton(tooltip: "Use the source's title", icon: const Icon(Icons.restart_alt), onPressed: () => setState(_title.clear)),
           ),
           onChanged: (_) => setState(() {}),
         ),
@@ -152,42 +202,19 @@ class _NovelEditScreenState extends ConsumerState<NovelEditScreen> {
                 hintText: 'https://…',
                 helperText: "Blank uses the source's cover",
                 errorText: addressOk ? null : 'Enter an address starting with http:// or https://',
-                suffixIcon: IconButton(tooltip: "Use the source's cover", icon: const Icon(Icons.restart_alt), onPressed: () => setState(_cover.clear)),
               ),
               onChanged: (_) => setState(() {}),
             ),
           ),
         ]),
         const SizedBox(height: 24),
-        Text('Categories', style: text.titleSmall),
-        const SizedBox(height: 8),
         if (!novel.inLibrary)
-          Text('Add the novel to your library to put it in categories.', style: text.bodySmall)
-        else ...[
-          if (categories.isEmpty && _pendingNew.isEmpty) Text('No categories yet. In none, a novel is in Default.', style: text.bodySmall),
-          Wrap(spacing: 8, runSpacing: 4, children: [
-            for (final c in categories)
-              FilterChip(
-                label: Text(c.name),
-                selected: _selected.contains(c.id),
-                onSelected: (on) => setState(() => on ? _selected.add(c.id) : _selected.remove(c.id)),
-              ),
-            for (final name in _pendingNew)
-              InputChip(label: Text(name), selected: true, onDeleted: () => setState(() => _pendingNew.remove(name))),
-          ]),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _newCategory,
-            textCapitalization: TextCapitalization.sentences,
-            textInputAction: TextInputAction.done,
-            decoration: InputDecoration(
-              labelText: 'Add a category',
-              hintText: 'Pick one above, or type a name',
-              suffixIcon: IconButton(tooltip: 'Add', icon: const Icon(Icons.add), onPressed: () => _addTyped(categories)),
-            ),
-            onSubmitted: (_) => _addTyped(categories),
-          ),
-        ],
+          InputDecorator(
+            decoration: const InputDecoration(labelText: 'Categories', border: OutlineInputBorder(), enabled: false),
+            child: Text('Add the novel to your library to put it in categories.', style: text.bodySmall),
+          )
+        else
+          _categoryField(categories),
         const BottomInset(),
       ]),
     );

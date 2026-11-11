@@ -30,13 +30,11 @@ bool categoryNameTaken(String name, List<CategoryRow> all, {String? exceptId}) {
 Future<void> showCategoryDialog(BuildContext context, WidgetRef ref, {CategoryRow? category}) {
   final dao = ref.read(servicesProvider).db.categoriesDao;
   final all = ref.read(categoriesProvider).value ?? const <CategoryRow>[];
-  final count = category == null ? 0 : categoryCounts(ref.read(libraryProvider).value ?? const [])[category.id] ?? 0;
   return showDialog<void>(
     context: context,
     builder: (_) => _CategoryDialog(
       category: category,
       all: all,
-      novelCount: count,
       onSave: (name, exclude) async {
         if (category == null) {
           await dao.createCategory(name, excludeFromUpdates: exclude);
@@ -51,10 +49,9 @@ Future<void> showCategoryDialog(BuildContext context, WidgetRef ref, {CategoryRo
 }
 
 class _CategoryDialog extends StatefulWidget {
-  const _CategoryDialog({required this.category, required this.all, required this.novelCount, required this.onSave, required this.onDelete});
+  const _CategoryDialog({required this.category, required this.all, required this.onSave, required this.onDelete});
   final CategoryRow? category;
   final List<CategoryRow> all;
-  final int novelCount;
   final Future<void> Function(String name, bool exclude) onSave;
   final Future<void> Function()? onDelete;
 
@@ -80,9 +77,7 @@ class _CategoryDialogState extends State<_CategoryDialog> {
       context: context,
       builder: (d) => AlertDialog(
         title: Text('Delete ${c.name}?'),
-        content: Text(widget.novelCount == 0
-            ? 'No novels are in this category.'
-            : '${widget.novelCount} novel${widget.novelCount == 1 ? '' : 's'} stay${widget.novelCount == 1 ? 's' : ''} in your library, in Default.'),
+        content: const Text('Deleting a category does not affect its novels.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Delete')),
@@ -113,8 +108,7 @@ class _CategoryDialogState extends State<_CategoryDialog> {
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Skip in library updates'),
-            subtitle: const Text('Novels in it are not checked for new chapters'),
+            title: const Text('Skip library updates'),
             value: _exclude,
             onChanged: (v) => setState(() => _exclude = v),
           ),
@@ -181,7 +175,7 @@ class CategoriesScreen extends ConsumerWidget {
                 return ListTile(
                   key: ValueKey(c.id),
                   title: Text(c.name),
-                  subtitle: Text('$n novel${n == 1 ? '' : 's'}${c.excludeFromUpdates ? ' · skipped in updates' : ''}'),
+                  subtitle: Text('$n novel${n == 1 ? '' : 's'}${c.excludeFromUpdates ? ' · skips updates' : ''}'),
                   trailing: const Icon(Icons.drag_handle),
                   onTap: () => showCategoryDialog(context, ref, category: c),
                 );
