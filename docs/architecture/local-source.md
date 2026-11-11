@@ -78,7 +78,9 @@ The picker is written once, reached from the enable switch. Local is not a real 
 
 ## Android folder access
 
-Android 11 and later restrict reading arbitrary folders. The app asks for the parent folder, when Local is enabled, through Android's folder picker and keeps that permission (a document-tree URI), then lists, reads and compares files through it. A plain path picker isn't enough. A package that supports document trees has to be chosen and can only be properly tested on a device. Windows, Linux and macOS use plain file access.
+Android 11 and later restrict reading arbitrary folders. The app asks for the parent folder, when Local is enabled, through Android's folder picker and keeps that permission (a document-tree URI), then lists, reads and compares files through it. A plain path picker isn't enough. A package that supports document trees has to be chosen and can only be properly tested on a device. Windows and Linux use plain file access with a folder-picker package. **Packages (compared Nov 11 2026):** Android uses `saf_util` (folder picker with a lasting permission, listing with name, size and modified time) and `saf_stream` (reads by URI, including byte ranges, so a zip's index and one chapter can be read without loading the whole book). `docman` and `saf` are older or less direct; `shared_storage` is discontinued. All of it sits behind one small interface (pick, list, stat, read a range), so the scan and reader don't know the platform.
+
+**macOS and iOS (later; iOS is only nice to have):** a sandboxed app can only reach a chosen folder again after a restart through a *security-scoped bookmark* saved when the folder was picked. `macos_secure_bookmarks` covers macOS; no package covers iOS, so it would be a small native piece (the folder picker, saving the bookmark, opening it before each read), and iCloud files not yet downloaded need a download step first. Not started; the interface above is what it would implement.
 
 ## How a remote source looks: Atsumaru (checked Nov 11 2026)
 
