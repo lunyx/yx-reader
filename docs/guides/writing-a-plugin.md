@@ -78,11 +78,22 @@ What makes a site harder:
 
 ## Distributing your own
 
-1. Build the TS to JS (the lnreader-plugins repo has the build setup and a browser-based test page).
-2. Host the JS and a `plugins.min.json` anywhere static (e.g. a GitHub repo).
-3. Add that repository URL in the app.
+A repository is static files over HTTPS: no server code, database or CORS headers (the app isn't a browser).
 
-For tests, the compatibility suite in `packages/plugin_host/test/compat` can record and replay a plugin against its site.
+```
+/lnreader/
+  index.json                 # one repository = one index file; add its URL in the app
+  testing.json               # another repository, if wanted
+  plugins/site.novel.js      # one plain-JS file per plugin
+```
+
+The index is a JSON array of `{ id, name, version, url, site?, lang?, iconUrl? }`. `id` and `version` must equal the plugin file's; bump `version` in both to publish an update (the app offers Update when the index differs from what's installed). `url` is the absolute URL of the `.js`. Serve the index with `Cache-Control: no-cache` so updates show at once. Ids must be unique across all repositories added to the app.
+
+The plugin file is plain JavaScript evaluated with `require` (no `import`/`export`): it sets `exports.default` to the plugin object. `fetchApi` behaves like `fetch` (`res.ok`, `res.status`, `text()`, `json()`; redirects followed).
+
+A worked example, tested against its live site through the app's plugin runtime (Nov 11 2026): [examples/tseirp.watermagician.js](examples/tseirp.watermagician.js), a single-novel WordPress site with a collapsible table of contents, chapters split into parts, extras and a spoiler section to skip. Its index entry: [examples/index.example.json](examples/index.example.json).
+
+LNReader's own repo builds TypeScript plugins to JS and has a browser test page; the compatibility suite in `packages/plugin_host/test/compat` can record and replay a plugin against its site.
 
 ## Idea: a no-code plugin
 
