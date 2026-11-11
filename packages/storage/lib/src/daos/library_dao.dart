@@ -145,7 +145,7 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
                   name: c.name,
                   position: c.position,
                   number: Value(c.number),
-                  page: Value(c.page),
+                  section: Value(c.section),
                   releaseTime: Value(c.releaseTime),
                   scanlator: Value(c.scanlator),
                 ),
@@ -188,7 +188,7 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
       leftOuterJoin(download, download.novelId.equalsExp(chapter.novelId) & download.chapterPath.equalsExp(chapter.path)),
     ])
       ..where(chapter.novelId.equals(novelId))
-      ..orderBy([OrderingTerm.asc(chapter.page.cast<int>()), OrderingTerm.asc(chapter.position)]);
+      ..orderBy([OrderingTerm.asc(chapter.position)]);
     return query.watch().map((rows) => [
           for (final r in rows)
             ChapterWithState(r.readTable(chapter), r.readTableOrNull(chapterState),
@@ -218,17 +218,14 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
   Future<void> setBookmark(String novelId, String path, {required bool bookmarked}) =>
       _upsertStates(novelId, [path], ChapterStateCompanion(bookmark: Value(bookmarked)));
 
-  /// Marks every chapter before [path] (in source order) as read.
+  /// Marks every chapter before [path] (in list order, across sections) as read.
   Future<void> markPreviousRead(String novelId, String path) => transaction(() async {
         final target = await (select(chapter)..where((c) => c.novelId.equals(novelId) & c.path.equals(path)))
             .getSingleOrNull();
         if (target == null) return;
-        final page = int.tryParse(target.page) ?? 0;
         final before = await (selectOnly(chapter)
               ..addColumns([chapter.path])
-              ..where(chapter.novelId.equals(novelId) &
-                  (chapter.page.cast<int>().isSmallerThanValue(page) |
-                      (chapter.page.cast<int>().equals(page) & chapter.position.isSmallerThanValue(target.position)))))
+              ..where(chapter.novelId.equals(novelId) & chapter.position.isSmallerThanValue(target.position)))
             .map((r) => r.read(chapter.path)!)
             .get();
         await setRead(novelId, before, read: true);
@@ -274,7 +271,7 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
       'SELECT s.* FROM chapter_state s '
       'JOIN chapter c ON c.novel_id = s.novel_id AND c.path = s.chapter_path '
       'WHERE s.novel_id = ? AND s.last_read_at IS NOT NULL AND s.orphaned = 0 '
-      'ORDER BY CAST(c.page AS INTEGER) DESC, c.position DESC LIMIT 1',
+      'ORDER BY c.position DESC LIMIT 1',
       variables: [Variable.withString(novelId)],
       readsFrom: {chapterState, chapter},
     ).get();
@@ -293,31 +290,29 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
   Future<String?> continueChapter(String novelId) async {
     final opened = await continueReading(novelId);
     final furthestRead = await customSelect(
-      'SELECT c.path, CAST(c.page AS INTEGER) AS pg, c.position FROM chapter_state s '
+      'SELECT c.path, c.position FROM chapter_state s '
       'JOIN chapter c ON c.novel_id = s.novel_id AND c.path = s.chapter_path '
       'WHERE s.novel_id = ? AND s.read = 1 AND s.orphaned = 0 '
-      'ORDER BY pg DESC, c.position DESC LIMIT 1',
+      'ORDER BY c.position DESC LIMIT 1',
       variables: [Variable.withString(novelId)],
       readsFrom: {chapterState, chapter},
     ).getSingleOrNull();
     if (furthestRead == null) return opened?.chapterPath;
-    final (readPage, readPos) = (furthestRead.read<int>('pg'), furthestRead.read<int>('position'));
+    final readPos = furthestRead.read<int>('position');
     if (opened != null) {
       final at = await customSelect(
-        'SELECT CAST(page AS INTEGER) AS pg, position FROM chapter WHERE novel_id = ? AND path = ?',
+        'SELECT position FROM chapter WHERE novel_id = ? AND path = ?',
         variables: [Variable.withString(novelId), Variable.withString(opened.chapterPath)],
         readsFrom: {chapter},
       ).getSingleOrNull();
       // Not in the cached list: can't compare, keep the reading position.
       if (at == null) return opened.chapterPath;
-      final (page, pos) = (at.read<int>('pg'), at.read<int>('position'));
-      if (page > readPage || (page == readPage && pos >= readPos)) return opened.chapterPath;
+      if (at.read<int>('position') >= readPos) return opened.chapterPath;
     }
     final next = await customSelect(
       'SELECT path FROM chapter WHERE novel_id = ? '
-      'AND (CAST(page AS INTEGER) > ? OR (CAST(page AS INTEGER) = ? AND position > ?)) '
-      'ORDER BY CAST(page AS INTEGER), position LIMIT 1',
-      variables: [Variable.withString(novelId), Variable.withInt(readPage), Variable.withInt(readPage), Variable.withInt(readPos)],
+      'AND position > ? ORDER BY position LIMIT 1',
+      variables: [Variable.withString(novelId), Variable.withInt(readPos)],
       readsFrom: {chapter},
     ).getSingleOrNull();
     return next?.read<String>('path') ?? furthestRead.read<String>('path');

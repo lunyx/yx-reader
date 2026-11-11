@@ -90,7 +90,7 @@ class NovelService {
           name: chapters[i].name,
           position: i,
           number: chapters[i].chapterNumber?.toDouble(),
-          page: chapters[i].page ?? '1',
+          section: chapters[i].page ?? '1',
           releaseTime: chapters[i].releaseTime,
           scanlator: chapters[i].scanlator,
         ),
@@ -163,7 +163,7 @@ class NovelService {
     final side = <ChapterRow>[], main = <ChapterRow>[];
     var outOfOrder = false;
     for (final c in rows) {
-      if (_sideGroup.hasMatch(c.chapter.page)) {
+      if (_sideGroup.hasMatch(c.chapter.section)) {
         side.add(c.chapter);
       } else {
         if (side.isNotEmpty) outOfOrder = true; // a main chapter after a side story
@@ -179,7 +179,7 @@ class NovelService {
           name: ordered[i].name,
           position: i,
           number: ordered[i].number,
-          page: ordered[i].page,
+          section: ordered[i].section,
           releaseTime: ordered[i].releaseTime,
           scanlator: ordered[i].scanlator,
         ),

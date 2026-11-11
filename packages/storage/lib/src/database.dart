@@ -78,7 +78,7 @@ class AppDatabase extends _$AppDatabase {
   final IdGenerator newId;
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -97,6 +97,13 @@ class AppDatabase extends _$AppDatabase {
           if (from < 4) {
             // v4: categories can be left out of library updates.
             await m.addColumn(category, category.excludeFromUpdates);
+          }
+          if (from < 5) {
+            // v5: a chapter's `page` is now its `section`, and the list is
+            // ordered by position alone (the order of the whole list).
+            await m.database.customStatement('ALTER TABLE chapter RENAME COLUMN page TO section');
+            await m.database.customStatement('DROP INDEX IF EXISTS chapter_order');
+            await m.createIndex(chapterOrder);
           }
         },
       );

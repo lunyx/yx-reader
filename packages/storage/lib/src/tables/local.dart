@@ -4,7 +4,7 @@ import '../converters.dart';
 import 'library.dart';
 
 /// The source's chapter list: a cache, replaced in one transaction on refresh.
-@TableIndex(name: 'chapter_order', columns: {#novelId, #page, #position})
+@TableIndex(name: 'chapter_order', columns: {#novelId, #position})
 @DataClassName('ChapterRow')
 class Chapter extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -12,7 +12,7 @@ class Chapter extends Table {
   TextColumn get path => text()();
   TextColumn get name => text()();
   RealColumn get number => real().nullable()();
-  TextColumn get page => text().withDefault(const Constant('1'))();
+  TextColumn get section => text().withDefault(const Constant('1'))();
   IntColumn get position => integer()();
   TextColumn get releaseTime => text().nullable()();
   TextColumn get scanlator => text().nullable()();

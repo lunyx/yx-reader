@@ -55,10 +55,10 @@ void main() {
     final lib = s.db.libraryDao;
     final id = await lib.upsertNovel(const NovelInput(pluginId: 'wuxiaworld', path: '/ed', name: 'ED'));
     await lib.replaceChapters(id, [
-      const ChapterInput(path: '/s1', name: 'Side Story 1', position: 0, page: 'Side Stories', number: 1),
-      const ChapterInput(path: '/s2', name: 'Side Story 2', position: 1, page: 'Side Stories', number: 2),
-      const ChapterInput(path: '/c1', name: 'Chapter 1', position: 2, page: 'Chapters 1-99', number: 3, releaseTime: 't'),
-      const ChapterInput(path: '/c2', name: 'Chapter 2', position: 3, page: 'Chapters 1-99', number: 4),
+      const ChapterInput(path: '/s1', name: 'Side Story 1', position: 0, section: 'Side Stories', number: 1),
+      const ChapterInput(path: '/s2', name: 'Side Story 2', position: 1, section: 'Side Stories', number: 2),
+      const ChapterInput(path: '/c1', name: 'Chapter 1', position: 2, section: 'Chapters 1-99', number: 3, releaseTime: 't'),
+      const ChapterInput(path: '/c2', name: 'Chapter 2', position: 3, section: 'Chapters 1-99', number: 4),
     ]);
     await lib.setRead(id, ['/s2', '/c1'], read: true);
 

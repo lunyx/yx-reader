@@ -133,13 +133,13 @@ CREATE TABLE chapter (
   path          TEXT NOT NULL,
   name          TEXT NOT NULL,
   number        REAL,                      -- plugin's chapterNumber, or parsed from the name
-  page          TEXT NOT NULL DEFAULT '1',
-  position      INTEGER NOT NULL,          -- order in the source's list
+  section       TEXT NOT NULL DEFAULT '1', -- v5 (was `page`): the source's section/volume name; '1' = none given
+  position      INTEGER NOT NULL,          -- order of the whole list (after the side-stories rule); the only sort key
   release_time  TEXT,                      -- as given by the plugin
   scanlator     TEXT,
   UNIQUE (novel_id, path)
 );
-CREATE INDEX chapter_order ON chapter(novel_id, page, position);
+CREATE INDEX chapter_order ON chapter(novel_id, position);
 
 -- Downloaded chapter content lives in files (gzip-compressed HTML); this indexes them.
 -- Chapters you open are saved through the same mechanism (setting "Save chapters

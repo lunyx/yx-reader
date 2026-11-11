@@ -3874,8 +3874,8 @@ class $ChapterTable extends Chapter with TableInfo<$ChapterTable, ChapterRow> {
     requiredDuringInsert: false,
   );
   @override
-  late final GeneratedColumn<String> page = GeneratedColumn<String>(
-    'page',
+  late final GeneratedColumn<String> section = GeneratedColumn<String>(
+    'section',
     aliasedName,
     false,
     type: DriftSqlType.string,
@@ -3913,7 +3913,7 @@ class $ChapterTable extends Chapter with TableInfo<$ChapterTable, ChapterRow> {
     path,
     name,
     number,
-    page,
+    section,
     position,
     releaseTime,
     scanlator,
@@ -3953,9 +3953,9 @@ class $ChapterTable extends Chapter with TableInfo<$ChapterTable, ChapterRow> {
         DriftSqlType.double,
         data['${effectivePrefix}number'],
       ),
-      page: attachedDatabase.typeMapping.read(
+      section: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
-        data['${effectivePrefix}page'],
+        data['${effectivePrefix}section'],
       )!,
       position: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -3984,7 +3984,7 @@ class ChapterRow extends DataClass implements Insertable<ChapterRow> {
   final String path;
   final String name;
   final double? number;
-  final String page;
+  final String section;
   final int position;
   final String? releaseTime;
   final String? scanlator;
@@ -3994,7 +3994,7 @@ class ChapterRow extends DataClass implements Insertable<ChapterRow> {
     required this.path,
     required this.name,
     this.number,
-    required this.page,
+    required this.section,
     required this.position,
     this.releaseTime,
     this.scanlator,
@@ -4009,7 +4009,7 @@ class ChapterRow extends DataClass implements Insertable<ChapterRow> {
     if (!nullToAbsent || number != null) {
       map['number'] = Variable<double>(number);
     }
-    map['page'] = Variable<String>(page);
+    map['section'] = Variable<String>(section);
     map['position'] = Variable<int>(position);
     if (!nullToAbsent || releaseTime != null) {
       map['release_time'] = Variable<String>(releaseTime);
@@ -4029,7 +4029,7 @@ class ChapterRow extends DataClass implements Insertable<ChapterRow> {
       number: number == null && nullToAbsent
           ? const Value.absent()
           : Value(number),
-      page: Value(page),
+      section: Value(section),
       position: Value(position),
       releaseTime: releaseTime == null && nullToAbsent
           ? const Value.absent()
@@ -4051,7 +4051,7 @@ class ChapterRow extends DataClass implements Insertable<ChapterRow> {
       path: serializer.fromJson<String>(json['path']),
       name: serializer.fromJson<String>(json['name']),
       number: serializer.fromJson<double?>(json['number']),
-      page: serializer.fromJson<String>(json['page']),
+      section: serializer.fromJson<String>(json['section']),
       position: serializer.fromJson<int>(json['position']),
       releaseTime: serializer.fromJson<String?>(json['releaseTime']),
       scanlator: serializer.fromJson<String?>(json['scanlator']),
@@ -4066,7 +4066,7 @@ class ChapterRow extends DataClass implements Insertable<ChapterRow> {
       'path': serializer.toJson<String>(path),
       'name': serializer.toJson<String>(name),
       'number': serializer.toJson<double?>(number),
-      'page': serializer.toJson<String>(page),
+      'section': serializer.toJson<String>(section),
       'position': serializer.toJson<int>(position),
       'releaseTime': serializer.toJson<String?>(releaseTime),
       'scanlator': serializer.toJson<String?>(scanlator),
@@ -4079,7 +4079,7 @@ class ChapterRow extends DataClass implements Insertable<ChapterRow> {
     String? path,
     String? name,
     Value<double?> number = const Value.absent(),
-    String? page,
+    String? section,
     int? position,
     Value<String?> releaseTime = const Value.absent(),
     Value<String?> scanlator = const Value.absent(),
@@ -4089,7 +4089,7 @@ class ChapterRow extends DataClass implements Insertable<ChapterRow> {
     path: path ?? this.path,
     name: name ?? this.name,
     number: number.present ? number.value : this.number,
-    page: page ?? this.page,
+    section: section ?? this.section,
     position: position ?? this.position,
     releaseTime: releaseTime.present ? releaseTime.value : this.releaseTime,
     scanlator: scanlator.present ? scanlator.value : this.scanlator,
@@ -4101,7 +4101,7 @@ class ChapterRow extends DataClass implements Insertable<ChapterRow> {
       path: data.path.present ? data.path.value : this.path,
       name: data.name.present ? data.name.value : this.name,
       number: data.number.present ? data.number.value : this.number,
-      page: data.page.present ? data.page.value : this.page,
+      section: data.section.present ? data.section.value : this.section,
       position: data.position.present ? data.position.value : this.position,
       releaseTime: data.releaseTime.present
           ? data.releaseTime.value
@@ -4118,7 +4118,7 @@ class ChapterRow extends DataClass implements Insertable<ChapterRow> {
           ..write('path: $path, ')
           ..write('name: $name, ')
           ..write('number: $number, ')
-          ..write('page: $page, ')
+          ..write('section: $section, ')
           ..write('position: $position, ')
           ..write('releaseTime: $releaseTime, ')
           ..write('scanlator: $scanlator')
@@ -4133,7 +4133,7 @@ class ChapterRow extends DataClass implements Insertable<ChapterRow> {
     path,
     name,
     number,
-    page,
+    section,
     position,
     releaseTime,
     scanlator,
@@ -4147,7 +4147,7 @@ class ChapterRow extends DataClass implements Insertable<ChapterRow> {
           other.path == this.path &&
           other.name == this.name &&
           other.number == this.number &&
-          other.page == this.page &&
+          other.section == this.section &&
           other.position == this.position &&
           other.releaseTime == this.releaseTime &&
           other.scanlator == this.scanlator);
@@ -4159,7 +4159,7 @@ class ChapterCompanion extends UpdateCompanion<ChapterRow> {
   final Value<String> path;
   final Value<String> name;
   final Value<double?> number;
-  final Value<String> page;
+  final Value<String> section;
   final Value<int> position;
   final Value<String?> releaseTime;
   final Value<String?> scanlator;
@@ -4169,7 +4169,7 @@ class ChapterCompanion extends UpdateCompanion<ChapterRow> {
     this.path = const Value.absent(),
     this.name = const Value.absent(),
     this.number = const Value.absent(),
-    this.page = const Value.absent(),
+    this.section = const Value.absent(),
     this.position = const Value.absent(),
     this.releaseTime = const Value.absent(),
     this.scanlator = const Value.absent(),
@@ -4180,7 +4180,7 @@ class ChapterCompanion extends UpdateCompanion<ChapterRow> {
     required String path,
     required String name,
     this.number = const Value.absent(),
-    this.page = const Value.absent(),
+    this.section = const Value.absent(),
     required int position,
     this.releaseTime = const Value.absent(),
     this.scanlator = const Value.absent(),
@@ -4194,7 +4194,7 @@ class ChapterCompanion extends UpdateCompanion<ChapterRow> {
     Expression<String>? path,
     Expression<String>? name,
     Expression<double>? number,
-    Expression<String>? page,
+    Expression<String>? section,
     Expression<int>? position,
     Expression<String>? releaseTime,
     Expression<String>? scanlator,
@@ -4205,7 +4205,7 @@ class ChapterCompanion extends UpdateCompanion<ChapterRow> {
       if (path != null) 'path': path,
       if (name != null) 'name': name,
       if (number != null) 'number': number,
-      if (page != null) 'page': page,
+      if (section != null) 'section': section,
       if (position != null) 'position': position,
       if (releaseTime != null) 'release_time': releaseTime,
       if (scanlator != null) 'scanlator': scanlator,
@@ -4218,7 +4218,7 @@ class ChapterCompanion extends UpdateCompanion<ChapterRow> {
     Value<String>? path,
     Value<String>? name,
     Value<double?>? number,
-    Value<String>? page,
+    Value<String>? section,
     Value<int>? position,
     Value<String?>? releaseTime,
     Value<String?>? scanlator,
@@ -4229,7 +4229,7 @@ class ChapterCompanion extends UpdateCompanion<ChapterRow> {
       path: path ?? this.path,
       name: name ?? this.name,
       number: number ?? this.number,
-      page: page ?? this.page,
+      section: section ?? this.section,
       position: position ?? this.position,
       releaseTime: releaseTime ?? this.releaseTime,
       scanlator: scanlator ?? this.scanlator,
@@ -4254,8 +4254,8 @@ class ChapterCompanion extends UpdateCompanion<ChapterRow> {
     if (number.present) {
       map['number'] = Variable<double>(number.value);
     }
-    if (page.present) {
-      map['page'] = Variable<String>(page.value);
+    if (section.present) {
+      map['section'] = Variable<String>(section.value);
     }
     if (position.present) {
       map['position'] = Variable<int>(position.value);
@@ -4277,7 +4277,7 @@ class ChapterCompanion extends UpdateCompanion<ChapterRow> {
           ..write('path: $path, ')
           ..write('name: $name, ')
           ..write('number: $number, ')
-          ..write('page: $page, ')
+          ..write('section: $section, ')
           ..write('position: $position, ')
           ..write('releaseTime: $releaseTime, ')
           ..write('scanlator: $scanlator')
@@ -6066,7 +6066,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final Index chapterOrder = Index(
     'chapter_order',
-    'CREATE INDEX chapter_order ON chapter (novel_id, page, position)',
+    'CREATE INDEX chapter_order ON chapter (novel_id, position)',
   );
   late final Index updateLogFound = Index(
     'update_log_found',
@@ -9593,7 +9593,7 @@ typedef $$ChapterTableCreateCompanionBuilder =
       required String path,
       required String name,
       Value<double?> number,
-      Value<String> page,
+      Value<String> section,
       required int position,
       Value<String?> releaseTime,
       Value<String?> scanlator,
@@ -9605,7 +9605,7 @@ typedef $$ChapterTableUpdateCompanionBuilder =
       Value<String> path,
       Value<String> name,
       Value<double?> number,
-      Value<String> page,
+      Value<String> section,
       Value<int> position,
       Value<String?> releaseTime,
       Value<String?> scanlator,
@@ -9662,8 +9662,8 @@ class $$ChapterTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get page => $composableBuilder(
-    column: $table.page,
+  ColumnFilters<String> get section => $composableBuilder(
+    column: $table.section,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -9735,8 +9735,8 @@ class $$ChapterTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get page => $composableBuilder(
-    column: $table.page,
+  ColumnOrderings<String> get section => $composableBuilder(
+    column: $table.section,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -9800,8 +9800,8 @@ class $$ChapterTableAnnotationComposer
   GeneratedColumn<double> get number =>
       $composableBuilder(column: $table.number, builder: (column) => column);
 
-  GeneratedColumn<String> get page =>
-      $composableBuilder(column: $table.page, builder: (column) => column);
+  GeneratedColumn<String> get section =>
+      $composableBuilder(column: $table.section, builder: (column) => column);
 
   GeneratedColumn<int> get position =>
       $composableBuilder(column: $table.position, builder: (column) => column);
@@ -9871,7 +9871,7 @@ class $$ChapterTableTableManager
                 Value<String> path = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<double?> number = const Value.absent(),
-                Value<String> page = const Value.absent(),
+                Value<String> section = const Value.absent(),
                 Value<int> position = const Value.absent(),
                 Value<String?> releaseTime = const Value.absent(),
                 Value<String?> scanlator = const Value.absent(),
@@ -9881,7 +9881,7 @@ class $$ChapterTableTableManager
                 path: path,
                 name: name,
                 number: number,
-                page: page,
+                section: section,
                 position: position,
                 releaseTime: releaseTime,
                 scanlator: scanlator,
@@ -9893,7 +9893,7 @@ class $$ChapterTableTableManager
                 required String path,
                 required String name,
                 Value<double?> number = const Value.absent(),
-                Value<String> page = const Value.absent(),
+                Value<String> section = const Value.absent(),
                 required int position,
                 Value<String?> releaseTime = const Value.absent(),
                 Value<String?> scanlator = const Value.absent(),
@@ -9903,7 +9903,7 @@ class $$ChapterTableTableManager
                 path: path,
                 name: name,
                 number: number,
-                page: page,
+                section: section,
                 position: position,
                 releaseTime: releaseTime,
                 scanlator: scanlator,

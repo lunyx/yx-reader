@@ -3,7 +3,7 @@ import 'package:storage/storage.dart';
 import 'package:yx_reader/novel/novel_screen.dart';
 
 ChapterWithState ch(int i, {bool read = false, bool downloaded = false}) => ChapterWithState(
-      ChapterRow(id: i, novelId: 'n', path: '/$i', name: 'Chapter $i', page: '1', position: i),
+      ChapterRow(id: i, novelId: 'n', path: '/$i', name: 'Chapter $i', section: '1', position: i),
       read
           ? ChapterStateRow(
               novelId: 'n', chapterPath: '/$i', read: true, bookmark: false, timeSpentMs: 0, orphaned: false, updatedAt: DateTime(2026))
@@ -34,7 +34,7 @@ void main() {
   test('locked chapters are skipped and counted, and count toward "next N"', () {
     final list = [
       for (var i = 1; i <= 4; i++)
-        ChapterWithState(ChapterRow(id: i, novelId: 'n', path: '/$i', name: 'Chapter $i${i >= 3 ? ' 🔒' : ''}', page: '1', position: i), null,
+        ChapterWithState(ChapterRow(id: i, novelId: 'n', path: '/$i', name: 'Chapter $i${i >= 3 ? ' 🔒' : ''}', section: '1', position: i), null,
             downloaded: false),
     ];
     final next3 = downloadSelection(list, count: 3);

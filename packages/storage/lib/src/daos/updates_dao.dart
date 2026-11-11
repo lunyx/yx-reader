@@ -41,7 +41,7 @@ class UpdatesDao extends DatabaseAccessor<AppDatabase> with _$UpdatesDaoMixin {
         'JOIN novel n ON n.id = u.novel_id AND n.deleted_at IS NULL '
         'JOIN chapter c ON c.novel_id = u.novel_id AND c.path = u.chapter_path '
         'LEFT JOIN chapter_state s ON s.novel_id = u.novel_id AND s.chapter_path = u.chapter_path '
-        'ORDER BY u.found_at DESC, n.id, CAST(c.page AS INTEGER), c.position LIMIT ?',
+        'ORDER BY u.found_at DESC, n.id, c.position LIMIT ?',
         variables: [Variable.withInt(limit)],
         readsFrom: {updateLog, novel, chapter, chapterState},
       ).watch().map((rows) => [

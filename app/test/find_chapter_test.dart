@@ -3,7 +3,7 @@ import 'package:storage/storage.dart';
 import 'package:yx_reader/novel/novel_screen.dart';
 
 ChapterWithState ch(String name, {double? number}) => ChapterWithState(
-      ChapterRow(id: 0, novelId: 'n', path: '/$name', name: name, number: number, page: '1', position: 0),
+      ChapterRow(id: 0, novelId: 'n', path: '/$name', name: name, number: number, section: '1', position: 0),
       null,
       downloaded: false,
     );

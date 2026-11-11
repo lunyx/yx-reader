@@ -26,7 +26,7 @@ List<ChapterInput> chapters(int n, {String prefix = '/c', int perPage = 0}) => [
           name: 'Chapter ${i + 1}',
           position: i,
           number: i + 1.0,
-          page: perPage == 0 ? '1' : '${i ~/ perPage + 1}',
+          section: perPage == 0 ? '1' : '${i ~/ perPage + 1}',
         ),
     ];
 

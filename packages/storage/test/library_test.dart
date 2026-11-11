@@ -59,13 +59,29 @@ void main() {
       expect((await lib.stateOf(id, '/c/4'))!.read, isTrue, reason: 'state survives removal');
     });
 
-    test('chapters come back in numeric page order, then position', () async {
+    test('chapters come back in list order whatever their sections are called', () async {
       await lib.replaceChapters(id, chapters(25, perPage: 10)); // pages 1..3; '10' must sort after '2'
-      final pages = (await lib.watchChapters(id).first).map((c) => c.chapter.page).toList();
-      final sorted = List<String>.of(pages)..sort((a, b) => int.parse(a).compareTo(int.parse(b)));
-      expect(pages.first, '1');
-      expect(pages.last, '3');
-      expect(pages, sorted);
+      final list = (await lib.watchChapters(id).first).map((c) => c.chapter).toList();
+      expect(list.map((c) => c.position), List.generate(25, (i) => i));
+      expect((list.first.section, list.last.section), ('1', '3'));
+    });
+
+    test('unnamed ("1") and named sections mix by position: list, continue, mark previous read', () async {
+      await lib.replaceChapters(id, const [
+        ChapterInput(path: '/a', name: 'A', position: 0), // no section: stored as '1'
+        ChapterInput(path: '/b', name: 'B', position: 1),
+        ChapterInput(path: '/s1', name: 'S1', position: 2, section: 'Side Stories'),
+        ChapterInput(path: '/s2', name: 'S2', position: 3, section: 'Side Stories'),
+      ]);
+      expect((await lib.watchChapters(id).first).map((c) => c.chapter.path), ['/a', '/b', '/s1', '/s2']);
+      await lib.markPreviousRead(id, '/s2'); // spans sections
+      expect((await lib.watchChapters(id).first).map((c) => c.read), [true, true, true, false]);
+      await lib.setRead(id, ['/b'], read: true);
+      await lib.resetProgress(id);
+      await lib.setRead(id, ['/b'], read: true);
+      expect(await lib.continueChapter(id), '/s1', reason: 'the chapter after /b is in the next section');
+      await lib.savePosition(id, '/s1', const TextAnchor(offset: 1, length: 5, prefix: '', suffix: '', version: 1));
+      expect((await lib.continueReading(id))!.chapterPath, '/s1', reason: 'furthest by position, not by section name');
     });
 
     test('mark previous read, bookmarks', () async {

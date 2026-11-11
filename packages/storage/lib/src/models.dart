@@ -38,7 +38,7 @@ class ChapterInput {
     required this.name,
     required this.position,
     this.number,
-    this.page = '1',
+    this.section = '1',
     this.releaseTime,
     this.scanlator,
   });
@@ -47,7 +47,7 @@ class ChapterInput {
   final String name;
   final int position;
   final double? number;
-  final String page;
+  final String section;
   final String? releaseTime;
   final String? scanlator;
 }
