@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../core/app_info.dart';
 import '../core/cloudflare_solver.dart';
 import '../core/services.dart';
+import '../novel/sections.dart';
 import 'app_settings.dart';
 
 /// Choices for how often to check automatically, in hours (0: off).
@@ -36,6 +37,14 @@ class SettingsScreen extends ConsumerWidget {
               DropdownMenuItem(value: AppThemeMode.amoled, child: Text('Black (AMOLED)')),
             ],
           ),
+        ),
+        const _Section('Chapter list'),
+        SwitchListTile(
+          title: const Text('Group chapters by section (online sources)'),
+          subtitle: const Text(
+              'For online sources that split their chapters into sections, such as volumes or side stories. Local books are always grouped. You can change it for one novel when editing it.'),
+          value: ref.watch(chapterListSettingsProvider).value?.groupOnlineBySection ?? false,
+          onChanged: (v) => saveChapterListSettings(ref, ChapterListSettings(groupOnlineBySection: v)),
         ),
         const _Section('Downloads'),
         SwitchListTile(

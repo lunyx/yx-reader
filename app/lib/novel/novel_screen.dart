@@ -18,6 +18,7 @@ import '../sources/uninstall_flow.dart';
 import 'novel_categories_line.dart';
 import 'download_queue.dart';
 import 'novel_service.dart' show isLockedChapter;
+import 'sections.dart';
 
 final _novelProvider = StreamProvider.family<NovelRow?, String>(
     (ref, id) => ref.watch(servicesProvider).db.libraryDao.watchNovel(id));
@@ -44,6 +45,10 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
   final _listKey = GlobalKey(debugLabel: 'chapter-list');
   String? _highlight;
 
+  /// The section picked in the selector (kept for this visit), else the one holding the continue chapter.
+  String? _sectionKey;
+  String? _startKey;
+
   static const _rowExtent = 60.0;
 
   @override
@@ -52,8 +57,10 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     super.dispose();
   }
 
-  /// Finds a chapter by number ("1234") or title text and scrolls to it.
-  Future<void> _jumpTo(List<ChapterWithState> ordered) async {
+  /// Finds a chapter by number ("1234") or title text and scrolls to it. With
+  /// sections, the search stays in the shown one (numbers repeat in every
+  /// volume); if nothing matches there it offers the other sections too.
+  Future<void> _jumpTo(List<ChapterWithState> shown, List<ChapterWithState> all, ChapterSection? current) async {
     final controller = TextEditingController();
     final query = await showDialog<String>(
       context: context,
@@ -73,8 +80,31 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
       ),
     );
     final q = query?.trim() ?? '';
-    if (q.isEmpty) return;
-    final index = findChapter(ordered, q);
+    if (q.isEmpty || !mounted) return;
+    var list = shown;
+    var index = findChapter(list, q);
+    if (index < 0 && current != null) {
+      final everywhere = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          content: Text('No chapter matches "$q" in ${current.name}. Search the other sections too?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Search all')),
+          ],
+        ),
+      );
+      if (everywhere != true || !mounted) return;
+      final hit = findChapter(all, q);
+      if (hit >= 0) {
+        final key = all[hit].chapter.section;
+        setState(() => _sectionKey = key);
+        final inSection = sectionsOf(all).firstWhere((x) => x.key == key).chapters;
+        list = _descending ? inSection.reversed.toList() : inSection;
+        index = list.indexWhere((c) => c.chapter.path == all[hit].chapter.path);
+        await WidgetsBinding.instance.endOfFrame; // the list for the new section is built
+      }
+    }
     if (index < 0) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No chapter matches "$q"')));
       return;
@@ -87,8 +117,33 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     final pinnedBar = MediaQuery.paddingOf(context).top + kToolbarHeight;
     final target = sliver.constraints.precedingScrollExtent + index * _rowExtent - pinnedBar - _rowExtent;
     _scroll.jumpTo(target.clamp(0.0, _scroll.position.maxScrollExtent));
-    setState(() => _highlight = ordered[index].chapter.path);
+    setState(() => _highlight = list[index].chapter.path);
     Future<void>.delayed(const Duration(seconds: 2), () => mounted ? setState(() => _highlight = null) : null);
+  }
+
+  Future<void> _pickSection(List<ChapterSection> sections, ChapterSection current) async {
+    final key = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (c) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.7),
+          child: ListView(shrinkWrap: true, children: [
+            for (final s in sections)
+              ListTile(
+                selected: s.key == current.key,
+                title: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text('${s.chapters.length} chapters${s.chapters.every((c) => c.read) ? ' · read' : ''}'),
+                onTap: () => Navigator.pop(c, s.key),
+              ),
+          ]),
+        ),
+      ),
+    );
+    if (key != null && mounted) {
+      setState(() => _sectionKey = key);
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+    }
   }
 
   @override
@@ -101,7 +156,15 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     setState(() => _error = null);
     try {
       final id = await ref.read(servicesProvider).novels.openNovel(widget.pluginId, widget.path);
-      if (mounted) setState(() => _novelId = id);
+      final services = ref.read(servicesProvider);
+      final start = await services.db.libraryDao.continueChapter(id);
+      final startKey = start == null ? null : (await services.db.libraryDao.chapterOf(id, start))?.section;
+      if (mounted) {
+        setState(() {
+          _novelId = id;
+          _startKey = startKey;
+        });
+      }
       unawaited(_refreshIfDue(id));
     } catch (e, st) {
       ref.read(servicesProvider).log.error(LogSource.plugin, '${widget.pluginId}: opening ${widget.path} failed', error: e, stack: st);
@@ -181,7 +244,18 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     final services = ref.watch(servicesProvider);
     final lib = services.db.libraryDao;
     if (novel == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    final ordered = _descending ? chapters.reversed.toList() : chapters;
+    final sections = sectionsOf(chapters);
+    final grouped = isGrouped(
+      sectionCount: sections.length,
+      local: false,
+      mode: ref.watch(groupModeProvider(id)).value ?? GroupMode.followDefault,
+      defaultOn: ref.watch(chapterListSettingsProvider).value?.groupOnlineBySection ?? false,
+    );
+    final current = grouped
+        ? (sections.where((s) => s.key == _sectionKey).firstOrNull ?? sections.where((s) => s.key == _startKey).firstOrNull ?? sections.first)
+        : null;
+    final shown = current?.chapters ?? chapters;
+    final ordered = _descending ? shown.reversed.toList() : shown;
 
     return Scaffold(
       body: RefreshIndicator(
@@ -198,7 +272,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
               child: Text(novel.customName ?? novel.name, overflow: TextOverflow.ellipsis),
             ),
             actions: [
-              IconButton(icon: const Icon(Icons.manage_search), tooltip: 'Jump to chapter', onPressed: () => _jumpTo(ordered)),
+              IconButton(icon: const Icon(Icons.manage_search), tooltip: 'Jump to chapter', onPressed: () => _jumpTo(ordered, chapters, current)),
               PopupMenuButton<_Download>(
                 icon: const Icon(Icons.download_outlined),
                 tooltip: 'Download',
@@ -265,18 +339,49 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Expanded(child: _ContinueButton(novelId: id, chapters: chapters)),
+                Expanded(
+                  child: _ContinueButton(
+                    novelId: id,
+                    chapters: chapters,
+                    onOpen: (c) => setState(() => _sectionKey = c.chapter.section),
+                  ),
+                ),
               ]),
             ),
           ),
+          if (current != null)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                child: OutlinedButton(
+                  key: const ValueKey('section-selector'),
+                  onPressed: () => _pickSection(sections, current),
+                  child: Row(children: [
+                    Expanded(
+                      child: Text('${current.name} · ${sections.indexOf(current) + 1} of ${sections.length}',
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
+                    const Icon(Icons.arrow_drop_down),
+                  ]),
+                ),
+              ),
+            ),
           SliverToBoxAdapter(
             child: ListTile(
-              title: Text('${chapters.length} chapters'),
-              trailing: IconButton(
-                icon: Icon(_descending ? Icons.arrow_upward : Icons.arrow_downward),
-                tooltip: _descending ? 'Oldest first' : 'Newest first',
-                onPressed: () => setState(() => _descending = !_descending),
-              ),
+              title: Text('${shown.length} chapters'),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                // Only shows whether the list is grouped; it is changed when editing the novel.
+                if (sections.length >= 2)
+                  Tooltip(
+                    message: grouped ? 'Grouped by section' : 'Not grouped by section',
+                    child: Icon(grouped ? Icons.layers : Icons.layers_outlined, key: const ValueKey('grouping-indicator')),
+                  ),
+                IconButton(
+                  icon: Icon(_descending ? Icons.arrow_upward : Icons.arrow_downward),
+                  tooltip: _descending ? 'Oldest first' : 'Newest first',
+                  onPressed: () => setState(() => _descending = !_descending),
+                ),
+              ]),
             ),
           ),
           SliverToBoxAdapter(child: _DownloadProgress(novelId: id)),
@@ -583,9 +688,12 @@ class _CopyOnLongPress extends StatelessWidget {
 }
 
 class _ContinueButton extends ConsumerWidget {
-  const _ContinueButton({required this.novelId, required this.chapters});
+  const _ContinueButton({required this.novelId, required this.chapters, required this.onOpen});
   final String novelId;
   final List<ChapterWithState> chapters;
+
+  /// Called with the chapter being opened, so the list can show its section.
+  final void Function(ChapterWithState chapter) onOpen;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -602,7 +710,12 @@ class _ContinueButton extends ConsumerWidget {
         return FilledButton.icon(
           icon: const Icon(Icons.play_arrow),
           label: Text(path == null ? 'Start reading' : 'Continue', overflow: TextOverflow.ellipsis),
-          onPressed: target == null ? null : () => context.push(readerLocation(novelId, target!.chapter.path)),
+          onPressed: target == null
+              ? null
+              : () {
+                  onOpen(target!);
+                  context.push(readerLocation(novelId, target.chapter.path));
+                },
         );
       },
     );

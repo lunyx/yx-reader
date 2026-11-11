@@ -6,6 +6,7 @@ import '../core/services.dart';
 import '../core/widgets.dart';
 import '../library/categories.dart';
 import '../sources/browse_source_screen.dart' show coverAspectRatio;
+import 'sections.dart';
 
 /// Whether [text] is usable as a cover address: empty (use the source's cover)
 /// or an http(s) address.
@@ -35,6 +36,8 @@ class _NovelEditScreenState extends ConsumerState<NovelEditScreen> {
   final _newCategory = TextEditingController();
   final _selected = <String>{}; // existing category ids
   final _pendingNew = <String>[]; // names typed in, created on Save
+  var _groupMode = GroupMode.followDefault;
+  var _sectionCount = 0;
   var _loaded = false;
   var _saving = false;
 
@@ -48,12 +51,16 @@ class _NovelEditScreenState extends ConsumerState<NovelEditScreen> {
     final services = ref.read(servicesProvider);
     final novel = await services.db.libraryDao.novelById(widget.novelId);
     final categories = await services.db.categoriesDao.categoriesOf(widget.novelId);
+    final mode = groupModeFromJson((await services.db.settingsDao.novelSettings(widget.novelId))[groupModeKey]);
+    final sections = sectionsOf(await services.db.libraryDao.watchChapters(widget.novelId).first).length;
     if (!mounted) return;
     setState(() {
       _novel = novel;
       _title.text = novel?.customName ?? '';
       _cover.text = novel?.customCover ?? '';
       _selected.addAll(categories);
+      _groupMode = mode;
+      _sectionCount = sections;
       _loaded = true;
     });
   }
@@ -90,6 +97,7 @@ class _NovelEditScreenState extends ConsumerState<NovelEditScreen> {
     final cats = services.db.categoriesDao;
     await lib.setCustomName(novel.id, _title.text);
     await lib.setCustomCover(novel.id, _cover.text);
+    await services.db.settingsDao.setNovelSetting(novel.id, groupModeKey, _groupMode == GroupMode.followDefault ? null : _groupMode.name);
     if (novel.inLibrary) {
       final ids = {..._selected};
       for (final name in _pendingNew) {
@@ -215,6 +223,21 @@ class _NovelEditScreenState extends ConsumerState<NovelEditScreen> {
           )
         else
           _categoryField(categories),
+        // Only online novels that have sections; local books are always grouped.
+        if (_sectionCount >= 2) ...[
+          const SizedBox(height: 24),
+          DropdownButtonFormField<GroupMode>(
+            key: const ValueKey('group-by-section'),
+            initialValue: _groupMode,
+            decoration: const InputDecoration(
+              labelText: 'Group by section',
+              helperText: 'Show one section at a time, such as a volume or Side Stories',
+              border: OutlineInputBorder(),
+            ),
+            items: [for (final m in GroupMode.values) DropdownMenuItem(value: m, child: Text(m.label))],
+            onChanged: (m) => setState(() => _groupMode = m ?? GroupMode.followDefault),
+          ),
+        ],
         const BottomInset(),
       ]),
     );

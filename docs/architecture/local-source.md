@@ -41,7 +41,7 @@ Decided with the user, Nov 11 2026, done first as its own step (nothing is synce
 
 ## Navigation: sections and a section selector
 
-**Terminology (user, Nov 11 2026):** the generic word is **section**. "Volume" is only right for books, and some sources split only side stories; "page" clashes with the reader's page turning, "group" with scanlation groups, "part" with split chapters. A section shows under **its own name**: "Volume 2" for an EPUB, "Side Stories", "Chapters 1-99", or "Section 3" when a source gives only a bare number. The word "section" itself appears only in the setting and in screen-reader labels. Internally a section is the chapter's `page`.
+**Terminology (user, Nov 11 2026):** the generic word is **section**. "Volume" is only right for books, and some sources split only side stories; "page" clashes with the reader's page turning, "group" with scanlation groups, "part" with split chapters. A section shows under **its own name**: "Volume 2" for an EPUB, "Side Stories", "Chapters 1-99", or "Section 3" when a source gives only a bare number. The word "section" itself appears only in the setting and in screen-reader labels. Internally a section is the chapter's `section`.
 
 **Why a selector, not one mixed list:** chapter numbers repeat in every volume, which makes jumping ambiguous.
 
@@ -57,7 +57,7 @@ Decided with the user, Nov 11 2026, done first as its own step (nothing is synce
 ### The setting
 
 - **Local novels are always grouped**: they are volumes by definition.
-- **Online sources** are grouped only if you ask. A global setting, worded to make clear it is for online sources only, sets the default (off): *Settings > Chapter list > "Group chapters by section (online sources)"*, with the explanation "For online sources that split their chapters into sections, such as volumes or side stories. Local books are always grouped. You can change it for one novel in its ⋮ menu."
+- **Online sources** are grouped only if you ask. A global setting, worded to make clear it is for online sources only, sets the default (off): *Settings > Chapter list > "Group chapters by section (online sources)"*, with the explanation "For online sources that split their chapters into sections, such as volumes or side stories. Local books are always grouped. You can change it for one novel when editing it."
 - **Per novel:** on the **Edit novel** screen, "Group by section": Follow default, On or Off. Shown only for online novels with two or more sections (local novels are always grouped). It overrides the default, so one novel with real volumes can be grouped while a 4,000-chapter list split into chunks of 50 stays flat. Stored in `novel_setting`.
 - **Indicator:** an icon in the chapter list's "N chapters" row shows whether the novel is grouped; only online novels that have sections show it. It is **not tappable**: everything is edited on the Edit screen (the categories line in the header is just text too).
 - With grouping off, online novels look exactly as they do today.
