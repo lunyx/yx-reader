@@ -83,6 +83,20 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('at the start of a later section: a card with a button back to the previous one', (tester) async {
+    await open(tester, '/c/2');
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 600)); // scroll up from the chapter title
+    await settle(tester, 3);
+    expect(find.text('Start of Volume 2'), findsOneWidget);
+    expect(find.text('Back to Volume 1'), findsOneWidget);
+    await close(tester);
+    await open(tester, '/c/0');
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 600));
+    await settle(tester, 3);
+    expect(find.textContaining('Start of'), findsNothing, reason: 'the first section has nothing before it');
+    await close(tester);
+  });
+
   testWidgets('the title names the section when grouped', (tester) async {
     await open(tester, '/c/2');
     expect(find.text('Volume 2 · Chapter 3'), findsWidgets);

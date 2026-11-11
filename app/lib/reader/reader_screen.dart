@@ -952,6 +952,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   }
 
   Widget _readerBody(ReaderSettings settings, ({Color background, Color text}) theme, TextStyle style, List<int> before, List<int> after, String title) {
+    final first = before.isEmpty ? _start : before.first;
+    final previousSection = first > 0 && _neighbour(first, -1) < 0 ? first - 1 : -1;
     final last = after.isEmpty ? _start : after.last;
     final endsHere = _neighbour(last, 1) < 0 && (_loaded[last]?.content != null || _loaded[last]?.error != null);
     final nextSection = last + 1 < _chapters.length && endsHere ? last + 1 : -1;
@@ -1004,6 +1006,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                     slivers: [
                       // Slivers before the centre grow upward, so they build their items
                       // bottom-up (reversed) to read top to bottom.
+                      if (previousSection >= 0)
+                        SliverToBoxAdapter(
+                          child: _EdgeCard(
+                            color: theme.text,
+                            text: 'Start of ${sectionName(_chapters[first].chapter.section)}',
+                            buttonLabel: 'Back to ${sectionName(_chapters[previousSection].chapter.section)}',
+                            onPressed: () => _jumpToChapter(previousSection, fromStart: true),
+                            padding: const EdgeInsets.fromLTRB(24, 48, 24, 0),
+                          ),
+                        ),
                       for (final i in before) _chapterSliver(i, 0, style, settings, column, withHeader: true, reversed: true),
                       // The start chapter is split so its saved block sits at the scroll origin.
                       // Opening at the very start shows the chapter title first.
@@ -1374,13 +1386,31 @@ class _EndCard extends StatelessWidget {
   final String? next;
   final VoidCallback? onNext;
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => _EdgeCard(
+        color: color,
+        text: text,
+        buttonLabel: next == null ? null : 'Continue to $next',
+        onPressed: onNext,
         padding: const EdgeInsets.symmetric(vertical: 64, horizontal: 24),
+      );
+}
+
+/// A line of text with an optional button: the start or end of a section.
+class _EdgeCard extends StatelessWidget {
+  const _EdgeCard({required this.color, required this.text, this.buttonLabel, this.onPressed, required this.padding});
+  final Color color;
+  final String text;
+  final String? buttonLabel;
+  final VoidCallback? onPressed;
+  final EdgeInsets padding;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: padding,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(text, textAlign: TextAlign.center, style: TextStyle(color: color.withValues(alpha: 0.6))),
-          if (next != null) ...[
+          if (buttonLabel != null) ...[
             const SizedBox(height: 16),
-            FilledButton.tonal(onPressed: onNext, child: Text('Continue to $next', overflow: TextOverflow.ellipsis)),
+            FilledButton.tonal(onPressed: onPressed, child: Text(buttonLabel!, overflow: TextOverflow.ellipsis)),
           ],
         ]),
       );
