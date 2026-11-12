@@ -19,6 +19,8 @@ import 'keep_alive.dart';
 import 'network_status.dart';
 import 'storage_manager.dart';
 import '../settings/app_settings.dart';
+import '../local/folder_access.dart';
+import '../local/local_source.dart';
 import '../sources/plugin_manager.dart';
 import 'user_agent.dart';
 import 'webview_cookie_store.dart';
@@ -27,10 +29,16 @@ export 'package:plugin_services/plugin_services.dart' show CookieStore, MemoryCo
 
 /// Everything long-lived, created once at startup.
 class AppServices {
-  AppServices._(this.db, this.host, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this.updater, this._activity, this.keepAlive, this.storage, this.blockedNotes, this.network);
+  AppServices._(this.db, this.host, this.sources, this.local, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this.updater, this._activity, this.keepAlive, this.storage, this.blockedNotes, this.network);
 
   final AppDatabase db;
   final PluginHost host;
+
+  /// Calls to a source by id: plugins through [host], or the built-in Local source.
+  final SourceRouter sources;
+
+  /// Turning the Local source on and off.
+  final LocalManager local;
   final AppHostServices hostServices;
   final SessionStore sessions;
   final PluginManager plugins;
@@ -87,6 +95,7 @@ class AppServices {
     AppLog? log,
     BackgroundKeepAlive? keepAlive,
     NetworkStatus? network,
+    FolderAccess? folderAccess,
   }) async {
     final appLog = log ?? AppLog();
     final challenges = StreamController<CloudflareChallenge>.broadcast();
@@ -137,7 +146,10 @@ class AppServices {
           '[${r.pluginId}] ${r.message}',
         ));
     final plugins = PluginManager(db: db, host: host, http: http);
-    final novels = NovelService(db: db, plugins: plugins, downloadsDir: Directory('${dataDir.path}/downloads'));
+    final access = folderAccess ?? FolderAccess.forPlatform();
+    final local = LocalManager(db: db, access: access);
+    final sources = SourceRouter(plugins: host, local: LocalSource(access: access, settings: local.settings));
+    final novels = NovelService(db: db, plugins: plugins, sources: sources, downloadsDir: Directory('${dataDir.path}/downloads'));
     final downloads = DownloadQueue(
         download: novels.downloadChapter, log: appLog, isOnline: () => networkStatus.online, onlineChanges: networkStatus.changes);
     final alive = keepAlive ?? BackgroundKeepAlive.forPlatform();
@@ -173,7 +185,7 @@ class AppServices {
       });
     }
     appLog.info(LogSource.app, 'Started');
-    return AppServices._(db, host, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, updater, activity, alive, storage, blockedNotes, networkStatus);
+    return AppServices._(db, host, sources, local, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, updater, activity, alive, storage, blockedNotes, networkStatus);
   }
 
   Future<void> dispose() async {

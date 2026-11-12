@@ -14,10 +14,13 @@ bool isLockedChapter(String name) => name.contains('🔒');
 /// Fetching novels and chapters from plugins into the database and the
 /// download store.
 class NovelService {
-  NovelService({required this.db, required this.plugins, required this.downloadsDir});
+  NovelService({required this.db, required this.plugins, required this.sources, required this.downloadsDir});
 
   final AppDatabase db;
   final PluginManager plugins;
+
+  /// Where chapter lists and text come from: plugins, or the Local source.
+  final SourceCalls sources;
   final Directory downloadsDir;
 
   /// Called after a chapter is saved as read (the storage limit is enforced there).
@@ -30,7 +33,7 @@ class NovelService {
   /// chapters of a library novel; the app uses it for automatic download.
   Future<void> Function(NovelRow novel, List<String> newPaths)? onNewChapters;
 
-  PluginHost get _host => plugins.host;
+  SourceCalls get _host => sources;
 
   /// The stored novel for a source path, fetching it first if it's new.
   Future<String> openNovel(String pluginId, String path) async {

@@ -74,6 +74,8 @@ Decided with the user, Nov 11 2026, done first as its own step (nothing is synce
 - **Deleting the record** forgets the folder and disables it again. Nothing is deleted from the folder, the library or progress.
 - Choosing a folder runs the first scan, which hashes every file (see above).
 
+How it is wired: while Local is on it has an `installed_plugin` row with the reserved id `local` (no code), so Installed, the library, global search and "source not installed" all treat it like any source. Source calls go through a small router (`SourceCalls`): the id `local` goes to the Dart Local source, everything else to the plugin host. Turning it off or deleting the record removes that row; the novels stay, unopenable until it is back, like a source that is switched off.
+
 The picker is written once, reached from the enable switch. Local is not a real repository (no URL, no plugin index), only a row that behaves like one in the list; it lives next to the repository records in storage (a setting for the path and enabled flag, no repository row needed).
 
 ## Android folder access

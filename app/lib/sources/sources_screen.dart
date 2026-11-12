@@ -6,6 +6,7 @@ import 'package:storage/storage.dart';
 import '../core/app_log.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
+import '../local/local_source.dart';
 import 'blocked_sources.dart';
 import 'hide_source.dart';
 import 'plugin_manager.dart';
@@ -16,6 +17,8 @@ final installedPluginsProvider = StreamProvider<List<InstalledPluginRow>>(
 
 final repositoriesProvider =
     StreamProvider<List<RepositoryRow>>((ref) => ref.watch(servicesProvider).db.sourcesDao.watchRepositories());
+
+final localSettingsProvider = StreamProvider<LocalSettings>((ref) => ref.watch(servicesProvider).local.watch());
 
 final availablePluginsProvider = FutureProvider<List<AvailablePlugin>>((ref) {
   ref.watch(repositoriesProvider); // refetch when repositories change
@@ -60,9 +63,10 @@ class _Installed extends ConsumerWidget {
                 ListTile(
                   leading: SizedBox.square(dimension: 40, child: Cover(url: p.iconUrl)),
                   title: Text(p.name),
-                  subtitle: Text('${p.lang ?? ''} · ${p.version}'),
+                  // Local shows its folder; it is turned off in the Repositories tab, not uninstalled.
+                  subtitle: Text(p.pluginId == localPluginId ? (p.site ?? '') : '${p.lang ?? ''} · ${p.version}', maxLines: 1, overflow: TextOverflow.ellipsis),
                   onTap: () => context.push('/source/${Uri.encodeComponent(p.pluginId)}'),
-                  trailing: PopupMenuButton<String>(
+                  trailing: p.pluginId == localPluginId ? null : PopupMenuButton<String>(
                     onSelected: (_) async {
                       final services = ref.read(servicesProvider);
                       if (await confirmUninstall(context, services, p.pluginId, p.name)) await services.plugins.uninstall(p.pluginId);
@@ -225,11 +229,36 @@ class _Repositories extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final repos = ref.watch(repositoriesProvider).value ?? const <RepositoryRow>[];
-    final dao = ref.read(servicesProvider).db.sourcesDao;
+    final services = ref.read(servicesProvider);
+    final dao = services.db.sourcesDao;
+    final local = ref.watch(localSettingsProvider).value ?? const LocalSettings();
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _add(context, ref), icon: const Icon(Icons.add), label: const Text('Add repository')),
       body: ListView(children: [
+        // Local is not a real repository: a built-in row that behaves like one.
+        // Turning it on asks for the folder; deleting forgets the folder.
+        SwitchListTile(
+          key: const ValueKey('local-record'),
+          title: const Text('Local'),
+          isThreeLine: true,
+          subtitle: Text(local.display ?? 'Novels from a folder of EPUB files on this device. Turn on to choose the folder.'),
+          value: local.enabled,
+          onChanged: (on) async {
+            if (on) {
+              if (!await services.local.enable() && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Local stays off until you choose a folder')));
+              }
+            } else {
+              await services.local.disable();
+            }
+          },
+          secondary: IconButton(
+            icon: const Icon(Icons.delete_outline),
+            tooltip: 'Forget the folder',
+            onPressed: local.folderId == null ? null : () => services.local.clear(),
+          ),
+        ),
         if (repos.isEmpty)
           const Padding(
             padding: EdgeInsets.all(24),

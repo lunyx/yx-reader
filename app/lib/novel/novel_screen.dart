@@ -18,6 +18,7 @@ import '../sources/uninstall_flow.dart';
 import 'novel_categories_line.dart';
 import 'download_queue.dart';
 import 'novel_service.dart' show isLockedChapter;
+import '../local/local_source.dart' show localPluginId;
 import 'sections.dart';
 
 final _novelProvider = StreamProvider.family<NovelRow?, String>(
@@ -300,7 +301,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                     case _More.edit:
                       context.push(editNovelLocation(id));
                     case _More.browser:
-                      final url = await services.host.resolveUrl(novel.pluginId, novel.path, isNovel: true);
+                      final url = await services.sources.resolveUrl(novel.pluginId, novel.path, isNovel: true);
                       if (context.mounted) context.push(webViewLocation(url, pluginId: novel.pluginId));
                   }
                 },
@@ -314,10 +315,11 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                     value: _More.edit,
                     child: _MenuRow(Icons.edit_outlined, 'Edit'),
                   ),
-                  const PopupMenuItem(
-                    value: _More.browser,
-                    child: _MenuRow(Icons.public, 'Open in browser'),
-                  ),
+                  if (novel.pluginId != localPluginId) // a local novel has no web page
+                    const PopupMenuItem(
+                      value: _More.browser,
+                      child: _MenuRow(Icons.public, 'Open in browser'),
+                    ),
                 ],
               ),
             ],

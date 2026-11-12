@@ -65,7 +65,20 @@ final class PluginHostConfig {
 ///
 /// Plugins run in a worker isolate (one JS runtime each). Network and storage
 /// requests come back to this isolate through [HostServices].
-final class PluginHost {
+/// What the app asks of a source. [PluginHost] answers for JavaScript plugins;
+/// the app answers for its built-in Local source and routes between them.
+abstract interface class SourceCalls {
+  Future<List<NovelItem>> popularNovels(String pluginId, int page, {bool showLatest = false, Map<String, Object?>? filters});
+  Future<List<NovelItem>> searchNovels(String pluginId, String term, int page);
+  Future<SourceNovel> parseNovel(String pluginId, String novelPath);
+  Future<SourcePage> parsePage(String pluginId, String novelPath, String page);
+
+  /// Chapter HTML, unsanitized.
+  Future<String> parseChapter(String pluginId, String chapterPath);
+  Future<String> resolveUrl(String pluginId, String path, {bool isNovel = false});
+}
+
+final class PluginHost implements SourceCalls {
   PluginHost._(this._services, this._config, this._engineFactory);
 
   static Future<PluginHost> start({
@@ -124,6 +137,7 @@ final class PluginHost {
   /// [filters] maps filter keys to selected values (types as in
   /// [FilterDefinition.defaultValue]). Like LNReader, the plugin receives its
   /// own filter definitions with the selected values merged in.
+  @override
   Future<List<NovelItem>> popularNovels(String pluginId, int page,
       {bool showLatest = false, Map<String, Object?>? filters}) async {
     final meta = _require(pluginId, 'popularNovels');
@@ -146,6 +160,7 @@ final class PluginHost {
     return list;
   }
 
+  @override
   Future<List<NovelItem>> searchNovels(String pluginId, String term, int page) async {
     _require(pluginId, 'searchNovels');
     final watch = Stopwatch()..start();
@@ -154,6 +169,7 @@ final class PluginHost {
     return list;
   }
 
+  @override
   Future<SourceNovel> parseNovel(String pluginId, String novelPath) async {
     _require(pluginId, 'parseNovel');
     final watch = Stopwatch()..start();
@@ -177,6 +193,7 @@ final class PluginHost {
     return novel;
   }
 
+  @override
   Future<SourcePage> parsePage(String pluginId, String novelPath, String page) async {
     final meta = _require(pluginId, 'parsePage');
     if (!meta.hasParsePage) throw PluginOutputError(pluginId, 'parsePage', 'Plugin has no chapter pages');
@@ -191,6 +208,7 @@ final class PluginHost {
   }
 
   /// Chapter HTML, unsanitized.
+  @override
   Future<String> parseChapter(String pluginId, String chapterPath) async {
     _require(pluginId, 'parseChapter');
     final watch = Stopwatch()..start();
@@ -203,6 +221,7 @@ final class PluginHost {
   /// Absolute URL for a novel or chapter path, following LNReader's rules:
   /// absolute paths pass through, then the plugin's `resolveUrl` if it has one
   /// (falling back to the path on error), else `site + path`.
+  @override
   Future<String> resolveUrl(String pluginId, String path, {bool isNovel = false}) async {
     if (isUrlAbsolute(path)) return path;
     final meta = _require(pluginId, 'resolveUrl');

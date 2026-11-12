@@ -4,6 +4,8 @@ import 'package:plugin_host/plugin_host.dart';
 import 'package:plugin_services/plugin_services.dart';
 import 'package:storage/storage.dart';
 
+import '../local/local_source.dart';
+
 /// A plugin listed in a repository's plugins.min.json.
 class AvailablePlugin {
   AvailablePlugin.fromJson(Map<String, dynamic> j, this.repositoryUrl)
@@ -152,6 +154,7 @@ class PluginManager {
 
   /// Loads an installed plugin into the host the first time it's needed.
   Future<PluginMetadata> ensureLoaded(String pluginId) {
+    if (pluginId == localPluginId) return Future.value(LocalSource.metadata); // built in, no code to load
     final loaded = host.metadata(pluginId);
     if (loaded != null) return Future.value(loaded);
     return _loading[pluginId] ??= () async {

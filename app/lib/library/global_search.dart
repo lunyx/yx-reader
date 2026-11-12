@@ -114,7 +114,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
     _search = GlobalSearch(
       search: (id, term) async {
         await services.plugins.ensureLoaded(id);
-        return services.host.searchNovels(id, term, 1);
+        return services.sources.searchNovels(id, term, 1);
       },
       onError: (plugin, term, e, st) =>
           services.log.error(LogSource.plugin, '${plugin.pluginId}: search "$term" failed', error: e, stack: st),
@@ -124,7 +124,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
       search: (plugin, term) async {
         try {
           await services.plugins.loadWithoutInstalling(plugin);
-          final found = await services.host.searchNovels(plugin.id, term, 1);
+          final found = await services.sources.searchNovels(plugin.id, term, 1);
           // Keep the source loaded only while it has something to show (a tap opens it).
           if (found.isEmpty) await services.plugins.releaseIfNotInstalled(plugin.id);
           return found;

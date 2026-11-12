@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_log.dart';
 import '../core/services.dart';
+import '../local/local_source.dart' show localPluginId;
 
 /// Asks before uninstalling a source, naming the library novels that come
 /// from it. Returns whether to go ahead.
@@ -43,6 +44,7 @@ Future<bool> confirmUninstall(BuildContext context, AppServices services, String
 /// After a novel leaves the library: if it was the last one from its source,
 /// offers to uninstall the source too.
 Future<void> offerUninstallIfUnused(BuildContext context, AppServices services, String pluginId) async {
+  if (pluginId == localPluginId) return; // turned off in Browse > Repositories, not uninstalled
   final installed = await services.db.sourcesDao.installedPluginById(pluginId);
   if (installed == null || (await services.db.libraryDao.libraryNovelsOf(pluginId)).isNotEmpty) return;
   if (!context.mounted) return;
