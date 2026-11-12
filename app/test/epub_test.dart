@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -124,30 +123,35 @@ void main() {
     await expectLater(open(List.filled(500, 1)), throwsA(isA<ZipFormatError>()));
   });
 
-  test('the original document comes as one page: stylesheets, fonts and images inlined, scripts removed, other links left alone', () async {
+  test('documents are listed in reading order, and the book can find one by chapter key or zip path', () async {
     final book = await open(buildEpub(
-      docs: [
-        Doc('a.xhtml', '<p class="big">first <img src="images/pic.png" alt=""/></p>',
-            head: '<link rel="stylesheet" type="text/css" href="css/main.css"/><script>alert(1)</script>'),
-        Doc('b.xhtml', '<p>second</p>', head: '<style>p{background:url(images/pic.png)}</style>'),
-      ],
+      docs: [Doc('a.xhtml', '<p>${'alpha ' * 20}</p>'), Doc('b.xhtml', '<p>${'beta ' * 20}</p>')],
       toc: tocOf([('A', 'a.xhtml'), ('B', 'b.xhtml')]),
-      images: {'images/pic.png': png},
-      files: {'css/main.css': utf8.encode('.big{font-size:2em;background:url("../images/pic.png")} @font-face{src:url(../fonts/f.woff)}'), 'fonts/f.woff': [1, 2]},
     ));
     expect(book.documentCount, 2);
+    expect(book.documentPath(1), 'OEBPS/b.xhtml');
     expect(book.documentIndexOf('OEBPS/b.xhtml#x'), 1);
     expect(book.documentIndexOf('OEBPS/missing.xhtml'), isNull);
-    final a = await book.originalHtml(0);
-    expect(a, isNot(contains('<link')), reason: 'the stylesheet is inlined');
-    expect(a, contains('font-size:2em'));
-    expect(a, isNot(contains('script')), reason: 'no scripts');
-    expect(a, isNot(contains('images/pic.png')), reason: 'the image and the images in the CSS are inline');
-    expect(a, contains('data:image/png;base64,'));
-    expect(a, contains('data:font/woff;base64,'));
-    expect(a, contains('name="viewport"'));
-    final b = await book.originalHtml(1);
-    expect(b, contains('background:url("data:image/png;base64,'), reason: 'a style inside the page is inlined too');
+    expect(book.documentIndexOfPath('OEBPS/a.xhtml'), 0);
+    expect(book.hasEntry('OEBPS/a.xhtml'), isTrue);
+    expect(book.hasEntry('OEBPS/nope'), isFalse);
+  });
+
+  test('a fragment at the start of the next document does not pull that document\'s pictures into the previous chapter', () async {
+    // Like a book whose table of contents points at an anchor on the first line of each page, after the page's picture.
+    final book = await open(buildEpub(
+      docs: [
+        Doc('plates.xhtml', '<p id="top"><img src="images/p1.png"/></p><p><img src="images/p2.png"/></p>'),
+        Doc('ch.xhtml', '<p id="top">${'The young master looked at the ancient sect and smiled. ' * 3}</p><img src="images/in.png"/>'),
+      ],
+      toc: tocOf([('Color Inserts', 'plates.xhtml#top'), ('Prologue', 'ch.xhtml#top')]),
+      images: {'images/p1.png': png, 'images/p2.png': png, 'images/in.png': png},
+    ));
+    expect(book.chapters.map((c) => c.title), ['Prologue']);
+    final html = await book.chapterHtml(book.chapters.single, imageRef: ref);
+    final shown = RegExp(r'img://[^"]+').allMatches(html).map((m) => m[0]).toList();
+    expect(shown.toSet().length, shown.length, reason: 'no picture twice: $shown');
+    expect(shown, ['img://OEBPS/images/p1.png', 'img://OEBPS/images/p2.png', 'img://OEBPS/images/in.png'], reason: 'the plate pictures once each, then the chapter\'s own');
   });
 
   group('real-world books', () {

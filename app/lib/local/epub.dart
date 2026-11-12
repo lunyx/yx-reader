@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:html/dom.dart' as dom;
@@ -107,12 +108,23 @@ class EpubBook {
     coverPath ??= manifest.values.where((i) => i.properties.split(' ').contains('cover-image')).map((i) => i.path).firstOrNull;
     if (title != null && title.isEmpty) title = null;
 
-    // Documents: text or images only? (Read once; the chapters are cut from them.)
-    final docs = <_Doc>[for (final path in spine) await _Doc.read(zip, path)];
-    final toc = await _toc(zip, opf, manifest, spineElement);
-    final chapters = _chapters(spine, docs, toc, coverPath);
-    if (chapters.isEmpty) throw const EpubFormatError('no chapters with text');
-    return EpubBook._(zip, spine, title, creators, seriesIndex, coverPath, chapters);
+    // The documents are read here (input and output), and the chapters worked out
+    // from them in another isolate: parsing every page of a big book would freeze the screen.
+    final sources = [for (final path in spine) utf8.decode(await zip.read(path), allowMalformed: true)];
+    final flat = <_TocEntry>[];
+    _flatten(await _toc(zip, opf, manifest, spineElement), flat);
+    final entries = [for (final e in flat) (title: e.title, href: e.href!)];
+    final cover = coverPath;
+    final built = await Isolate.run(() => _chapters(spine, [for (var i = 0; i < spine.length; i++) _Doc.parse(spine[i], sources[i])], entries, cover));
+    if (built.isEmpty) throw const EpubFormatError('no chapters with text');
+    return fromJson(source, {
+      'title': title,
+      'creators': creators,
+      'seriesIndex': seriesIndex,
+      'cover': coverPath,
+      'spine': spine,
+      'chapters': built,
+    }, zip: zip);
   }
 
   /// The parsed structure as JSON, to be kept so the book needn't be parsed
@@ -136,8 +148,8 @@ class EpubBook {
       };
 
   /// A book from [toJson] output: opens the zip's index only, not the content.
-  static Future<EpubBook> fromJson(RangeSource source, Map<String, Object?> json) async {
-    final zip = await ZipReader.open(source);
+  static Future<EpubBook> fromJson(RangeSource source, Map<String, Object?> json, {ZipReader? zip}) async {
+    zip ??= await ZipReader.open(source);
     return EpubBook._(
       zip,
       [for (final p in json['spine']! as List) p as String],
@@ -169,94 +181,22 @@ class EpubBook {
   /// Documents in reading order.
   int get documentCount => _spine.length;
 
+  /// The zip path of document [index] in reading order.
+  String documentPath(int index) => _spine[index];
+
+  /// Index of the document at a zip path, or null.
+  int? documentIndexOfPath(String zipPath) {
+    final i = _spine.indexOf(zipPath);
+    return i < 0 ? null : i;
+  }
+
+  /// Whether the zip has an entry at this path.
+  bool hasEntry(String zipPath) => _zip.has(zipPath);
+
   /// Index of the document a chapter key ("path#fragment") starts in, or null.
   int? documentIndexOf(String key) {
     final i = _spine.indexOf(key.split('#').first);
     return i < 0 ? null : i;
-  }
-
-  static const _mimeTypes = {
-    'png': 'image/png',
-    'jpg': 'image/jpeg',
-    'jpeg': 'image/jpeg',
-    'gif': 'image/gif',
-    'webp': 'image/webp',
-    'svg': 'image/svg+xml',
-    'css': 'text/css',
-    'woff': 'font/woff',
-    'woff2': 'font/woff2',
-    'ttf': 'font/ttf',
-    'otf': 'font/otf',
-  };
-
-  /// A resource of the book as a data address (so a page loaded from a string
-  /// can show it); null if it isn't there or is too big to inline.
-  Future<String?> _dataUri(String fromDir, String href) async {
-    if (href.startsWith('data:') || RegExp(r'^[a-z][a-z0-9+.-]*:', caseSensitive: false).hasMatch(href)) return null;
-    final path = _resolve(fromDir, href);
-    final entry = _zip.entry(path);
-    if (entry == null || entry.size > 4 * 1024 * 1024) return null;
-    final type = _mimeTypes[path.split('.').last.toLowerCase()] ?? 'application/octet-stream';
-    return 'data:$type;base64,${base64.encode(await _zip.read(path))}';
-  }
-
-  /// CSS with the images and fonts it names inlined as data addresses.
-  Future<String> _inlineCss(String css, String fromDir) async {
-    final pattern = RegExp(r'''url\(\s*(['"]?)([^)'"]+)\1\s*\)''');
-    final out = StringBuffer();
-    var last = 0;
-    for (final m in pattern.allMatches(css)) {
-      out.write(css.substring(last, m.start));
-      final uri = await _dataUri(fromDir, m[2]!.trim());
-      out.write(uri == null ? m[0] : 'url("$uri")');
-      last = m.end;
-    }
-    out.write(css.substring(last));
-    return out.toString();
-  }
-
-  /// One document of the book as the publisher made it, as a single page: its
-  /// stylesheets, images and fonts inlined. Scripts are removed.
-  Future<String> originalHtml(int index) async {
-    final path = _spine[index];
-    final base = _dirOf(path);
-    final doc = html.parse(utf8.decode(await _zip.read(path), allowMalformed: true));
-    for (final script in doc.querySelectorAll('script')) {
-      script.remove();
-    }
-    for (final link in doc.querySelectorAll('link')) {
-      final href = link.attributes['href'];
-      if (!(link.attributes['rel'] ?? '').toLowerCase().contains('stylesheet') || href == null) {
-        link.remove();
-        continue;
-      }
-      final target = _resolve(base, href);
-      if (!_zip.has(target)) {
-        link.remove();
-        continue;
-      }
-      final css = await _inlineCss(utf8.decode(await _zip.read(target), allowMalformed: true), _dirOf(target));
-      link.replaceWith(dom.Element.tag('style')..text = css);
-    }
-    for (final style in doc.querySelectorAll('style')) {
-      style.text = await _inlineCss(style.text, base);
-    }
-    for (final image in doc.querySelectorAll('img, image')) {
-      final key = image.attributes.containsKey('src') ? 'src' : (image.attributes.containsKey('xlink:href') ? 'xlink:href' : 'href');
-      final src = image.attributes[key];
-      if (src == null) continue;
-      final uri = await _dataUri(base, src);
-      if (uri != null) image.attributes[key] = uri;
-    }
-    var head = doc.head;
-    if (head == null) {
-      head = dom.Element.tag('head');
-      doc.documentElement!.nodes.insert(0, head);
-    }
-    head
-      ..append(dom.Element.tag('meta')..attributes.addAll({'name': 'viewport', 'content': 'width=device-width, initial-scale=1'}))
-      ..append(dom.Element.tag('style')..text = 'img,svg{max-width:100%;height:auto}body{margin:0 1em}');
-    return doc.outerHtml;
   }
 
   /// An entry of the zip (an image, say).
@@ -268,7 +208,7 @@ class EpubBook {
   Future<String> _sizeAttributes(String zipPath) async {
     if (!_sizes.containsKey(zipPath)) {
       try {
-        _sizes[zipPath] = imageSize(await _zip.read(zipPath));
+        _sizes[zipPath] = imageSize(await _zip.readPrefix(zipPath, 128 * 1024)); // the header is enough
       } on Object {
         _sizes[zipPath] = null;
       }
@@ -366,9 +306,10 @@ String? _fragmentOf(String href) {
 String? _imageSource(dom.Element e) => e.attributes['src'] ?? e.attributes['xlink:href'] ?? e.attributes['href'];
 
 class _Doc {
-  _Doc(this.path, this._source, this.textLength, this.images);
+  _Doc._(this.path, this._source, this._body, this.textLength, this.images);
   final String path;
   final String _source;
+  final dom.Element _body;
 
   /// Characters of text in the document.
   final int textLength;
@@ -376,18 +317,20 @@ class _Doc {
   /// Image paths inside the zip, in order.
   final List<String> images;
 
-  static Future<_Doc> read(ZipReader zip, String path) async {
-    final source = utf8.decode(await zip.read(path), allowMalformed: true);
-    final body = html.parse(source).body;
+  static Future<_Doc> read(ZipReader zip, String path) async => parse(path, utf8.decode(await zip.read(path), allowMalformed: true));
+
+  /// Parses the document once; slices are cut from copies of the result.
+  static _Doc parse(String path, String source) {
+    final body = html.parse(source).body ?? dom.Element.tag('body');
     final images = [
-      if (body != null)
-        for (final e in body.querySelectorAll('img, image'))
-          if (_imageSource(e) case final src? when !src.startsWith('data:')) _resolve(_dirOf(path), src),
+      for (final e in body.querySelectorAll('img, image'))
+        if (_imageSource(e) case final src? when !src.startsWith('data:')) _resolve(_dirOf(path), src),
     ];
-    return _Doc(path, source, body == null ? 0 : _textLength(body), images);
+    return _Doc._(path, source, body, _textLength(body), images);
   }
 
-  dom.Element body() => html.parse(_source).body ?? dom.Element.tag('body');
+  /// A copy of the body to cut from.
+  dom.Element body() => _body.clone(true);
 }
 
 // --- table of contents ---
@@ -467,14 +410,14 @@ void _flatten(List<_TocEntry> entries, List<_TocEntry> out) {
 
 // --- chapters ---
 
-List<EpubChapter> _chapters(List<String> spine, List<_Doc> docs, List<_TocEntry> toc, String? coverPath) {
-  final flat = <_TocEntry>[];
-  _flatten(toc, flat);
+/// The chapters of a book as JSON (see [EpubBook.toJson]), from its documents
+  /// and the table of contents' entries. Pure: runs in another isolate.
+List<Map<String, Object?>> _chapters(List<String> spine, List<_Doc> docs, List<({String title, String href})> flat, String? coverPath) {
   final index = {for (var i = 0; i < spine.length; i++) spine[i]: i};
   // (title, doc, fragment) for each entry whose document is in the reading order.
   var entries = <({String title, int doc, String? fragment})>[
     for (final e in flat)
-      if (index[e.href!.split('#').first] case final doc?) (title: e.title, doc: doc, fragment: _fragmentOf(e.href!)),
+      if (index[e.href.split('#').first] case final doc?) (title: e.title, doc: doc, fragment: _fragmentOf(e.href)),
   ];
   if (entries.isEmpty) {
     // No usable table of contents: one chapter per document.
@@ -509,9 +452,10 @@ List<EpubChapter> _chapters(List<String> spine, List<_Doc> docs, List<_TocEntry>
     var text = 0;
     final pictures = <String>[];
     for (final s in slices) {
-      final length = s.from == null && s.to == null ? docs[s.doc].textLength : _sliceTextLength(docs[s.doc], s);
-      text += length;
-      if (length < _minText) pictures.addAll(docs[s.doc].images.where((p) => p != coverPath));
+      final whole = s.from == null && s.to == null;
+      final info = whole ? (text: docs[s.doc].textLength, images: docs[s.doc].images) : _sliceInfo(docs[s.doc], s);
+      text += info.text;
+      if (info.text < _minText) pictures.addAll(info.images.where((p) => p != coverPath));
     }
     final title = e.title.isNotEmpty ? e.title : _docTitle(docs[e.doc], e.doc);
     built.add((title: title, key: e.fragment == null ? spine[e.doc] : '${spine[e.doc]}#${e.fragment}', slices: slices, text: text, images: pictures));
@@ -526,8 +470,8 @@ List<EpubChapter> _chapters(List<String> spine, List<_Doc> docs, List<_TocEntry>
   bool real(({String title, String key, List<_Slice> slices, int text, List<String> images}) c) => c.text >= _minText && !_boilerplate(c.title);
   final firstReal = built.indexWhere(real);
   final lastReal = built.lastIndexWhere(real);
-  List<EpubChapter> assemble(bool Function(int index, ({String title, String key, List<_Slice> slices, int text, List<String> images}) c) keep) {
-    final out = <EpubChapter>[];
+  List<Map<String, Object?>> assemble(bool Function(int index, ({String title, String key, List<_Slice> slices, int text, List<String> images}) c) keep) {
+    final out = <Map<String, Object?>>[];
     var carry = [...leading];
     for (var i = 0; i < built.length; i++) {
       final c = built[i];
@@ -535,12 +479,13 @@ List<EpubChapter> _chapters(List<String> spine, List<_Doc> docs, List<_TocEntry>
         carry.addAll(c.images);
         continue;
       }
-      out.add(EpubChapter._(c.title, c.key, c.slices, carry, const []));
+      out.add(_chapterJson(c.title, c.key, c.slices, carry, const []));
       carry = [];
     }
     if (carry.isNotEmpty && out.isNotEmpty) {
       final last = out.removeLast();
-      out.add(EpubChapter._(last.title, last.key, last._slices, last._leadingImages, [...last._trailingImages, ...carry]));
+      last['e'] = [...(last['e']! as List), ...carry];
+      out.add(last);
     }
     return out;
   }
@@ -561,11 +506,26 @@ final _boilerplatePattern = RegExp(
 
 bool _boilerplate(String title) => _boilerplatePattern.hasMatch(title.replaceAll(RegExp(r'\s+'), ' ').trim().replaceAll(RegExp(r'[.:!]+$'), ''));
 
-int _sliceTextLength(_Doc doc, _Slice s) {
+/// Text and images of one piece of a document.
+({int text, List<String> images}) _sliceInfo(_Doc doc, _Slice s) {
   final body = doc.body();
   _cut(body, from: s.from, to: s.to);
-  return _textLength(body);
+  return (
+    text: _textLength(body),
+    images: [
+      for (final e in body.querySelectorAll('img, image'))
+        if (_imageSource(e) case final src? when !src.startsWith('data:')) _resolve(_dirOf(doc.path), src),
+    ],
+  );
 }
+
+Map<String, Object?> _chapterJson(String title, String key, List<_Slice> slices, List<String> leading, List<String> trailing) => {
+      't': title,
+      'k': key,
+      's': [for (final s in slices) [s.doc, s.from, s.to]],
+      'l': leading,
+      'e': trailing,
+    };
 
 /// Characters of text, with runs of whitespace (indentation, line breaks) counted as one.
 int _textLength(dom.Element body) => body.text.replaceAll(RegExp(r'[\s\u00a0]+'), ' ').trim().length;

@@ -4,11 +4,14 @@ import 'package:webview_all/webview_all.dart';
 
 import '../core/services.dart';
 import 'epub.dart';
+import 'epub_server.dart';
 
 /// "View original": one document of an EPUB as the publisher made it, in the
-/// in-app web view, with previous and next buttons through the book's reading
-/// order. Starts at the document holding [key] (a chapter's place in the file),
-/// or at the start of the book. Scripts don't run and links don't navigate.
+/// in-app web view, loaded from a small server on this device that serves the
+/// book's files straight from the zip. Previous and next move through the
+/// book's reading order, and its own links work. Starts at the document holding
+/// [chapterKey] (a chapter's place in the file), or at the start of the book.
+/// Scripts don't run, and nothing outside the book loads.
 class EpubViewerScreen extends ConsumerStatefulWidget {
   const EpubViewerScreen({super.key, required this.novel, required this.file, this.chapterKey});
   final String novel, file;
@@ -21,6 +24,7 @@ class EpubViewerScreen extends ConsumerStatefulWidget {
 class _EpubViewerScreenState extends ConsumerState<EpubViewerScreen> {
   final _controller = WebViewController();
   EpubBook? _book;
+  EpubServer? _server;
   var _index = 0;
   Object? _error;
 
@@ -30,37 +34,49 @@ class _EpubViewerScreenState extends ConsumerState<EpubViewerScreen> {
     _open();
   }
 
+  @override
+  void dispose() {
+    _server?.close();
+    super.dispose();
+  }
+
   Future<void> _open() async {
     try {
-      await _controller.setJavaScriptMode(JavaScriptMode.disabled);
-      // The page comes from a string: nothing else may load into it.
-      await _controller.setNavigationDelegate(NavigationDelegate(
-        onNavigationRequest: (r) => r.url.startsWith('about:') || r.url.startsWith('data:') ? NavigationDecision.navigate : NavigationDecision.prevent,
-      ));
       final book = await ref.read(servicesProvider).localSource.originalBook(widget.novel, widget.file);
-      final key = widget.chapterKey;
+      final server = await EpubServer.start(book);
+      if (!mounted) {
+        await server.close();
+        return;
+      }
+      _server = server;
       _book = book;
+      final key = widget.chapterKey;
       _index = key == null ? 0 : (book.documentIndexOf(key) ?? 0);
-      await _show();
+      await _controller.setJavaScriptMode(JavaScriptMode.disabled);
+      // Only the book's own files: its stylesheets, pictures and links.
+      await _controller.setNavigationDelegate(NavigationDelegate(
+        onNavigationRequest: (r) => r.url.startsWith('about:') || server.zipPathOf(r.url) != null ? NavigationDecision.navigate : NavigationDecision.prevent,
+        onPageStarted: (url) {
+          // A link inside the book moved to another document: keep the counter right.
+          final path = server.zipPathOf(url);
+          final i = path == null ? null : book.documentIndexOfPath(path);
+          if (i != null && i != _index && mounted) setState(() => _index = i);
+        },
+      ));
+      await _controller.loadRequest(server.urlOf(book.documentPath(_index)));
+      if (mounted) setState(() {});
     } on Object catch (e) {
       if (mounted) setState(() => _error = e);
     }
   }
 
-  Future<void> _show() async {
-    final book = _book!;
-    final page = await book.originalHtml(_index);
-    await _controller.loadHtmlString(page);
-    if (mounted) setState(() {});
-  }
-
   void _go(int step) {
-    final book = _book;
-    if (book == null) return;
+    final book = _book, server = _server;
+    if (book == null || server == null) return;
     final next = _index + step;
     if (next < 0 || next >= book.documentCount) return;
-    _index = next;
-    _show();
+    setState(() => _index = next);
+    _controller.loadRequest(server.urlOf(book.documentPath(next)));
   }
 
   @override

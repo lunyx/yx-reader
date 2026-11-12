@@ -264,8 +264,15 @@ class LocalSource implements SourceCalls {
     final out = AccumulatorSink<Digest>();
     final input = sha256.startChunkedConversion(out);
     var length = 0;
+    const slice = 256 * 1024;
     await for (final chunk in access.openRead(file.id)) {
-      input.add(chunk);
+      // Hashing is done on this isolate, so a big chunk is fed in slices with a
+      // turn of the event loop between them: the screen keeps moving.
+      for (var i = 0; i < chunk.length; i += slice) {
+        final end = i + slice < chunk.length ? i + slice : chunk.length;
+        input.add(i == 0 && end == chunk.length ? chunk : chunk.sublist(i, end));
+        if (chunk.length > slice) await Future<void>.delayed(Duration.zero);
+      }
       length += chunk.length;
     }
     input.close();

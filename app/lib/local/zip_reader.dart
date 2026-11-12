@@ -109,14 +109,40 @@ class ZipReader {
   bool has(String name) => _entries.containsKey(name);
   ZipEntry? entry(String name) => _entries[name];
 
+  /// The first [maxBytes] of an entry's contents (all of it if it is smaller),
+  /// without reading the rest: enough to see how big an image is.
+  Future<Uint8List> readPrefix(String name, int maxBytes) async {
+    final e = _entries[name];
+    if (e == null) throw ZipFormatError('no entry "$name"');
+    if (e.size <= maxBytes) return read(name);
+    final start = await _dataStart(e);
+    if (e.method == 0) return _source.read(start, maxBytes);
+    if (e.method != 8) throw ZipFormatError('entry "$name" uses compression method ${e.method}');
+    // Deflate can be cut anywhere: feed it the start of the compressed bytes and take what comes out.
+    final out = BytesBuilder(copy: false);
+    final input = ZLibDecoder(raw: true).startChunkedConversion(_Collect(out));
+    input.add(await _source.read(start, e.compressedSize < maxBytes ? e.compressedSize : maxBytes));
+    try {
+      input.close();
+    } on Object {
+      // Cut short on purpose.
+    }
+    final all = out.takeBytes();
+    return all.length <= maxBytes ? all : Uint8List.sublistView(all, 0, maxBytes);
+  }
+
+  Future<int> _dataStart(ZipEntry e) async {
+    final header = await _source.read(e.localOffset, 30);
+    final h = ByteData.sublistView(header);
+    if (header.length < 30 || h.getUint32(0, Endian.little) != _localSignature) throw ZipFormatError('damaged entry "${e.name}"');
+    return e.localOffset + 30 + h.getUint16(26, Endian.little) + h.getUint16(28, Endian.little);
+  }
+
   /// The entry's contents. Throws [ZipFormatError] if it isn't there.
   Future<Uint8List> read(String name) async {
     final e = _entries[name];
     if (e == null) throw ZipFormatError('no entry "$name"');
-    final header = await _source.read(e.localOffset, 30);
-    final h = ByteData.sublistView(header);
-    if (header.length < 30 || h.getUint32(0, Endian.little) != _localSignature) throw ZipFormatError('damaged entry "$name"');
-    final start = e.localOffset + 30 + h.getUint16(26, Endian.little) + h.getUint16(28, Endian.little);
+    final start = await _dataStart(e);
     final data = await _source.read(start, e.compressedSize);
     if (data.length != e.compressedSize) throw ZipFormatError('entry "$name" is cut short');
     switch (e.method) {
@@ -128,4 +154,13 @@ class ZipReader {
         throw ZipFormatError('entry "$name" uses compression method ${e.method}');
     }
   }
+}
+
+class _Collect implements Sink<List<int>> {
+  _Collect(this.out);
+  final BytesBuilder out;
+  @override
+  void add(List<int> data) => out.add(data);
+  @override
+  void close() {}
 }

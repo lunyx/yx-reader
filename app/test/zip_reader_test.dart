@@ -62,4 +62,24 @@ void main() {
     final bytes = zip({'a.txt': utf8.encode('x' * 1000)});
     await expectLater(ZipReader.open(MemoryRangeSource(Uint8List.sublistView(bytes, 0, bytes.length - 30))), throwsA(isA<ZipFormatError>()));
   });
+
+  test('the start of an entry can be read without the rest: stored and deflated, small ones whole', () async {
+    final random = Random(5);
+    final noise = List.generate(400000, (_) => random.nextInt(256));
+    final text = utf8.encode('The quick brown fox. ' * 20000);
+    final bytes = zip({'noise.bin': noise, 'text.txt': text, 'tiny.txt': utf8.encode('hi')}, stored: {'noise.bin'});
+    final source = _Counting(bytes);
+    final z = await ZipReader.open(source);
+    expect(z.entry('noise.bin')!.method, 0);
+    expect(z.entry('text.txt')!.method, 8);
+
+    source.bytesRead = 0;
+    expect(await z.readPrefix('noise.bin', 1000), noise.sublist(0, 1000));
+    expect(source.bytesRead, lessThan(5000), reason: 'stored: just the start');
+    source.bytesRead = 0;
+    expect(await z.readPrefix('text.txt', 1000), text.sublist(0, 1000));
+    expect(source.bytesRead, lessThan(5000), reason: 'deflated: just the start of the compressed bytes');
+    expect(utf8.decode(await z.readPrefix('tiny.txt', 1000)), 'hi');
+    await expectLater(z.readPrefix('nope', 10), throwsA(isA<ZipFormatError>()));
+  });
 }
