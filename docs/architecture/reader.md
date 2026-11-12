@@ -131,7 +131,7 @@ A "TL Note:" heading right before hidden notes is hidden too. Anything that fail
 
 Decided with the user, Nov 11 2026 (not built; needed for local EPUBs, built together with EPUB reading).
 
-- **One setting for every source, local included** (Settings > Reader): **Always show** / **Show a link** (tap to show) / **Hide all**. No special case for local books. Default: Show a link (what the reader does today).
+- **One setting for every source, local included** (Settings > Reader): **Always show** / **Show a link** (tap to show) / **Hide all**. No special case for local books. Default: Always show (user, Nov 11 2026).
 - **Where bytes come from.** The converter turns every image into a reference the reader understands: a web address (online) or "this entry in this volume's zip" (local). The reader asks the source for the bytes, so it doesn't care which. Online requests use the plugin's session, as covers do.
 - **Space is reserved before an image loads**, so tap paging stays exact. Local: the zip entry's header gives the size. Online: the `width`/`height` attributes if the site gives them, else a fixed placeholder box, redone through the same re-anchoring as a font change if the real size differs. An image never exceeds one page and counts as one unit, like a line.
 - **Illustration-only EPUB documents** (no text, only images) are not chapters: their images go at the start of the next real chapter. The cover becomes the novel's cover.
