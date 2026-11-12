@@ -33,6 +33,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
   List<NovelDownloadUsage> _novels = const [];
   Map<String, String> _sources = const {}; // plugin id -> source name
   var _busy = false;
+  var _remembered = 0;
 
   StorageManager get _storage => ref.read(servicesProvider).storage;
 
@@ -45,11 +46,13 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
   Future<void> _load() async {
     final usage = await _storage.usage();
     final novels = await ref.read(servicesProvider).db.downloadsDao.usageByNovel();
+    final remembered = await ref.read(servicesProvider).localSource.rememberedCount();
     final plugins = await ref.read(servicesProvider).db.sourcesDao.watchInstalledPlugins().first;
     if (!mounted) return;
     setState(() {
       _usage = usage;
       _novels = novels;
+      _remembered = remembered;
       _sources = {for (final p in plugins) p.pluginId: p.name};
     });
   }
@@ -161,6 +164,23 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                     await ref.read(servicesProvider).covers.clear();
                     return 'Cover cache cleared';
                   }),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.folder_open_outlined),
+                  title: const Text('Scanned Local books'),
+                  subtitle: Text(_remembered == 0
+                      ? 'Nothing remembered. Each EPUB is read in full the next time its novel is opened'
+                      : '${_remembered == 1 ? '1 book' : '$_remembered books'} remembered so unchanged ones are not read again. Tap to forget; progress and downloads are kept'),
+                  enabled: !_busy && _remembered > 0,
+                  onTap: () => _run(
+                    'Forget scanned Local books?',
+                    'The next time each Local novel is opened, its EPUBs are hashed and read again, as on the first import. Reading progress, bookmarks and downloads are kept.',
+                    'Forget',
+                    () async {
+                      await ref.read(servicesProvider).localSource.forgetScanned();
+                      return 'Forgot $_remembered ${_remembered == 1 ? 'book' : 'books'}';
+                    },
+                  ),
                 ),
                 ListTile(
                   leading: const Icon(Icons.storage_outlined),

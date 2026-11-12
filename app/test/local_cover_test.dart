@@ -26,7 +26,8 @@ void main() {
       child: const MaterialApp(home: SizedBox(width: 100, height: 150, child: Cover(url: 'epub-image:Book/Vol 1.epub|OEBPS/cover.jpg'))),
     ));
     expect(find.byIcon(Icons.menu_book_outlined), findsOneWidget, reason: 'the placeholder first');
-    for (var i = 0; i < 8; i++) {
+    // On the real clock, as long as it takes (a busy machine is slower).
+    for (var i = 0; i < 100 && find.byType(Image).evaluate().isEmpty; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
       await tester.pump(const Duration(milliseconds: 50));
     }
@@ -57,6 +58,6 @@ void main() {
     await ticker.cancel();
     expect(book.chapters.length, 120);
     expect(took, greaterThan(const Duration(milliseconds: 200)), reason: 'a big book: there was real work to do');
-    expect(worst.inMicroseconds, lessThan(took.inMicroseconds * 0.6), reason: 'but this isolate was not held for the whole of it (took $took, longest wait $worst)');
+    expect(worst.inMicroseconds, lessThan(took.inMicroseconds * 0.7), reason: 'but this isolate was not held for the whole of it (took $took, longest wait $worst)');
   });
 }

@@ -183,6 +183,7 @@ void main() {
     await d.saveLocalVolume(const LocalVolumeRow(novelFolder: 'Overlord', fileName: 'Vol 1.epub', size: 1000, modifiedMs: 5, sha256: 'abc', book: '{}', missing: false));
     await d.saveLocalVolume(const LocalVolumeRow(novelFolder: 'Overlord', fileName: 'Vol 2.epub', size: -1, modifiedMs: null, sha256: 'def', book: '{}', missing: false));
     await d.saveLocalVolume(const LocalVolumeRow(novelFolder: 'Other', fileName: 'x.epub', size: 1, modifiedMs: 1, sha256: 'x', book: '{}', missing: false));
+    expect(await d.localVolumeCount(), 3);
     await d.setLocalVolumesMissing('Overlord', ['Vol 2.epub'], missing: true);
     final rows = {for (final r in await d.localVolumes('Overlord')) r.fileName: r};
     expect(rows.keys, {'Vol 1.epub', 'Vol 2.epub'}, reason: 'only this folder\'s volumes');
@@ -190,6 +191,8 @@ void main() {
     expect(rows['Vol 1.epub']!.missing, isFalse);
     await d.saveLocalVolume(rows['Vol 1.epub']!.copyWith(sha256: 'new'));
     expect((await d.localVolumes('Overlord')).firstWhere((r) => r.fileName == 'Vol 1.epub').sha256, 'new', reason: 'saving again replaces');
+    await d.clearLocalVolumes();
+    expect(await d.localVolumeCount(), 0, reason: 'forgotten');
     await db.close();
   });
 }

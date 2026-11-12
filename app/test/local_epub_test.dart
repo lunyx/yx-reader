@@ -247,6 +247,26 @@ void serviceTests() {
     expect(await services.novels.chapterHtml(novel, after[1].chapter.path), contains('reflowed'));
   });
 
+  test('forgetting the scanned books keeps progress, bookmarks and downloads, and reads every file in full again', () async {
+    final id = await services.novels.openNovel(localPluginId, 'Overlord');
+    await services.db.libraryDao.setInLibrary(id, true);
+    final novel = (await services.db.libraryDao.novelById(id))!;
+    final paths = [for (final c in await services.db.libraryDao.watchChapters(id).first) c.chapter.path];
+    await services.db.libraryDao.setRead(id, [paths[0]], read: true);
+    await services.db.libraryDao.setBookmark(id, paths[1], bookmarked: true);
+    await services.novels.downloadChapter(novel, paths[0]);
+    expect(await services.localSource.rememberedCount(), 2);
+
+    await services.localSource.forgetScanned();
+    expect(await services.localSource.rememberedCount(), 0);
+    final result = await services.novels.refreshAndCount(localPluginId, 'Overlord');
+    expect(result.newChapters, 0, reason: 'the same chapters, found again');
+    expect(await services.localSource.rememberedCount(), 2, reason: 'read again, in full');
+    final after = await services.db.libraryDao.watchChapters(id).first;
+    expect([for (final c in after) c.chapter.path], paths);
+    expect((after[0].read, after[0].downloaded, after[1].bookmarked), (true, true, true));
+  });
+
   test('a downloaded local chapter is read from the app, not the file', () async {
     final id = await services.novels.openNovel(localPluginId, 'Overlord');
     final novel = (await services.db.libraryDao.novelById(id))!;

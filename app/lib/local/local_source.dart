@@ -87,6 +87,12 @@ abstract interface class LocalVolumeStore {
   Future<void> save(String novelFolder, StoredVolume volume);
   Future<void> setMissing(String novelFolder, Iterable<String> fileNames, {required bool missing});
   Future<void> delete(String novelFolder, String fileName);
+
+  /// How many volumes are remembered.
+  Future<int> count();
+
+  /// Forgets all of them.
+  Future<void> clear();
 }
 
 /// Kept in memory only (tests, or before a database is attached).
@@ -98,6 +104,10 @@ class MemoryLocalVolumeStore implements LocalVolumeStore {
   Future<void> save(String novelFolder, StoredVolume volume) async => (_rows[novelFolder] ??= {})[volume.fileName] = volume;
   @override
   Future<void> delete(String novelFolder, String fileName) async => _rows[novelFolder]?.remove(fileName);
+  @override
+  Future<int> count() async => _rows.values.fold<int>(0, (n, m) => n + m.length);
+  @override
+  Future<void> clear() async => _rows.clear();
   @override
   Future<void> setMissing(String novelFolder, Iterable<String> fileNames, {required bool missing}) async {
     for (final n in fileNames) {
@@ -132,6 +142,12 @@ class DbLocalVolumeStore implements LocalVolumeStore {
   Future<void> delete(String novelFolder, String fileName) => db.sourcesDao.deleteLocalVolume(novelFolder, fileName);
 
   @override
+  Future<int> count() => db.sourcesDao.localVolumeCount();
+
+  @override
+  Future<void> clear() => db.sourcesDao.clearLocalVolumes();
+
+  @override
   Future<void> setMissing(String novelFolder, Iterable<String> fileNames, {required bool missing}) =>
       db.sourcesDao.setLocalVolumesMissing(novelFolder, fileNames, missing: missing);
 }
@@ -142,7 +158,10 @@ class DbLocalVolumeStore implements LocalVolumeStore {
 /// hashed, and only one whose hash differs is parsed again. A file that has
 /// gone is kept (marked missing) so progress is not lost.
 class LocalSource implements SourceCalls {
-  LocalSource({required this.access, required this.settings, LocalVolumeStore? store}) : _store = store ?? MemoryLocalVolumeStore();
+  LocalSource({required this.access, required this.settings, LocalVolumeStore? store, this.onLog}) : _store = store ?? MemoryLocalVolumeStore();
+
+  /// Where timings and what was read go (the app log).
+  final void Function(String message)? onLog;
 
   final FolderAccess access;
   final Future<LocalSettings> Function() settings;
@@ -248,6 +267,22 @@ class LocalSource implements SourceCalls {
     return map;
   }
 
+  /// How many volumes are remembered (fingerprint and parsed book).
+  Future<int> rememberedCount() => _store.count();
+
+  /// Forgets what was read of every volume, so the next refresh reads them all
+  /// again as on the first import. Progress, bookmarks and downloads are kept:
+  /// they are keyed by chapter path, which comes out the same.
+  Future<void> forgetScanned() async {
+    await _store.clear();
+    _open.clear();
+    _changed.clear();
+    _remapped.clear();
+  }
+
+  static String _seconds(Stopwatch w) => (w.elapsedMilliseconds / 1000).toStringAsFixed(2);
+  static String _megabytes(int bytes) => bytes < 0 ? '? MB' : '${(bytes / 1048576).toStringAsFixed(1)} MB';
+
   /// Whether the file looks as it did when it was last read: size and modified
   /// time, the ones the folder gave. With neither, nothing can be compared.
   static bool _looksSame(StoredVolume s, FolderEntry f) {
@@ -301,15 +336,20 @@ class LocalSource implements SourceCalls {
       return stored;
     }
     try {
+      final hashing = Stopwatch()..start();
       final (:hash, :length) = await _hash(file);
       final size = file.size >= 0 ? file.size : length;
       if (stored != null && stored.sha256 == hash) {
         // Copied or synced: same content, only the size or time changed.
         final updated = stored.copyWith(size: size, modifiedMs: file.modified?.millisecondsSinceEpoch, missing: false);
         await _store.save(novelFolder, updated);
+        onLog?.call('Local: ${file.name} (${_megabytes(size)}) looked different but is the same: hashed in ${_seconds(hashing)} s');
         return updated;
       }
+      final hashed = _seconds(hashing);
+      final parsing = Stopwatch()..start();
       final book = await EpubBook.open(_FolderRange(access, file, size));
+      onLog?.call('Local: read ${file.name} (${_megabytes(size)}): hashed in $hashed s, parsed in ${_seconds(parsing)} s, ${book.chapters.length} chapters, ${stored == null ? 'new' : 'changed'}');
       final row = StoredVolume(
           fileName: file.name, size: size, modifiedMs: file.modified?.millisecondsSinceEpoch, sha256: hash, book: book.toJson());
       await _store.save(novelFolder, row);
@@ -339,6 +379,7 @@ class LocalSource implements SourceCalls {
 
   @override
   Future<SourceNovel> parseNovel(String pluginId, String novelPath) async {
+    final overall = Stopwatch()..start();
     final files = await _volumeFiles(novelPath);
     final stored = {for (final v in await _store.volumes(novelPath)) v.fileName: v};
     final volumes = <({String name, StoredVolume row, EpubSummary info})>[];
@@ -372,6 +413,8 @@ class LocalSource implements SourceCalls {
     for (final v in gone) {
       volumes.add((name: v.fileName, row: v, info: EpubBook.summaryOf(v.book)));
     }
+    onLog?.call('Local: $novelPath: ${files.length} files checked in ${_seconds(overall)} s'
+        '${problems.isEmpty ? '' : ', ${problems.length} could not be read'}');
     if (volumes.isEmpty) {
       throw problems.isEmpty ? LocalFolderUnavailable('No EPUB files in "$novelPath".') : FormatException(problems.join('\n'));
     }

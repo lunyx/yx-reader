@@ -93,6 +93,12 @@ class SourcesDao extends DatabaseAccessor<AppDatabase> with _$SourcesDaoMixin {
 
   Future<void> saveLocalVolume(LocalVolumeRow row) => into(localVolume).insertOnConflictUpdate(row);
 
+  Future<int> localVolumeCount() async =>
+      (await customSelect('SELECT COUNT(*) AS n FROM local_volume', readsFrom: {localVolume}).getSingle()).read<int>('n');
+
+  /// Forgets every volume the Local source has read (fingerprints and parsed books).
+  Future<void> clearLocalVolumes() => delete(localVolume).go();
+
   Future<void> deleteLocalVolume(String novelFolder, String fileName) =>
       (delete(localVolume)..where((v) => v.novelFolder.equals(novelFolder) & v.fileName.equals(fileName))).go();
 
