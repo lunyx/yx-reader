@@ -98,6 +98,37 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('leaving after scrolling back up keeps the furthest spot read in the chapter: that is where Continue returns', (tester) async {
+    await open(tester);
+    Future<int?> saved() async {
+      final novel = await tester.runAsync(() => services.db.libraryDao.novelBySource('test', '/n'));
+      return (await tester.runAsync(() => services.db.libraryDao.stateOf(novel!.id, '/c/0')))?.posOffset;
+    }
+
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await settle(tester, 4);
+    }
+    final far = offset(tester);
+    await tester.pump(const Duration(seconds: 2)); // the position is saved a moment after scrolling stops
+    await settle(tester, 3);
+    final furthest = await saved();
+    expect(furthest, isNotNull);
+    expect(furthest, greaterThan(100));
+
+    for (var i = 0; i < 2; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await settle(tester, 4);
+    }
+    expect(offset(tester), lessThan(far - 500), reason: 'scrolled back up');
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester, 3);
+    await tester.pumpWidget(const SizedBox()); // leaving the reader saves once more
+    await settle(tester, 4);
+    expect(await saved(), furthest, reason: 'not where it was left');
+    await close(tester);
+  });
+
   testWidgets('with the controls showing nothing turns pages; hiding them again brings it back', (tester) async {
     await open(tester);
     await toggleControls(tester); // controls on

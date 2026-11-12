@@ -152,7 +152,10 @@ void main() {
       overrides: [servicesProvider.overrideWithValue(services)],
       child: MaterialApp(home: ReaderScreen(novelId: novelId, chapterPath: lastChapter)),
     ));
-    await settle(tester, 20);
+    // The book is read from real files: wait for it as long as it takes.
+    for (var i = 0; i < 100 && find.text('Vol 2 · Vol 2 chapter').evaluate().isEmpty; i++) {
+      await settle(tester, 1);
+    }
     expect(find.text('Vol 2 · Vol 2 chapter'), findsWidgets, reason: 'grouped without any setting: the title names the volume');
     await toEnd(tester);
     expect(find.text('End of Vol 2'), findsOneWidget);

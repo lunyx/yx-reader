@@ -209,6 +209,16 @@ void serviceTests() {
     expect(utf8.decode(gzip.decode(file.readAsBytesSync())), contains('revised and longer'), reason: 'with the new text');
   });
 
+  test('the app asks for one refresh of a novel at a time: a second ask while one is running shares it', () async {
+    final results = await Future.wait([
+      services.novels.refreshAndCount(localPluginId, 'Overlord'),
+      services.novels.refreshAndCount(localPluginId, 'Overlord'),
+    ]);
+    expect(results[0].id, results[1].id);
+    final reads = services.log.entries.where((e) => e.message.startsWith('Local: read ')).length;
+    expect(reads, 2, reason: 'two volumes read once each, not twice');
+  });
+
   test("progress and saved chapters follow a renamed file; nothing is counted as a new chapter", () async {
     final id = await services.novels.openNovel(localPluginId, 'Overlord');
     await services.db.libraryDao.setInLibrary(id, true);
@@ -330,12 +340,29 @@ void scanTests() {
   test('the first read hashes and parses; an unchanged file is not opened at all afterwards', () async {
     vol('Vol 1.epub', ['A', 'B']);
     await source.parseNovel(localPluginId, 'N');
-    expect((access.streams, access.ranges > 0), (1, true), reason: 'hashed once, parsed');
+    expect((access.streams, access.ranges), (1, 0), reason: 'one pass over the file: hashed and kept in memory, parsed from there (no small reads, each a slow call to the folder)');
     access.streams = access.ranges = 0;
     final again = await source.parseNovel(localPluginId, 'N');
     expect((access.streams, access.ranges), (0, 0), reason: 'same size and time: nothing read');
     expect(again.chapters.map((c) => c.name), ['A', 'B']);
     expect(source.takeChanged('N'), isEmpty);
+  });
+
+  test('a book of many pages is still one read of the file, however many pages it has', () async {
+    final dir = Directory('${root.path}/N')..createSync(recursive: true);
+    File('${dir.path}/Vol 1.epub').writeAsBytesSync(buildEpub(
+      docs: [for (var i = 0; i < 80; i++) Doc('c$i.xhtml', '<p>${'The young master looked at the ancient sect. ' * 3}</p>')],
+      toc: tocOf([for (var i = 0; i < 80; i++) ('Chapter $i', 'c$i.xhtml')]),
+    ));
+    await source.parseNovel(localPluginId, 'N');
+    expect((access.streams, access.ranges), (1, 0));
+  });
+
+  test('two refreshes of the same novel at once read each file once', () async {
+    vol('Vol 1.epub', ['A']);
+    vol('Vol 2.epub', ['B']);
+    await Future.wait([source.parseNovel(localPluginId, 'N'), source.parseNovel(localPluginId, 'N')]);
+    expect(access.streams, 2, reason: 'two files, one read each, not four');
   });
 
   test('a new modified time with the same content is hashed but not parsed again, and is not a change', () async {

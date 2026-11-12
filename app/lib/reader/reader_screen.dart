@@ -442,9 +442,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     final t = content.normalizedText;
     final lib = _services.db.libraryDao;
     final path = _chapters[top.chapter].chapter.path;
+    // Forward only: scrolling back up and leaving keeps the furthest point read,
+    // which is where Continue returns to.
     lib.savePosition(
       widget.novelId,
       path,
+      forwardOnly: true,
       TextAnchor(
         offset: offset,
         length: t.length,

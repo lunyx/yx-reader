@@ -306,10 +306,10 @@ String? _fragmentOf(String href) {
 String? _imageSource(dom.Element e) => e.attributes['src'] ?? e.attributes['xlink:href'] ?? e.attributes['href'];
 
 class _Doc {
-  _Doc._(this.path, this._source, this._body, this.textLength, this.images);
+  _Doc._(this.path, this._source, this.textLength, this.images);
   final String path;
   final String _source;
-  final dom.Element _body;
+  dom.Element? _parsed;
 
   /// Characters of text in the document.
   final int textLength;
@@ -319,18 +319,39 @@ class _Doc {
 
   static Future<_Doc> read(ZipReader zip, String path) async => parse(path, utf8.decode(await zip.read(path), allowMalformed: true));
 
-  /// Parses the document once; slices are cut from copies of the result.
+  /// Reads the document's text length and pictures with plain text matching:
+  /// parsing every page of a big book is slow, and a page is only parsed (below)
+  /// when a piece has to be cut from it.
   static _Doc parse(String path, String source) {
-    final body = html.parse(source).body ?? dom.Element.tag('body');
-    final images = [
-      for (final e in body.querySelectorAll('img, image'))
-        if (_imageSource(e) case final src? when !src.startsWith('data:')) _resolve(_dirOf(path), src),
-    ];
-    return _Doc._(path, source, body, _textLength(body), images);
+    final images = <String>[];
+    for (final m in _imageTag.allMatches(source)) {
+      final a = _imageAddress.firstMatch(m[0]!);
+      final src = a == null ? null : (a[1] ?? a[2] ?? a[3]);
+      if (src != null && src.isNotEmpty && !src.startsWith('data:')) images.add(_resolve(_dirOf(path), _unescape(src)));
+    }
+    return _Doc._(path, source, _quickTextLength(source), images);
   }
 
-  /// A copy of the body to cut from.
-  dom.Element body() => _body.clone(true);
+  static final _imageTag = RegExp(r'<(?:img|image)\b[^>]*>', caseSensitive: false);
+  static final _imageAddress = RegExp(r'''\b(?:src|xlink:href|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''', caseSensitive: false);
+  static String _unescape(String s) => s.replaceAll('&amp;', '&');
+
+  /// The body, parsed once, as a copy to cut from.
+  dom.Element body() => (_parsed ??= html.parse(_source).body ?? dom.Element.tag('body')).clone(true);
+}
+
+/// Characters of text in a page, counted without parsing it: from the body on,
+/// without scripts, styles and tags; entities count as one character; runs of
+/// whitespace as one.
+int _quickTextLength(String source) {
+  var s = source;
+  final body = RegExp(r'<body\b[^>]*>', caseSensitive: false).firstMatch(s);
+  if (body != null) s = s.substring(body.end);
+  s = s.replaceAll(RegExp(r'<(script|style)\b[\s\S]*?</\1\s*>', caseSensitive: false), '');
+  s = s.replaceAll(RegExp(r'<[^>]*>'), '');
+  s = s.replaceAll(RegExp(r'&(?:nbsp|#160|#xa0);', caseSensitive: false), ' ');
+  s = s.replaceAll(RegExp(r'&(?:[a-z][a-z0-9]*|#\d+|#x[0-9a-f]+);', caseSensitive: false), 'x');
+  return s.replaceAll(RegExp(r'[\s\u00a0]+'), ' ').trim().length;
 }
 
 // --- table of contents ---

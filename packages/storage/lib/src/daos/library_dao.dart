@@ -255,21 +255,30 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
       });
 
   /// Saves where the user is in a chapter and stamps it as the latest read.
-  /// [read] marks it read (sticky: never unmarks).
-  Future<void> savePosition(String novelId, String path, TextAnchor anchor, {bool read = false}) =>
-      _upsertStates(
-        novelId,
-        [path],
-        ChapterStateCompanion(
-          posOffset: Value(anchor.offset),
-          posLength: Value(anchor.length),
-          posPrefix: Value(anchor.prefix),
-          posSuffix: Value(anchor.suffix),
-          posVersion: Value(anchor.version),
-          lastReadAt: Value(db.now()),
-          read: read ? const Value(true) : const Value.absent(),
-        ),
-      );
+  /// [read] marks it read (sticky: never unmarks). With [forwardOnly] the saved
+  /// spot only moves on: going back up the chapter, or leaving from its top,
+  /// doesn't take it back (it is where Continue returns to, the furthest point
+  /// read). If the chapter's text has changed length since, the new spot is saved.
+  Future<void> savePosition(String novelId, String path, TextAnchor anchor, {bool read = false, bool forwardOnly = false}) async {
+    var keep = false;
+    if (forwardOnly) {
+      final saved = await stateOf(novelId, path);
+      keep = saved?.posOffset != null && saved!.posLength == anchor.length && anchor.offset <= saved.posOffset!;
+    }
+    await _upsertStates(
+      novelId,
+      [path],
+      ChapterStateCompanion(
+        posOffset: keep ? const Value.absent() : Value(anchor.offset),
+        posLength: keep ? const Value.absent() : Value(anchor.length),
+        posPrefix: keep ? const Value.absent() : Value(anchor.prefix),
+        posSuffix: keep ? const Value.absent() : Value(anchor.suffix),
+        posVersion: keep ? const Value.absent() : Value(anchor.version),
+        lastReadAt: Value(db.now()),
+        read: read ? const Value(true) : const Value.absent(),
+      ),
+    );
+  }
 
   Future<void> addTimeSpent(String novelId, String path, Duration spent) async {
     final now = db.nowMs();

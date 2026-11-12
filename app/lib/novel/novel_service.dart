@@ -61,7 +61,17 @@ class NovelService {
   /// Like [refreshNovel], also returning the chapters that are new since the
   /// last fetch (in reading order). For a library novel they're recorded for
   /// the Updates tab.
-  Future<({String id, int newChapters, List<String> newPaths})> refreshAndCount(String pluginId, String path) async {
+  Future<({String id, int newChapters, List<String> newPaths})> refreshAndCount(String pluginId, String path) {
+    // Asked twice at once (a screen opened twice, an update and an open): one fetch, one result.
+    final key = '$pluginId|$path';
+    return _refreshing[key] ??= _refreshAndCount(pluginId, path).whenComplete(() {
+      _refreshing.remove(key); // block body: returning the removed future would make it await itself
+    });
+  }
+
+  final _refreshing = <String, Future<({String id, int newChapters, List<String> newPaths})>>{};
+
+  Future<({String id, int newChapters, List<String> newPaths})> _refreshAndCount(String pluginId, String path) async {
     final meta = await plugins.ensureLoaded(pluginId);
     final n = await _host.parseNovel(pluginId, path);
     var chapters = n.chapters;

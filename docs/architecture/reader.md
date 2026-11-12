@@ -63,6 +63,7 @@ Added at the user's request, Nov 10 2026: "revisit an old chapter to refresh, th
   - It starts at the current chapter, marked "Reading", with read chapters dimmed.
   - It has the same find-by-number-or-title search as the novel page.
   - A read chapter opens at its **start** (for a refresher). An unread one opens at its saved position.
+- **Continue returns to the furthest spot read in the chapter, not where you left** (user, Nov 13 2026). A chapter's saved position only moves forward (`savePosition(forwardOnly: true)`): scrolling back up and leaving, or checking the top of the chapter, keeps the furthest spot; the time of the last visit still updates, so History is right. The one exception is a chapter whose text changed length (re-downloaded, edited), where the new spot is saved. The saved spot is also the limit for search results ("read text only"), so going back up no longer moves that limit back.
 - **Resume** appears in the top bar ("Resume Ch. N") and in the chapter list while you're in a chapter before the furthest point (`LibraryDao.continueChapter`). It returns to that chapter at its saved position. Positions are per chapter and "furthest" goes by chapter order, so revisiting older chapters never moves it.
 
 ### Search

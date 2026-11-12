@@ -294,13 +294,22 @@ class LocalSource implements SourceCalls {
     return true;
   }
 
-  /// The file's SHA-256 and its length, counted as it is read (some folders don't say how big a file is).
-  Future<({String hash, int length})> _hash(FolderEntry file) async {
+  /// Files up to this size are kept in memory while they are hashed, and read
+  /// from there: one pass over the file instead of one for the hash and
+  /// hundreds of small reads (each a slow call to the folder) for the pages.
+  static const _bufferLimit = 96 * 1024 * 1024;
+
+  /// The file's SHA-256 and its length, counted as it is read (some folders
+  /// don't say how big a file is), and its bytes if it is small enough to keep.
+  Future<({String hash, int length, Uint8List? bytes})> _readAll(FolderEntry file) async {
     final out = AccumulatorSink<Digest>();
     final input = sha256.startChunkedConversion(out);
     var length = 0;
+    var keep = file.size <= _bufferLimit ? BytesBuilder(copy: false) : null;
     const slice = 256 * 1024;
     await for (final chunk in access.openRead(file.id)) {
+      keep?.add(chunk);
+      if (keep != null && length + chunk.length > _bufferLimit) keep = null; // bigger than it said: stream it only
       // Hashing is done on this isolate, so a big chunk is fed in slices with a
       // turn of the event loop between them: the screen keeps moving.
       for (var i = 0; i < chunk.length; i += slice) {
@@ -311,7 +320,7 @@ class LocalSource implements SourceCalls {
       length += chunk.length;
     }
     input.close();
-    return (hash: out.events.single.toString(), length: length);
+    return (hash: out.events.single.toString(), length: length, bytes: keep?.takeBytes());
   }
 
   void _remember(String key, EpubBook book) {
@@ -327,7 +336,17 @@ class LocalSource implements SourceCalls {
   /// What to use for [file] now: the stored read if the file looks the same,
   /// else after hashing it the stored read if the content is the same, else
   /// the file read again (and noted as changed if it had been read before).
-  Future<StoredVolume> _current(String novelFolder, FolderEntry file, StoredVolume? stored) async {
+  Future<StoredVolume> _current(String novelFolder, FolderEntry file, StoredVolume? stored) {
+    // Two callers asking about the same file at once share one read.
+    final key = '$novelFolder/${file.name}';
+    return _reading[key] ??= _currentNow(novelFolder, file, stored).whenComplete(() {
+      _reading.remove(key); // block body: returning the removed future would make it await itself
+    });
+  }
+
+  final _reading = <String, Future<StoredVolume>>{};
+
+  Future<StoredVolume> _currentNow(String novelFolder, FolderEntry file, StoredVolume? stored) async {
     if (stored != null && _looksSame(stored, file)) {
       if (stored.missing) {
         await _store.setMissing(novelFolder, [file.name], missing: false);
@@ -337,7 +356,7 @@ class LocalSource implements SourceCalls {
     }
     try {
       final hashing = Stopwatch()..start();
-      final (:hash, :length) = await _hash(file);
+      final (:hash, :length, :bytes) = await _readAll(file);
       final size = file.size >= 0 ? file.size : length;
       if (stored != null && stored.sha256 == hash) {
         // Copied or synced: same content, only the size or time changed.
@@ -348,12 +367,11 @@ class LocalSource implements SourceCalls {
       }
       final hashed = _seconds(hashing);
       final parsing = Stopwatch()..start();
-      final book = await EpubBook.open(_FolderRange(access, file, size));
+      final book = await EpubBook.open(bytes != null ? MemoryRangeSource(bytes) : _FolderRange(access, file, size));
       onLog?.call('Local: read ${file.name} (${_megabytes(size)}): hashed in $hashed s, parsed in ${_seconds(parsing)} s, ${book.chapters.length} chapters, ${stored == null ? 'new' : 'changed'}');
       final row = StoredVolume(
           fileName: file.name, size: size, modifiedMs: file.modified?.millisecondsSinceEpoch, sha256: hash, book: book.toJson());
       await _store.save(novelFolder, row);
-      _remember(_cacheKey(file), book);
       if (stored != null) {
         (_changed[novelFolder] ??= {}).add(file.name);
         // Chapters whose place in the file changed are still the same chapters: keep their progress.

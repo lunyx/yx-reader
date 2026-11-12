@@ -104,6 +104,25 @@ void main() {
       expect(s.lastReadAt, DateTime.utc(2026, 11, 9, 12, 5));
     });
 
+    test('forwardOnly keeps the furthest spot in a chapter while the time of the last visit still moves on', () async {
+      const far = TextAnchor(offset: 3000, length: 4000, prefix: 'far', suffix: 'far');
+      const near = TextAnchor(offset: 100, length: 4000, prefix: 'near', suffix: 'near');
+      const further = TextAnchor(offset: 3500, length: 4000, prefix: 'further', suffix: 'further');
+      await lib.savePosition(id, '/c/2', near, forwardOnly: true); // the first spot is always saved
+      await lib.savePosition(id, '/c/2', far, forwardOnly: true);
+      env.advance(const Duration(minutes: 5));
+      await lib.savePosition(id, '/c/2', near, forwardOnly: true); // scrolled back up, then left
+      var s = (await lib.stateOf(id, '/c/2'))!;
+      expect(TextAnchor.fromRow(s), far, reason: 'the furthest spot stays');
+      expect(s.lastReadAt, DateTime.utc(2026, 11, 9, 12, 5), reason: 'but it was still read just now');
+      await lib.savePosition(id, '/c/2', further, forwardOnly: true);
+      expect(TextAnchor.fromRow((await lib.stateOf(id, '/c/2'))!), further, reason: 'reading on moves it');
+      // The chapter's text changed (a different length): the old offset means nothing, so the new spot is saved.
+      const edited = TextAnchor(offset: 50, length: 3900, prefix: 'e', suffix: 'e');
+      await lib.savePosition(id, '/c/2', edited, forwardOnly: true);
+      expect(TextAnchor.fromRow((await lib.stateOf(id, '/c/2'))!), edited);
+    });
+
     test('continue reading is the furthest chapter opened, not the most recent', () async {
       expect(await lib.continueReading(id), isNull);
       await lib.savePosition(id, '/c/3', anchor);
