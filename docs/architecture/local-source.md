@@ -64,6 +64,10 @@ Decided with the user, Nov 11 2026, done first as its own step (nothing is synce
 - **Indicator:** an icon in the chapter list's "N chapters" row shows whether the novel is grouped; only online novels that have sections show it. It is **not tappable**: everything is edited on the Edit screen (the categories line in the header is just text too).
 - With grouping off, online novels look exactly as they do today.
 
+## Opening the original file
+
+(User idea, Nov 11 2026.) "Open in browser" has no meaning for a local novel, so it is replaced by **Open original file**: the novel's ⋮ menu opens its first volume, and a chapter's long-press menu opens the EPUB that chapter is in, in whatever app handles EPUB files (another reader, a file manager). It always opens the file in the folder, never the text saved in the app's downloads. A chapter's path already holds the volume's file name, so the file is found by listing its folder. Desktop opens it with the system's default app (`url_launcher`); Android opens the document URI with the Storage Access Framework (`docman`'s `DocumentFile.open`, or a few lines of native code, to be decided when it is built, since it needs a device). Not built yet; it comes after EPUB reading.
+
 ## Where it is set up
 
 (User, Nov 11 2026; replaces the earlier idea of a Settings entry.) There is **no Local setting**. Local is a built-in record at the top of **Browse > Repositories**, and the folder is set there:
