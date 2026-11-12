@@ -126,3 +126,15 @@ Markers are bold, slightly smaller and dotted-underlined, in the reader's **acce
 4. it has text besides its number
 
 A "TL Note:" heading right before hidden notes is hidden too. Anything that fails stays visible. Hidden notes stay in the normalized text, so anchors don't depend on the setting. Progress ends at the last story line.
+
+## Images
+
+Decided with the user, Nov 11 2026 (not built; needed for local EPUBs, built together with EPUB reading).
+
+- **One setting for every source, local included** (Settings > Reader): **Always show** / **Show a link** (tap to show) / **Hide all**. No special case for local books. Default: Show a link (what the reader does today).
+- **Where bytes come from.** The converter turns every image into a reference the reader understands: a web address (online) or "this entry in this volume's zip" (local). The reader asks the source for the bytes, so it doesn't care which. Online requests use the plugin's session, as covers do.
+- **Space is reserved before an image loads**, so tap paging stays exact. Local: the zip entry's header gives the size. Online: the `width`/`height` attributes if the site gives them, else a fixed placeholder box, redone through the same re-anchoring as a font change if the real size differs. An image never exceeds one page and counts as one unit, like a line.
+- **Illustration-only EPUB documents** (no text, only images) are not chapters: their images go at the start of the next real chapter. The cover becomes the novel's cover.
+- **Downloaded images are separate files, not inlined in the chapter.** The saved chapter text (gzip HTML) keeps a reference per image; the image bytes are stored once under the downloads folder, named by their content hash and shared between chapters (a small table links chapters to images). Inlining them as base64 would bloat every chapter file, defeat sharing, and be re-parsed at each open. Deleting a chapter drops the images no other chapter uses, and the storage manager counts them. Downloading a local chapter saves its images too, so it stays complete if the folder goes away.
+- **Tapping:** the reader's tap zones are always on (left third back, right third forward, middle toggles the controls), and an image spans the width, so a tap on it must keep turning pages. The full-screen viewer (pinch to zoom) therefore opens on **long-press**. The "Show image" link in Show-a-link mode is a button and takes the tap, like a note marker.
+- Images are decoded no larger than the screen, shown unchanged in dark themes, and carry no text, so position, search and progress are unaffected.
