@@ -45,7 +45,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 - Source health (user, Nov 9 2026): detect when an installed source stops working, e.g. after the site or the plugin repository changes. Approach not decided; see [open decisions](open-decisions.md#scope).
 - Reader extras (reviewed with the user, Nov 10 2026; not built yet):
   - Done: fullscreen; custom colors (presets plus background, text and accent overrides, so saving named themes is dropped).
-  - To build, in this order: **keep screen on** (not implemented; setting, on by default), **find/replace/remove text rules** (junk lines in translated novels; global and per source), optionally **volume buttons for paging** (Android).
+  - To build, in this order: **keep screen on** (not implemented; setting, on by default), **find/replace/remove text rules** (junk lines in translated novels; global and per source). Volume buttons, the keyboard, the mouse wheel and the mouse's back/forward buttons as page turns: done, see [reader: page-turn inputs](architecture/reader.md#page-turn-inputs).
   - Cut: paragraph spacing (pointless, user), battery/time (pointless, fullscreen can be turned off and the system bar shows them), swipe gestures (swipe scrolls; continuous cross-chapter scrolling replaces chapter swipes), tap to scroll (whole-page tap paging is better).
   - Low priority: auto-scroll.
 - Inline images (user, Nov 11 2026; built): shown in the text (Always show / Show a link / Hide all, default always), saved with downloaded and saved chapters, long-press to enlarge; see [reader: images](architecture/reader.md#images). Local EPUB illustrations and covers use it too.

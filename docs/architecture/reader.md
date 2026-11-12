@@ -139,3 +139,14 @@ Decided with the user, Nov 11 2026; built the same day (`app/lib/reader/reader_i
 - **The storage manager covers images** (Settings > Downloads > Storage; user, Nov 11 2026): usage shows them as their own kind next to downloaded chapters, saved-as-read chapters, covers and the database, and counts them in each novel's total. A chapter saved as you read saves its images the same way. There is no storage limit for saved chapters (removed Nov 11 2026). "Delete read chapters", "delete auto-saved chapters" and a novel's "delete its chapters" drop their images the same way, and the startup cleanup of stray files also removes image files no chapter refers to.
 - **Tapping:** the reader's tap zones are always on (left third back, right third forward, middle toggles the controls), and an image spans the width, so a tap on it must keep turning pages. The full-screen viewer (pinch to zoom) therefore opens on **long-press**. The "Show image" link in Show-a-link mode is a button and takes the tap, like a note marker.
 - Images are decoded no larger than the screen, shown unchanged in dark themes, and carry no text, so position, search and progress are unaffected.
+
+## Page-turn inputs
+
+(User, Nov 12 2026; built.) Besides tapping the sides, a page can be turned from:
+
+- **Android volume buttons**: up is the previous page, down the next. The activity swallows the buttons only while the reader asks for them (`yx_reader/volume_keys`, `dispatchKeyEvent` in `MainActivity`), so the volume and its panel are untouched everywhere else; holding repeats nothing. Setting "Volume buttons turn pages" (on).
+- **Keyboard**: Right, Down, Page Down and Space go on; Left, Up, Page Up and Shift+Space go back.
+- **Mouse**: the forward button goes on, the back button back. The wheel turns pages, one notch (or one spin) per turn, instead of scrolling; setting "Mouse wheel turns pages" (on). It listens from a transparent layer over the text so it is handled before the scroll view's own wheel scrolling.
+
+All of them are the same page turn as a tap, and **work only when the reader is fully focused**: no controls (top and bottom bars) showing, no search open, nothing opened on top (notes, sheets, dialogs). With the controls showing, the wheel scrolls as usual and the volume buttons belong to the phone again. A turn is ignored while the previous one is still moving. On a phone the mouse's back button is Android's Back, which the app cannot tell from the system Back.
+

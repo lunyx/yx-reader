@@ -124,6 +124,18 @@ class ReaderBehaviorSettings extends StatelessWidget {
         value: s.disableScrolling,
         onChanged: (v) => onChanged(s.copyWith(disableScrolling: v)),
       ),
+      SwitchListTile(
+        title: const Text('Volume buttons turn pages'),
+        subtitle: const Text('Up: previous page, down: next. Only while reading with the controls hidden'),
+        value: s.volumeKeys,
+        onChanged: (v) => onChanged(s.copyWith(volumeKeys: v)),
+      ),
+      SwitchListTile(
+        title: const Text('Mouse wheel turns pages'),
+        subtitle: const Text('Instead of scrolling, while the controls are hidden. The arrow keys, Page Up/Down, Space and the mouse back and forward buttons always turn pages then'),
+        value: s.mouseWheel,
+        onChanged: (v) => onChanged(s.copyWith(mouseWheel: v)),
+      ),
       ListTile(
         title: const Text('Images'),
         subtitle: const Text('In chapters, for every source. Long-press an image to enlarge it.'),

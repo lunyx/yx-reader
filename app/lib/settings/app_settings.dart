@@ -34,6 +34,8 @@ class ReaderSettings {
     this.saveChaptersAsRead = true,
     this.saveChaptersOutsideLibrary = false,
     this.imageMode = ImageMode.always,
+    this.volumeKeys = true,
+    this.mouseWheel = true,
     this.fullscreen = true,
     this.showProgress = true,
     this.hideNotes = true,
@@ -74,6 +76,12 @@ class ReaderSettings {
   /// Images in chapters: shown, a tap-to-show link, or hidden. For every source, local books included.
   final ImageMode imageMode;
 
+  /// The phone's volume buttons turn pages while reading without the controls shown.
+  final bool volumeKeys;
+
+  /// A mouse wheel turns pages (instead of scrolling) while reading without the controls shown.
+  final bool mouseWheel;
+
   /// Whether a chapter opened now is saved, by whether its novel is in the library.
   bool savesChapter({required bool inLibrary}) => saveChaptersAsRead && (inLibrary || saveChaptersOutsideLibrary);
 
@@ -106,6 +114,8 @@ class ReaderSettings {
     bool? saveChaptersAsRead,
     bool? saveChaptersOutsideLibrary,
     ImageMode? imageMode,
+    bool? volumeKeys,
+    bool? mouseWheel,
     bool? fullscreen,
     bool? showProgress,
     bool? hideNotes,
@@ -133,6 +143,8 @@ class ReaderSettings {
         saveChaptersAsRead: saveChaptersAsRead ?? this.saveChaptersAsRead,
         saveChaptersOutsideLibrary: saveChaptersOutsideLibrary ?? this.saveChaptersOutsideLibrary,
         imageMode: imageMode ?? this.imageMode,
+        volumeKeys: volumeKeys ?? this.volumeKeys,
+        mouseWheel: mouseWheel ?? this.mouseWheel,
         fullscreen: fullscreen ?? this.fullscreen,
         showProgress: showProgress ?? this.showProgress,
         hideNotes: hideNotes ?? this.hideNotes,
@@ -159,6 +171,8 @@ class ReaderSettings {
         'saveChaptersAsRead': saveChaptersAsRead,
         'saveChaptersOutsideLibrary': saveChaptersOutsideLibrary,
         'imageMode': imageMode.name,
+        'volumeKeys': volumeKeys,
+        'mouseWheel': mouseWheel,
         'fullscreen': fullscreen,
         'showProgress': showProgress,
         'hideNotes': hideNotes,
@@ -185,6 +199,8 @@ class ReaderSettings {
       saveChaptersAsRead: read('saveChaptersAsRead', d.saveChaptersAsRead),
       saveChaptersOutsideLibrary: read('saveChaptersOutsideLibrary', d.saveChaptersOutsideLibrary),
       imageMode: ImageMode.values.where((m) => m.name == json['imageMode']).firstOrNull ?? d.imageMode,
+      volumeKeys: read('volumeKeys', d.volumeKeys),
+      mouseWheel: read('mouseWheel', d.mouseWheel),
       fullscreen: read('fullscreen', d.fullscreen),
       showProgress: read('showProgress', d.showProgress),
       hideNotes: read('hideNotes', d.hideNotes),

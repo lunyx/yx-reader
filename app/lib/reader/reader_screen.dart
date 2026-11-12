@@ -12,6 +12,7 @@ import 'package:storage/storage.dart';
 
 import '../core/app_log.dart';
 import '../core/services.dart';
+import '../core/volume_keys.dart';
 import '../core/widgets.dart';
 import '../settings/app_settings.dart';
 import '../novel/novel_screen.dart' show findChapter;
@@ -80,6 +81,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   final _readMarked = <int>{};
   final _spent = Stopwatch();
 
+  // Page turns from the keyboard, mouse and volume buttons (see _navActive).
+  final _focus = FocusNode(debugLabel: 'reader');
+  StreamSubscription<VolumeKey>? _volumeSub;
+  var _volumeTaken = false;
+  DateTime _lastWheel = DateTime(0);
+
   // Kept, not read through ref each time: preloads and saves can finish
   // after the screen is closed (e.g. "next chapter" replaces it), when ref
   // can no longer be used. The services live as long as the app.
@@ -91,6 +98,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _applySystemUi();
+    _volumeSub = VolumeKeys.instance.presses.listen((k) {
+      if (_navActive && _settings.volumeKeys) _page(k == VolumeKey.up ? -1 : 1);
+    });
     _open();
   }
 
@@ -102,7 +112,66 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _searchField.dispose();
     _scroll.dispose();
+    _volumeSub?.cancel();
+    unawaited(VolumeKeys.instance.setActive(false));
+    _focus.dispose();
     super.dispose();
+  }
+
+  /// Keys, mouse buttons, the wheel and the volume buttons turn pages only when
+  /// the reader is fully focused: no controls, no search, nothing on top of it.
+  bool get _navActive => mounted && _novel != null && !_chrome && _query == null && (ModalRoute.of(context)?.isCurrent ?? true);
+
+  /// Takes the volume buttons (or gives them back) and keeps the keyboard focus here.
+  void _syncNav(ReaderSettings settings) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final volume = _navActive && settings.volumeKeys;
+      if (volume != _volumeTaken) {
+        _volumeTaken = volume;
+        unawaited(VolumeKeys.instance.setActive(volume));
+      }
+      if (_navActive && !_focus.hasFocus && FocusManager.instance.primaryFocus?.context?.widget is! EditableText) _focus.requestFocus();
+    });
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent || !_navActive) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    final int direction;
+    if (key == LogicalKeyboardKey.arrowRight || key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.pageDown || (key == LogicalKeyboardKey.space && !shift)) {
+      direction = 1;
+    } else if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.arrowUp || key == LogicalKeyboardKey.pageUp || (key == LogicalKeyboardKey.space && shift)) {
+      direction = -1;
+    } else {
+      return KeyEventResult.ignored;
+    }
+    if (!_paging) _page(direction);
+    return KeyEventResult.handled;
+  }
+
+  /// The mouse's back and forward buttons.
+  void _onPointerDown(PointerDownEvent e) {
+    if (e.kind != PointerDeviceKind.mouse || !_navActive || _paging) return;
+    if ((e.buttons & kBackMouseButton) != 0) {
+      _page(-1);
+    } else if ((e.buttons & kForwardMouseButton) != 0) {
+      _page(1);
+    }
+  }
+
+  /// A mouse wheel notch is a page turn. This listens from a transparent layer
+  /// over the text, which is hit before the scroll view, so it registers first and
+  /// the scroll view's own wheel scrolling is left out.
+  void _onWheel(PointerSignalEvent e) {
+    if (e is! PointerScrollEvent || e.kind != PointerDeviceKind.mouse || !_navActive || !_settings.mouseWheel || e.scrollDelta.dy == 0) return;
+    GestureBinding.instance.pointerSignalResolver.register(e, (_) {
+      final now = DateTime.now();
+      if (_paging || now.difference(_lastWheel) < const Duration(milliseconds: 250)) return; // a spinning wheel is one turn
+      _lastWheel = now;
+      _page(e.scrollDelta.dy > 0 ? 1 : -1);
+    });
   }
 
   @override
@@ -896,7 +965,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     // A bare "Chapter 3" is ambiguous when chapter numbers repeat in every section.
     final title = here == null ? '' : (_grouped ? '${sectionName(here.section)} · ${here.name}' : here.name);
 
-    return Scaffold(
+    _syncNav(settings);
+    return Focus(
+      focusNode: _focus,
+      autofocus: true,
+      onKeyEvent: _onKey,
+      child: Listener(
+        onPointerDown: _onPointerDown,
+        child: Scaffold(
       backgroundColor: theme.background,
       body: AnnotatedRegion<SystemUiOverlayStyle>(
         value: _systemBarStyle(settings.background),
@@ -938,6 +1014,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
               ),
             ),
         ]),
+      ),
+        ),
       ),
     );
   }
@@ -1049,6 +1127,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                       bottom: 0,
                       child: IgnorePointer(child: ColoredBox(color: theme.background)),
                     ),
+                  // Sees the mouse wheel before the scroll view does (see _onWheel); lets taps and drags through.
+                  Positioned.fill(child: Listener(behavior: HitTestBehavior.translucent, onPointerSignal: _onWheel)),
                   ]),
                 ),
               ),
