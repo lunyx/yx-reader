@@ -214,6 +214,7 @@ CREATE TABLE chapter_list_fetch (
 - **Background cleanup** runs about a minute after app start, off the UI isolate, in small batches:
   - Delete novels that were never added to the library and have no reading state (browse-only cache), once untouched for 30 days.
   - Drop the cached chapter list of non-library novels not opened for 30 days. It's re-fetched if they're opened again.
+  - Delete chapters saved as you read (`origin = 'read'`) of novels not in the library, saved more than 30 days ago, when the novel hasn't been read for 30 days either (done first, so a novel left with nothing saved can then be removed by the first rule). Library novels and manual downloads are never removed. Reading state (History) is kept; the text is fetched again if opened.
   - Remove download files with no `download` row, and vice versa.
   - There is no storage limit for saved-as-read chapters (removed Nov 11 2026: novels are small, a 7,000-chapter novel is under 10 MB; "Save chapters as you read" can be turned off, and Settings > Storage deletes them). Stray files are only removed when older than 10 minutes, so a save in progress is safe; startup cleanup is in `app/lib/core/storage_manager.dart`.
   - Tombstones are kept for now; they get purged once sync exists and the server has confirmed them.

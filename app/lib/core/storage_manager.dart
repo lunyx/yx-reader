@@ -72,6 +72,15 @@ class StorageManager {
     );
   }
 
+  /// Deletes chapters saved as you read for novels that are not in the library
+  /// and haven't been opened for [staleAfter]. Returns how many were deleted.
+  Future<int> cleanStaleSaved({Duration staleAfter = const Duration(days: 30)}) async {
+    final rows = await db.downloadsDao.staleSavedOutsideLibrary(db.now().subtract(staleAfter));
+    final deleted = await _delete(rows);
+    if (deleted > 0) log.info(LogSource.app, 'Removed $deleted saved chapters of novels not in the library, unused for ${staleAfter.inDays} days');
+    return deleted;
+  }
+
   /// Deletes every chapter saved as you read (downloads are kept).
   Future<int> deleteSavedChapters() async =>
       _delete([for (final r in await db.downloadsDao.allDownloads()) if (r.origin == DownloadOrigin.read) r]);

@@ -174,6 +174,7 @@ class AppServices {
       // Background cleanup shortly after start (see docs/architecture/schema.md).
       Timer(const Duration(minutes: 1), () async {
         try {
+          await storage.cleanStaleSaved(); // first: a novel left with nothing saved can then be cleaned up
           await db.maintenanceDao.cleanUp();
           await covers.trim();
           await storage.cleanOrphans();

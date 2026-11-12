@@ -53,6 +53,12 @@ class SettingsScreen extends ConsumerWidget {
           value: reader.saveChaptersAsRead,
           onChanged: (v) => save(reader.copyWith(saveChaptersAsRead: v)),
         ),
+        SwitchListTile(
+          title: const Text('Also for novels not in your library'),
+          subtitle: const Text('Chapters you open while previewing a novel you have not added. Off: they are fetched again each time. Saved ones are removed after 30 days unused.'),
+          value: reader.saveChaptersOutsideLibrary,
+          onChanged: reader.saveChaptersAsRead ? (v) => save(reader.copyWith(saveChaptersOutsideLibrary: v)) : null,
+        ),
         ListTile(
           title: const Text('Storage'),
           subtitle: const Text('Space used, limits and cleanup'),

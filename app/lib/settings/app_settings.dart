@@ -22,6 +22,7 @@ class ReaderSettings {
     this.customText,
     this.disableScrolling = false,
     this.saveChaptersAsRead = true,
+    this.saveChaptersOutsideLibrary = false,
     this.fullscreen = true,
     this.showProgress = true,
     this.hideNotes = true,
@@ -55,6 +56,13 @@ class ReaderSettings {
   final bool disableScrolling;
   final bool saveChaptersAsRead;
 
+  /// Also save the chapters of novels that are not in the library (opened to
+  /// preview). Off by default; only matters while [saveChaptersAsRead] is on.
+  final bool saveChaptersOutsideLibrary;
+
+  /// Whether a chapter opened now is saved, by whether its novel is in the library.
+  bool savesChapter({required bool inLibrary}) => saveChaptersAsRead && (inLibrary || saveChaptersOutsideLibrary);
+
   /// Hide the status and navigation bars while reading. When off, the text
   /// stays clear of them (and of camera cutouts).
   final bool fullscreen;
@@ -82,6 +90,7 @@ class ReaderSettings {
     bool? justify,
     bool? disableScrolling,
     bool? saveChaptersAsRead,
+    bool? saveChaptersOutsideLibrary,
     bool? fullscreen,
     bool? showProgress,
     bool? hideNotes,
@@ -107,6 +116,7 @@ class ReaderSettings {
         customText: presetText ? null : customText ?? this.customText,
         disableScrolling: disableScrolling ?? this.disableScrolling,
         saveChaptersAsRead: saveChaptersAsRead ?? this.saveChaptersAsRead,
+        saveChaptersOutsideLibrary: saveChaptersOutsideLibrary ?? this.saveChaptersOutsideLibrary,
         fullscreen: fullscreen ?? this.fullscreen,
         showProgress: showProgress ?? this.showProgress,
         hideNotes: hideNotes ?? this.hideNotes,
@@ -131,6 +141,7 @@ class ReaderSettings {
         'customText': customText?.toARGB32(),
         'disableScrolling': disableScrolling,
         'saveChaptersAsRead': saveChaptersAsRead,
+        'saveChaptersOutsideLibrary': saveChaptersOutsideLibrary,
         'fullscreen': fullscreen,
         'showProgress': showProgress,
         'hideNotes': hideNotes,
@@ -155,6 +166,7 @@ class ReaderSettings {
       customText: json['customText'] is int ? Color(json['customText'] as int) : null,
       disableScrolling: read('disableScrolling', d.disableScrolling),
       saveChaptersAsRead: read('saveChaptersAsRead', d.saveChaptersAsRead),
+      saveChaptersOutsideLibrary: read('saveChaptersOutsideLibrary', d.saveChaptersOutsideLibrary),
       fullscreen: read('fullscreen', d.fullscreen),
       showProgress: read('showProgress', d.showProgress),
       hideNotes: read('hideNotes', d.hideNotes),

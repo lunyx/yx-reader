@@ -179,7 +179,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     try {
       // Every fetched chapter (current or preloaded) is saved by the novel
       // service when "Save chapters as you read" is on: one place.
-      final html = await _services.novels.chapterHtml(_novel!, _chapters[index].chapter.path, saveAsRead: _settings.saveChaptersAsRead);
+      final html = await _services.novels.chapterHtml(_novel!, _chapters[index].chapter.path, saveAsRead: _settings.savesChapter(inLibrary: _novel!.inLibrary));
       slot.content = cleanChapter(html);
       _services.log.debug(LogSource.reader,
           'Loaded ${_chapters[index].chapter.path}: ${slot.content!.blocks.length} blocks, ${slot.content!.length} chars${_chapters[index].downloaded ? ' (downloaded)' : ''}');

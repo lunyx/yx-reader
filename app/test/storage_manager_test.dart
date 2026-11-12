@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/core/services.dart';
 import 'package:yx_reader/core/storage_manager.dart';
+import 'package:yx_reader/settings/app_settings.dart';
 
 void main() {
   late AppServices services;
@@ -77,5 +78,42 @@ void main() {
     expect((await storage().usage()).coverBytes, 1000);
     await services.covers.clear();
     expect((await storage().usage()).coverBytes, 0);
+  });
+
+  test('saved chapters of novels not in the library are removed once unused for 30 days; library novels, downloads and recently read novels are kept', () async {
+    await services.dispose();
+    var now = DateTime.utc(2026, 11, 1);
+    services = await AppServices.create(
+        db: AppDatabase.memory(clock: () => now), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false);
+    final lib = services.db.libraryDao;
+    final preview = await lib.upsertNovel(const NovelInput(pluginId: 'p', path: '/a', name: 'Preview'));
+    final reading = await lib.upsertNovel(const NovelInput(pluginId: 'p', path: '/b', name: 'Reading'));
+    final inLib = await lib.upsertNovel(const NovelInput(pluginId: 'p', path: '/c', name: 'Library'));
+    await lib.setInLibrary(inLib, true);
+    Future<void> put(String n, String path, DownloadOrigin o) => services.novels.saveChapter(n, path, '<p>x</p>', o);
+    await put(preview, '/old', DownloadOrigin.read);
+    await put(preview, '/dl', DownloadOrigin.manual);
+    await put(inLib, '/lib', DownloadOrigin.read);
+    await put(reading, '/r1', DownloadOrigin.read);
+
+    now = now.add(const Duration(days: 20));
+    await lib.savePosition(reading, '/r1', const TextAnchor(offset: 1, length: 3, prefix: '', suffix: '')); // read on day 20
+    now = now.add(const Duration(days: 15)); // day 35: saved 35 days ago, but 'Reading' was read 15 days ago
+    expect(await services.storage.cleanStaleSaved(), 1);
+    expect((await services.db.downloadsDao.allDownloads()).map((r) => r.chapterPath).toSet(), {'/dl', '/lib', '/r1'});
+
+    now = now.add(const Duration(days: 20)); // day 55: nothing read for 35 days
+    expect(await services.storage.cleanStaleSaved(), 1, reason: 'now the formerly read novel too');
+    expect((await services.db.downloadsDao.allDownloads()).map((r) => r.chapterPath).toSet(), {'/dl', '/lib'});
+  });
+
+  test('the "also for novels not in your library" switch: off by default, only matters while saving is on', () {
+    const s = ReaderSettings();
+    expect(s.savesChapter(inLibrary: true), isTrue);
+    expect(s.savesChapter(inLibrary: false), isFalse, reason: 'previews are not saved by default');
+    expect(s.copyWith(saveChaptersOutsideLibrary: true).savesChapter(inLibrary: false), isTrue);
+    expect(s.copyWith(saveChaptersAsRead: false, saveChaptersOutsideLibrary: true).savesChapter(inLibrary: true), isFalse);
+    expect(ReaderSettings.fromJson(s.copyWith(saveChaptersOutsideLibrary: true).toJson()).saveChaptersOutsideLibrary, isTrue);
+    expect(ReaderSettings.fromJson(null).saveChaptersOutsideLibrary, isFalse);
   });
 }

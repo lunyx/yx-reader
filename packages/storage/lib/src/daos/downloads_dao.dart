@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../converters.dart';
 import '../database.dart';
 import '../tables/library.dart';
 import '../tables/local.dart';
@@ -61,6 +62,20 @@ class DownloadsDao extends DatabaseAccessor<AppDatabase> with _$DownloadsDaoMixi
 
   Future<void> removeDownloads(String novelId, Iterable<String> chapterPaths) =>
       (delete(download)..where((d) => d.novelId.equals(novelId) & d.chapterPath.isIn(chapterPaths))).go();
+
+  /// Saved-as-read chapters of novels not in the library that were saved
+  /// before [cutoff] and whose novel hasn't been read since: they are only a
+  /// cache and are fetched again if opened. Manual downloads are never returned.
+  Future<List<DownloadRow>> staleSavedOutsideLibrary(DateTime cutoff) {
+    final ms = const EpochMs().toSql(cutoff);
+    return customSelect(
+      "SELECT d.* FROM download d JOIN novel n ON n.id = d.novel_id "
+      "WHERE d.origin = 'read' AND n.in_library = 0 AND d.downloaded_at < ? "
+      'AND COALESCE((SELECT MAX(s.last_read_at) FROM chapter_state s WHERE s.novel_id = d.novel_id), 0) < ?',
+      variables: [Variable.withInt(ms), Variable.withInt(ms)],
+      readsFrom: {download, novel, chapterState},
+    ).asyncMap((r) => download.mapFromRow(r)).get();
+  }
 
   Future<List<DownloadRow>> allDownloads() => select(download).get();
 
