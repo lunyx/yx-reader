@@ -37,6 +37,15 @@ class EpubChapter {
   final List<String> _leadingImages, _trailingImages;
 }
 
+/// A book's chapter list and metadata, read from its saved JSON.
+class EpubSummary {
+  const EpubSummary({required this.creators, required this.seriesIndex, required this.coverPath, required this.chapters});
+  final List<String> creators;
+  final double? seriesIndex;
+  final String? coverPath;
+  final List<({String title, String key})> chapters;
+}
+
 /// One EPUB file: its metadata and chapters, read through a [RangeSource]
 /// (only the pieces needed, never the whole file).
 class EpubBook {
@@ -105,6 +114,57 @@ class EpubBook {
     if (chapters.isEmpty) throw const EpubFormatError('no chapters with text');
     return EpubBook._(zip, spine, title, creators, seriesIndex, coverPath, chapters);
   }
+
+  /// The parsed structure as JSON, to be kept so the book needn't be parsed
+  /// again while its file is unchanged; [fromJson] reads it back.
+  Map<String, Object?> toJson() => {
+        'title': title,
+        'creators': creators,
+        'seriesIndex': seriesIndex,
+        'cover': coverPath,
+        'spine': _spine,
+        'chapters': [
+          for (final c in chapters)
+            {
+              't': c.title,
+              'k': c.key,
+              's': [for (final s in c._slices) [s.doc, s.from, s.to]],
+              'l': c._leadingImages,
+              'e': c._trailingImages,
+            },
+        ],
+      };
+
+  /// A book from [toJson] output: opens the zip's index only, not the content.
+  static Future<EpubBook> fromJson(RangeSource source, Map<String, Object?> json) async {
+    final zip = await ZipReader.open(source);
+    return EpubBook._(
+      zip,
+      [for (final p in json['spine']! as List) p as String],
+      json['title'] as String?,
+      [for (final c in json['creators']! as List) c as String],
+      (json['seriesIndex'] as num?)?.toDouble(),
+      json['cover'] as String?,
+      [
+        for (final c in json['chapters']! as List)
+          EpubChapter._(
+            (c as Map)['t'] as String,
+            c['k'] as String,
+            [for (final s in c['s'] as List) _Slice((s as List)[0] as int, from: s[1] as String?, to: s[2] as String?)],
+            [for (final p in c['l'] as List) p as String],
+            [for (final p in c['e'] as List) p as String],
+          ),
+      ],
+    );
+  }
+
+  /// What the file list needs from a book's JSON, without opening anything.
+  static EpubSummary summaryOf(Map<String, Object?> json) => EpubSummary(
+        creators: [for (final c in json['creators']! as List) c as String],
+        seriesIndex: (json['seriesIndex'] as num?)?.toDouble(),
+        coverPath: json['cover'] as String?,
+        chapters: [for (final c in json['chapters']! as List) (title: (c as Map)['t'] as String, key: c['k'] as String)],
+      );
 
   /// An entry of the zip (an image, say).
   Future<Uint8List> readEntry(String zipPath) => _zip.read(zipPath);

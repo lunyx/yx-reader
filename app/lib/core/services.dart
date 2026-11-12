@@ -152,10 +152,10 @@ class AppServices {
     final plugins = PluginManager(db: db, host: host, http: http);
     final access = folderAccess ?? FolderAccess.forPlatform();
     final local = LocalManager(db: db, access: access);
-    final localSource = LocalSource(access: access, settings: local.settings);
+    final localSource = LocalSource(access: access, settings: local.settings, store: DbLocalVolumeStore(db));
     final sources = SourceRouter(plugins: host, local: localSource);
     final images = ImageStore(db: db, dir: Directory('${dataDir.path}/images'), http: http, log: appLog)..localBytes = localSource.imageBytes;
-    final novels = NovelService(db: db, plugins: plugins, sources: sources, images: images, downloadsDir: Directory('${dataDir.path}/downloads'));
+    final novels = NovelService(db: db, plugins: plugins, sources: sources, local: localSource, images: images, downloadsDir: Directory('${dataDir.path}/downloads'));
     final downloads = DownloadQueue(
         download: novels.downloadChapter, log: appLog, isOnline: () => networkStatus.online, onlineChanges: networkStatus.changes);
     final alive = keepAlive ?? BackgroundKeepAlive.forPlatform();

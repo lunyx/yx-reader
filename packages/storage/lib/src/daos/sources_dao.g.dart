@@ -6,6 +6,7 @@ part of 'sources_dao.dart';
 mixin _$SourcesDaoMixin on DatabaseAccessor<AppDatabase> {
   $RepositoryTable get repository => attachedDatabase.repository;
   $InstalledPluginTable get installedPlugin => attachedDatabase.installedPlugin;
+  $LocalVolumeTable get localVolume => attachedDatabase.localVolume;
   SourcesDaoManager get managers => SourcesDaoManager(this);
 }
 
@@ -19,4 +20,6 @@ class SourcesDaoManager {
         _db.attachedDatabase,
         _db.installedPlugin,
       );
+  $$LocalVolumeTableTableManager get localVolume =>
+      $$LocalVolumeTableTableManager(_db.attachedDatabase, _db.localVolume);
 }

@@ -1,16 +1,21 @@
 // The Local source reading real EPUB files from a real folder.
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/core/services.dart';
 import 'package:yx_reader/local/folder_access.dart';
 import 'package:yx_reader/local/local_source.dart';
+import 'package:yx_reader/settings/app_settings.dart';
 
 import 'support/epub_builder.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized(); // the download notification checks the app's lifecycle
   serviceTests();
+  scanTests();
   late Directory root;
   late LocalSource source;
 
@@ -159,6 +164,50 @@ void serviceTests() {
     expect((await services.db.libraryDao.watchChapters(id).first).map((c) => c.chapter.name), ['One A', 'One B', 'Two A', 'Two B']);
   });
 
+  void revise(String file) => File('${root.path}/Overlord/$file.epub').writeAsBytesSync(buildEpub(
+        docs: [Doc('c0.xhtml', '<p>${file == 'Vol 1' ? 'One' : 'Two'} first, revised and longer</p>'), Doc('c1.xhtml', '<p>${file == 'Vol 1' ? 'One' : 'Two'} second</p>')],
+        toc: tocOf([('${file == 'Vol 1' ? 'One' : 'Two'} A', 'c0.xhtml'), ('${file == 'Vol 1' ? 'One' : 'Two'} B', 'c1.xhtml')]),
+      ));
+
+  test('what was read of each file is kept in the database', () async {
+    await services.novels.openNovel(localPluginId, 'Overlord');
+    final rows = await services.db.sourcesDao.localVolumes('Overlord');
+    expect(rows.map((r) => r.fileName).toSet(), {'Vol 1.epub', 'Vol 2.epub'});
+    expect(rows.every((r) => r.sha256.length == 64 && r.size > 0 && !r.missing), isTrue);
+  });
+
+  test('a volume whose file changed loses its saved chapters, which are read again from the new file; other volumes keep theirs', () async {
+    final id = await services.novels.openNovel(localPluginId, 'Overlord');
+    final novel = (await services.db.libraryDao.novelById(id))!;
+    final chapters = [for (final c in await services.db.libraryDao.watchChapters(id).first) c.chapter.path];
+    await services.novels.downloadChapter(novel, chapters[0]); // Vol 1
+    await services.novels.downloadChapter(novel, chapters[2]); // Vol 2
+    revise('Vol 1');
+    await services.novels.refreshNovel(localPluginId, 'Overlord');
+    expect(await services.db.downloadsDao.downloadOf(id, chapters[0]), isNull, reason: 'the old text is dropped');
+    expect(await services.db.downloadsDao.downloadOf(id, chapters[2]), isNotNull, reason: 'the other volume is untouched');
+    expect(await services.novels.chapterHtml(novel, chapters[0]), contains('revised and longer'));
+  });
+
+  test('with automatic download on, the changed volume\'s chapters are fetched again by themselves (a started library novel)', () async {
+    final id = await services.novels.openNovel(localPluginId, 'Overlord');
+    final novel = (await services.db.libraryDao.novelById(id))!;
+    await services.db.libraryDao.setInLibrary(id, true);
+    final chapters = [for (final c in await services.db.libraryDao.watchChapters(id).first) c.chapter.path];
+    await services.db.libraryDao.setRead(id, [chapters[0]], read: true); // started
+    await services.novels.downloadChapter(novel, chapters[0]);
+    await services.db.settingsDao.setSetting(updateSettingsKey, const UpdateSettings(autoDownload: true).toJson());
+    revise('Vol 1');
+    await services.novels.refreshNovel(localPluginId, 'Overlord');
+    for (var i = 0; i < 100 && services.downloads.allProgress.isNotEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    final again = await services.db.downloadsDao.downloadOf(id, chapters[0]);
+    expect(again, isNotNull, reason: 'downloaded again');
+    final file = File('${data.path}/downloads/${again!.filePath}');
+    expect(utf8.decode(gzip.decode(file.readAsBytesSync())), contains('revised and longer'), reason: 'with the new text');
+  });
+
   test('a downloaded local chapter is read from the app, not the file', () async {
     final id = await services.novels.openNovel(localPluginId, 'Overlord');
     final novel = (await services.db.libraryDao.novelById(id))!;
@@ -166,5 +215,147 @@ void serviceTests() {
     expect(await services.novels.downloadChapter(novel, first), isTrue);
     File('${root.path}/Overlord/Vol 1.epub').deleteSync(); // the file is gone
     expect(await services.novels.chapterHtml(novel, first), contains('One first'));
+  });
+}
+
+/// File access that counts what is read, and can hide sizes and times (as some Android providers do).
+class _Counting extends FileSystemFolderAccess {
+  _Counting({this.hideStats = false});
+  final bool hideStats;
+  var ranges = 0, streams = 0;
+  @override
+  Future<List<FolderEntry>> list(String folderId) async => [
+        for (final e in await super.list(folderId))
+          hideStats ? FolderEntry(id: e.id, name: e.name, isDir: e.isDir) : e,
+      ];
+  @override
+  Future<Uint8List> readRange(String fileId, int start, int count) {
+    ranges++;
+    return super.readRange(fileId, start, count);
+  }
+
+  @override
+  Stream<List<int>> openRead(String fileId) {
+    streams++;
+    return super.openRead(fileId);
+  }
+}
+
+void scanTests() {
+  late Directory root;
+  late _Counting access;
+  late LocalSource source;
+  late MemoryLocalVolumeStore store;
+
+  File vol(String file, List<String> chapters, {String novel = 'N'}) {
+    final dir = Directory('${root.path}/$novel')..createSync(recursive: true);
+    return File('${dir.path}/$file')
+      ..writeAsBytesSync(buildEpub(
+        docs: [for (var i = 0; i < chapters.length; i++) Doc('c$i.xhtml', '<p>${chapters[i]}</p>')],
+        toc: tocOf([for (var i = 0; i < chapters.length; i++) (chapters[i], 'c$i.xhtml')]),
+      ));
+  }
+
+  void make({bool hide = false}) {
+    access = _Counting(hideStats: hide);
+    store = MemoryLocalVolumeStore();
+    source = LocalSource(access: access, settings: () async => LocalSettings(enabled: true, folderId: root.path, display: root.path), store: store);
+  }
+
+  setUp(() {
+    root = Directory.systemTemp.createTempSync('yx_local_scan');
+    addTearDown(() => root.deleteSync(recursive: true));
+    make();
+  });
+
+  test('the first read hashes and parses; an unchanged file is not opened at all afterwards', () async {
+    vol('Vol 1.epub', ['A', 'B']);
+    await source.parseNovel(localPluginId, 'N');
+    expect((access.streams, access.ranges > 0), (1, true), reason: 'hashed once, parsed');
+    access.streams = access.ranges = 0;
+    final again = await source.parseNovel(localPluginId, 'N');
+    expect((access.streams, access.ranges), (0, 0), reason: 'same size and time: nothing read');
+    expect(again.chapters.map((c) => c.name), ['A', 'B']);
+    expect(source.takeChanged('N'), isEmpty);
+  });
+
+  test('a new modified time with the same content is hashed but not parsed again, and is not a change', () async {
+    final f = vol('Vol 1.epub', ['A']);
+    await source.parseNovel(localPluginId, 'N');
+    access.streams = access.ranges = 0;
+    f.setLastModifiedSync(DateTime.now().add(const Duration(days: 1))); // copied or synced
+    await source.parseNovel(localPluginId, 'N');
+    expect((access.streams, access.ranges), (1, 0), reason: 'hashed, not parsed');
+    expect(source.takeChanged('N'), isEmpty);
+    access.streams = 0;
+    await source.parseNovel(localPluginId, 'N');
+    expect(access.streams, 0, reason: 'the new time was remembered');
+  });
+
+  test('a changed file is parsed again, reported as changed, and its new chapters appear', () async {
+    vol('Vol 1.epub', ['A', 'B']);
+    await source.parseNovel(localPluginId, 'N');
+    vol('Vol 1.epub', ['A', 'B', 'C']); // edited: more chapters, so a different size
+    final novel = await source.parseNovel(localPluginId, 'N');
+    expect(novel.chapters.map((c) => c.name), ['A', 'B', 'C']);
+    expect(source.takeChanged('N'), {'Vol 1.epub'});
+    expect(source.takeChanged('N'), isEmpty, reason: 'reported once');
+  });
+
+  test('a new volume is added; a removed one is kept with its chapters (marked missing), and comes back when the file does', () async {
+    vol('Vol 1.epub', ['One']);
+    vol('Vol 2.epub', ['Two']);
+    await source.parseNovel(localPluginId, 'N');
+    File('${root.path}/N/Vol 2.epub').deleteSync();
+    vol('Vol 3.epub', ['Three']);
+    var novel = await source.parseNovel(localPluginId, 'N');
+    expect(novel.chapters.map((c) => (c.page, c.name)), [('Vol 1', 'One'), ('Vol 2', 'Two'), ('Vol 3', 'Three')], reason: 'the missing volume keeps its place');
+    expect((await store.volumes('N')).firstWhere((v) => v.fileName == 'Vol 2.epub').missing, isTrue);
+    await expectLater(source.parseChapter(localPluginId, novel.chapters[1].path), throwsA(predicate((e) => e.toString().contains('not in the folder'))));
+
+    vol('Vol 2.epub', ['Two']); // the same book again
+    novel = await source.parseNovel(localPluginId, 'N');
+    expect((await store.volumes('N')).firstWhere((v) => v.fileName == 'Vol 2.epub').missing, isFalse);
+    expect(await source.parseChapter(localPluginId, novel.chapters[1].path), contains('Two'));
+    expect(source.takeChanged('N'), isEmpty, reason: 'same content: not a change');
+  });
+
+  test('a folder with every file gone still lists its chapters', () async {
+    final f = vol('Vol 1.epub', ['One']);
+    await source.parseNovel(localPluginId, 'N');
+    f.deleteSync();
+    expect((await source.parseNovel(localPluginId, 'N')).chapters.map((c) => c.name), ['One']);
+  });
+
+  test('when the folder gives neither size nor time, every read hashes; a changed file is still noticed', () async {
+    make(hide: true);
+    vol('Vol 1.epub', ['A']);
+    await source.parseNovel(localPluginId, 'N');
+    access.streams = access.ranges = 0;
+    await source.parseNovel(localPluginId, 'N');
+    expect((access.streams, access.ranges), (1, 0), reason: 'nothing to compare, so hashed, but not parsed');
+    vol('Vol 1.epub', ['A', 'B']);
+    expect((await source.parseNovel(localPluginId, 'N')).chapters.length, 2);
+    expect(source.takeChanged('N'), {'Vol 1.epub'});
+  });
+
+  test('a file that cannot be read now (half copied) keeps what was known; a brand-new unreadable one is skipped', () async {
+    final f = vol('Vol 1.epub', ['A']);
+    await source.parseNovel(localPluginId, 'N');
+    f.writeAsBytesSync(List.filled(300, 9)); // damaged
+    expect((await source.parseNovel(localPluginId, 'N')).chapters.map((c) => c.name), ['A']);
+    expect(source.takeChanged('N'), isEmpty, reason: 'nothing was read successfully');
+  });
+
+  test('reading a chapter uses the saved structure, and notices a file that changed since the last scan', () async {
+    vol('Vol 1.epub', ['A']);
+    final path = (await source.parseNovel(localPluginId, 'N')).chapters.single.path;
+    access.ranges = 0;
+    await source.parseChapter(localPluginId, path);
+    expect(access.ranges, lessThan(12), reason: 'the zip index and the chapter, not a parse of the whole book');
+    File('${root.path}/N/Vol 1.epub').writeAsBytesSync(
+        buildEpub(docs: [Doc('z.xhtml', '<p>Z</p>')], toc: tocOf([('Z', 'z.xhtml')]))); // a different book now: other documents
+    await expectLater(source.parseChapter(localPluginId, path), throwsA(predicate((e) => e.toString().contains('no longer in'))));
+    expect(source.takeChanged('N'), {'Vol 1.epub'});
   });
 }

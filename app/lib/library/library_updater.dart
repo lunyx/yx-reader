@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:storage/storage.dart';
 
 import '../core/app_log.dart';
+import '../local/local_source.dart' show localPluginId;
 import '../settings/app_settings.dart';
 import '../sources/plugin_manager.dart' show SourceNotInstalled;
 
@@ -114,11 +115,14 @@ class LibraryUpdater extends ChangeNotifier {
   /// [UpdateSettings.interval] (or there was none). Called when the app
   /// starts and when it comes back to the front.
   Future<void> runIfDue(UpdateSettings settings) async {
-    if (!settings.automatic || _running || !_isOnline()) return; // offline: run when the network is back
+    if (!settings.automatic || _running) return;
+    if (!_isOnline() && !await _hasLocalNovels()) return; // offline: run when the network is back (local novels need none)
     final last = await lastRun();
     if (last != null && _now().difference(last) < settings.interval) return;
     await run(settings);
   }
+
+  Future<bool> _hasLocalNovels() async => (await db.libraryDao.watchLibrary().first).any((n) => n.novel.pluginId == localPluginId);
 
   void cancel() {
     if (_running) _cancelled = true;
@@ -127,7 +131,8 @@ class LibraryUpdater extends ChangeNotifier {
   /// Checks the library. Does nothing if an update is already running.
   Future<LibraryUpdateResult?> run(UpdateSettings settings) async {
     if (_running) return null;
-    if (!_isOnline()) {
+    final offline = !_isOnline();
+    if (offline && !await _hasLocalNovels()) {
       // Nothing to try (airplane mode): say so, and don't count it as a check.
       _log.info(LogSource.app, 'Library update skipped: no network');
       const r = LibraryUpdateResult(checked: 0, failed: 0, newChapters: 0, novelsWithNew: 0, cancelled: false, offline: true);
@@ -139,7 +144,8 @@ class LibraryUpdater extends ChangeNotifier {
     total = done = failed = newChapters = _novelsWithNew = _notInstalled = 0;
     currentName = null;
     final installed = {for (final p in await db.sourcesDao.watchInstalledPlugins().first) p.pluginId};
-    final candidates = select(await db.libraryDao.watchLibrary().first, settings);
+    // Offline, only local novels can be checked: they need no network.
+    final candidates = [for (final n in select(await db.libraryDao.watchLibrary().first, settings)) if (!offline || n.pluginId == localPluginId) n];
     // A novel whose source isn't installed (uninstalled, or gone from its repository)
     // can't be checked; that isn't a failure of the source, so it isn't attempted or counted as one.
     final novels = [for (final n in candidates) if (installed.contains(n.pluginId)) n];
@@ -162,7 +168,8 @@ class LibraryUpdater extends ChangeNotifier {
     if (!_disposed) {
       // A check where every attempt failed (no usable network) isn't a check: the next one stays due.
       final allFailed = result.failed > 0 && result.failed >= result.checked;
-      if (!allFailed) await db.settingsDao.setSetting(lastRunKey, _now().millisecondsSinceEpoch);
+      // An offline run only looked at local novels: the online ones are still due.
+      if (!allFailed && !offline) await db.settingsDao.setSetting(lastRunKey, _now().millisecondsSinceEpoch);
       _log.info(LogSource.app,
           'Library update ${result.cancelled ? 'cancelled' : 'finished'}: ${result.checked} checked, ${result.failed} failed, '
           '${result.newChapters} new chapters in ${result.novelsWithNew} novels');

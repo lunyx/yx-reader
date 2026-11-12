@@ -39,6 +39,7 @@ String _uuidV7() => _uuid.v7();
     NovelCategory,
     Repository,
     InstalledPlugin,
+    LocalVolume,
     Setting,
     Chapter,
     Download,
@@ -80,7 +81,7 @@ class AppDatabase extends _$AppDatabase {
   final IdGenerator newId;
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -111,6 +112,10 @@ class AppDatabase extends _$AppDatabase {
             // v6: chapter images kept for offline reading, shared between chapters.
             await m.createTable(savedImage);
             await m.createTable(chapterImage);
+          }
+          if (from < 7) {
+            // v7: the Local source's fingerprints and parsed books.
+            await m.createTable(localVolume);
           }
         },
       );

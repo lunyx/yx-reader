@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:plugin_host/plugin_host.dart';
 import 'package:storage/storage.dart';
 
-import '../local/local_source.dart' show localPluginId;
+import '../local/local_source.dart' show LocalSource, localPluginId;
 import '../reader/content.dart' show imageSourcesOf;
 import '../settings/app_settings.dart';
 import 'image_store.dart';
@@ -19,13 +19,16 @@ bool isLockedChapter(String name) => name.contains('🔒');
 /// Fetching novels and chapters from plugins into the database and the
 /// download store.
 class NovelService {
-  NovelService({required this.db, required this.plugins, required this.sources, required this.images, required this.downloadsDir});
+  NovelService({required this.db, required this.plugins, required this.sources, this.local, required this.images, required this.downloadsDir});
 
   final AppDatabase db;
   final PluginManager plugins;
 
   /// Where chapter lists and text come from: plugins, or the Local source.
   final SourceCalls sources;
+
+  /// The Local source, to learn which of its volumes changed.
+  final LocalSource? local;
 
   /// Chapter images, kept with saved chapters.
   final ImageStore images;
@@ -116,8 +119,18 @@ class NovelService {
       if (dropped > 0) onLog?.call('Deleted $dropped saved previews of chapters now unlocked');
     }
     final fresh = await _recordNew(existing, id, oldPaths, chapters);
-    // New chapters, and unlocked ones whose preview was just dropped, are what automatic download fetches.
-    final toDownload = [...fresh, ...unlocked.where((p) => !fresh.contains(p))];
+    // Chapters of a local volume whose file changed: the saved copy is of the old text, so it is dropped.
+    final changedFiles = pluginId == localPluginId ? (local?.takeChanged(path) ?? const <String>{}) : const <String>{};
+    final rewritten = [
+      for (final c in chapters)
+        if (changedFiles.any((f) => c.path.startsWith('$path/$f|'))) c.path,
+    ];
+    if (rewritten.isNotEmpty) {
+      final dropped = await deleteDownloads(id, rewritten);
+      if (dropped > 0) onLog?.call('Deleted $dropped saved chapters of changed files in $path');
+    }
+    // New chapters, and unlocked or rewritten ones whose saved copy was just dropped, are what automatic download fetches.
+    final toDownload = {...fresh, ...unlocked, ...rewritten}.toList();
     if (toDownload.isNotEmpty && existing != null && existing.inLibrary) {
       try {
         await onChaptersToDownload?.call(existing, toDownload);

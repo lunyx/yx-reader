@@ -141,6 +141,18 @@ CREATE TABLE chapter (
 );
 CREATE INDEX chapter_order ON chapter(novel_id, position);
 
+-- What the Local source last read of each EPUB (v7): fingerprint and parsed book.
+CREATE TABLE local_volume (
+  novel_folder TEXT NOT NULL,
+  file_name    TEXT NOT NULL,
+  size         INTEGER NOT NULL,           -- -1 when the folder didn't say
+  modified_ms  INTEGER,                    -- null when the folder didn't say
+  sha256       TEXT NOT NULL,
+  book         TEXT NOT NULL,              -- JSON: spine, chapters, series position, cover
+  missing      INTEGER NOT NULL DEFAULT 0, -- the file is gone; the row and its chapters stay
+  PRIMARY KEY (novel_folder, file_name)
+);
+
 -- Chapter images kept for offline reading (v6): the files live in images/ in the
 -- app's data folder, named by key (a hash of the image's address or place in a book).
 CREATE TABLE saved_image (key TEXT PRIMARY KEY, size_bytes INTEGER NOT NULL);

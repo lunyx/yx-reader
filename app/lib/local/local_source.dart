@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:convert/convert.dart' show AccumulatorSink;
+import 'package:crypto/crypto.dart';
 import 'package:plugin_host/plugin_host.dart';
 import 'package:storage/storage.dart';
 
@@ -58,13 +61,86 @@ int compareNatural(String a, String b) {
   return x.length - y.length;
 }
 
-/// Novels from a folder of EPUBs: one subfolder per novel. Browsing and
-/// searching work now; reading the EPUBs inside comes with the EPUB step.
+/// What was last read of one EPUB: its fingerprint and parsed structure.
+class StoredVolume {
+  const StoredVolume({required this.fileName, required this.size, required this.modifiedMs, required this.sha256, required this.book, this.missing = false});
+  final String fileName;
+
+  /// Bytes; -1 when the folder didn't say.
+  final int size;
+
+  /// Milliseconds since the epoch; null when the folder didn't say.
+  final int? modifiedMs;
+  final String sha256;
+
+  /// [EpubBook.toJson] of the book.
+  final Map<String, Object?> book;
+  final bool missing;
+
+  StoredVolume copyWith({int? size, int? modifiedMs, bool? missing}) =>
+      StoredVolume(fileName: fileName, size: size ?? this.size, modifiedMs: modifiedMs ?? this.modifiedMs, sha256: sha256, book: book, missing: missing ?? this.missing);
+}
+
+/// Where the Local source keeps [StoredVolume]s between refreshes.
+abstract interface class LocalVolumeStore {
+  Future<List<StoredVolume>> volumes(String novelFolder);
+  Future<void> save(String novelFolder, StoredVolume volume);
+  Future<void> setMissing(String novelFolder, Iterable<String> fileNames, {required bool missing});
+}
+
+/// Kept in memory only (tests, or before a database is attached).
+class MemoryLocalVolumeStore implements LocalVolumeStore {
+  final _rows = <String, Map<String, StoredVolume>>{};
+  @override
+  Future<List<StoredVolume>> volumes(String novelFolder) async => [...?_rows[novelFolder]?.values];
+  @override
+  Future<void> save(String novelFolder, StoredVolume volume) async => (_rows[novelFolder] ??= {})[volume.fileName] = volume;
+  @override
+  Future<void> setMissing(String novelFolder, Iterable<String> fileNames, {required bool missing}) async {
+    for (final n in fileNames) {
+      final v = _rows[novelFolder]?[n];
+      if (v != null) _rows[novelFolder]![n] = v.copyWith(missing: missing);
+    }
+  }
+}
+
+/// Kept in the app's database (`local_volume`).
+class DbLocalVolumeStore implements LocalVolumeStore {
+  DbLocalVolumeStore(this.db);
+  final AppDatabase db;
+
+  @override
+  Future<List<StoredVolume>> volumes(String novelFolder) async => [
+        for (final r in await db.sourcesDao.localVolumes(novelFolder))
+          StoredVolume(
+              fileName: r.fileName,
+              size: r.size,
+              modifiedMs: r.modifiedMs,
+              sha256: r.sha256,
+              book: jsonDecode(r.book) as Map<String, Object?>,
+              missing: r.missing),
+      ];
+
+  @override
+  Future<void> save(String novelFolder, StoredVolume v) => db.sourcesDao.saveLocalVolume(LocalVolumeRow(
+      novelFolder: novelFolder, fileName: v.fileName, size: v.size, modifiedMs: v.modifiedMs, sha256: v.sha256, book: jsonEncode(v.book), missing: v.missing));
+
+  @override
+  Future<void> setMissing(String novelFolder, Iterable<String> fileNames, {required bool missing}) =>
+      db.sourcesDao.setLocalVolumesMissing(novelFolder, fileNames, missing: missing);
+}
+
+/// Novels from a folder of EPUBs: one subfolder per novel, one EPUB per
+/// volume. A refresh lists the folder and compares each file's size and
+/// modified time with what was last read; only a file where either differs is
+/// hashed, and only one whose hash differs is parsed again. A file that has
+/// gone is kept (marked missing) so progress is not lost.
 class LocalSource implements SourceCalls {
-  LocalSource({required this.access, required this.settings});
+  LocalSource({required this.access, required this.settings, LocalVolumeStore? store}) : _store = store ?? MemoryLocalVolumeStore();
 
   final FolderAccess access;
   final Future<LocalSettings> Function() settings;
+  final LocalVolumeStore _store;
 
   /// What the app needs to know about the source, like a plugin's metadata.
   static const metadata = PluginMetadata(
@@ -121,58 +197,148 @@ class LocalSource implements SourceCalls {
     return [for (final e in await access.list(dir.id)) if (!e.isDir && e.name.toLowerCase().endsWith('.epub')) e];
   }
 
-  // The last few books opened, so reading chapters of one doesn't parse it each time.
+  // The last few books opened, so reading chapters of one doesn't open its zip each time.
   final _open = <String, EpubBook>{};
+  final _changed = <String, Set<String>>{};
 
-  Future<EpubBook> _book(FolderEntry file) async {
-    final key = '${file.id}|${file.size}|${file.modified?.millisecondsSinceEpoch}';
-    final cached = _open.remove(key);
-    if (cached != null) return _open[key] = cached; // most recent last
-    final book = await EpubBook.open(_FolderRange(access, file));
-    _open[key] = book;
+  /// The volumes whose content changed since the last call (and so were read
+  /// again), for a novel's folder. The app drops their saved chapters.
+  Set<String> takeChanged(String novelFolder) => _changed.remove(novelFolder) ?? {};
+
+  /// Whether the file looks as it did when it was last read: size and modified
+  /// time, the ones the folder gave. With neither, nothing can be compared.
+  static bool _looksSame(StoredVolume s, FolderEntry f) {
+    final sizeKnown = f.size >= 0 && s.size >= 0;
+    final timeKnown = f.modified != null && s.modifiedMs != null;
+    if (!sizeKnown && !timeKnown) return false;
+    if (sizeKnown && f.size != s.size) return false;
+    if (timeKnown && f.modified!.millisecondsSinceEpoch != s.modifiedMs) return false;
+    return true;
+  }
+
+  /// The file's SHA-256 and its length, counted as it is read (some folders don't say how big a file is).
+  Future<({String hash, int length})> _hash(FolderEntry file) async {
+    final out = AccumulatorSink<Digest>();
+    final input = sha256.startChunkedConversion(out);
+    var length = 0;
+    await for (final chunk in access.openRead(file.id)) {
+      input.add(chunk);
+      length += chunk.length;
+    }
+    input.close();
+    return (hash: out.events.single.toString(), length: length);
+  }
+
+  void _remember(String key, EpubBook book) {
+    _open.remove(key);
+    _open[key] = book; // most recent last
     while (_open.length > 4) {
       _open.remove(_open.keys.first);
     }
+  }
+
+  static String _cacheKey(FolderEntry file) => '${file.id}|${file.size}|${file.modified?.millisecondsSinceEpoch}';
+
+  /// What to use for [file] now: the stored read if the file looks the same,
+  /// else after hashing it the stored read if the content is the same, else
+  /// the file read again (and noted as changed if it had been read before).
+  Future<StoredVolume> _current(String novelFolder, FolderEntry file, StoredVolume? stored) async {
+    if (stored != null && _looksSame(stored, file)) {
+      if (stored.missing) {
+        await _store.setMissing(novelFolder, [file.name], missing: false);
+        return stored.copyWith(missing: false);
+      }
+      return stored;
+    }
+    try {
+      final (:hash, :length) = await _hash(file);
+      final size = file.size >= 0 ? file.size : length;
+      if (stored != null && stored.sha256 == hash) {
+        // Copied or synced: same content, only the size or time changed.
+        final updated = stored.copyWith(size: size, modifiedMs: file.modified?.millisecondsSinceEpoch, missing: false);
+        await _store.save(novelFolder, updated);
+        return updated;
+      }
+      final book = await EpubBook.open(_FolderRange(access, file, size));
+      final row = StoredVolume(
+          fileName: file.name, size: size, modifiedMs: file.modified?.millisecondsSinceEpoch, sha256: hash, book: book.toJson());
+      await _store.save(novelFolder, row);
+      _remember(_cacheKey(file), book);
+      if (stored != null) (_changed[novelFolder] ??= {}).add(file.name);
+      return row;
+    } on Object {
+      // A file that can't be read now (half copied, damaged) keeps what was known of it.
+      if (stored != null) return stored;
+      rethrow;
+    }
+  }
+
+  Future<EpubBook> _book(FolderEntry file, StoredVolume row) async {
+    final key = _cacheKey(file);
+    final cached = _open.remove(key);
+    if (cached != null) return _open[key] = cached;
+    final book = await EpubBook.fromJson(_FolderRange(access, file, row.size), row.book);
+    _remember(key, book);
     return book;
   }
 
   @override
   Future<SourceNovel> parseNovel(String pluginId, String novelPath) async {
     final files = await _volumeFiles(novelPath);
-    if (files.isEmpty) throw LocalFolderUnavailable('No EPUB files in "$novelPath".');
-    final volumes = <({FolderEntry file, EpubBook book})>[];
+    final stored = {for (final v in await _store.volumes(novelPath)) v.fileName: v};
+    final volumes = <({String name, StoredVolume row, EpubSummary info})>[];
     final problems = <String>[];
     for (final f in files) {
       try {
-        volumes.add((file: f, book: await _book(f)));
+        final row = await _current(novelPath, f, stored[f.name]);
+        volumes.add((name: f.name, row: row, info: EpubBook.summaryOf(row.book)));
       } on Object catch (e) {
         problems.add('${f.name}: $e'); // one damaged file doesn't hide the others
       }
     }
-    if (volumes.isEmpty) throw FormatException(problems.join('\n'));
+    // A file that has gone keeps its chapters, and your place in them.
+    final present = {for (final f in files) f.name};
+    final gone = [for (final v in stored.values) if (!present.contains(v.fileName)) v];
+    final newlyGone = [for (final v in gone) if (!v.missing) v.fileName];
+    if (newlyGone.isNotEmpty) await _store.setMissing(novelPath, newlyGone, missing: true);
+    for (final v in gone) {
+      volumes.add((name: v.fileName, row: v, info: EpubBook.summaryOf(v.book)));
+    }
+    if (volumes.isEmpty) {
+      throw problems.isEmpty ? LocalFolderUnavailable('No EPUB files in "$novelPath".') : FormatException(problems.join('\n'));
+    }
     // The books' own series order if they all give one, else their file names in natural order.
-    final byIndex = volumes.every((v) => v.book.seriesIndex != null);
+    final byIndex = volumes.every((v) => v.info.seriesIndex != null);
     volumes.sort((a, b) {
-      final c = byIndex ? a.book.seriesIndex!.compareTo(b.book.seriesIndex!) : 0;
-      return c != 0 ? c : compareNatural(a.file.name, b.file.name);
+      final c = byIndex ? a.info.seriesIndex!.compareTo(b.info.seriesIndex!) : 0;
+      return c != 0 ? c : compareNatural(a.name, b.name);
     });
-    final authors = volumes.map((v) => v.book.creators.firstOrNull).whereType<String>().toSet();
+    final authors = volumes.map((v) => v.info.creators.firstOrNull).whereType<String>().toSet();
     return SourceNovel(
       path: novelPath,
       name: novelPath,
       // The first volume that names a cover image.
-      cover: volumes.where((v) => v.book.coverPath != null).map((v) => imageRef('$novelPath/${v.file.name}', v.book.coverPath!)).firstOrNull,
+      cover: volumes.where((v) => v.info.coverPath != null).map((v) => imageRef('$novelPath/${v.name}', v.info.coverPath!)).firstOrNull,
       author: authors.isEmpty ? null : authors.join(', '),
       chapters: [
         for (final v in volumes)
-          for (final c in v.book.chapters)
-            ChapterItem(name: c.title, path: '$novelPath/${v.file.name}$_separator${c.key}', page: _volumeName(v.file.name)),
+          for (final c in v.info.chapters) ChapterItem(name: c.title, path: '$novelPath/${v.name}$_separator${c.key}', page: _volumeName(v.name)),
       ],
     );
   }
 
   /// A volume is shown under its file's name without ".epub".
   static String _volumeName(String fileName) => fileName.substring(0, fileName.length - '.epub'.length);
+
+  /// The book for reading from: found in the folder, checked against what was
+  /// last read (a changed file is read again), opened from its saved structure.
+  Future<EpubBook> _bookOf(String novel, String fileName) async {
+    final file = (await _volumeFiles(novel)).where((f) => f.name == fileName).firstOrNull;
+    if (file == null) throw LocalFolderUnavailable('"$fileName" is not in the folder "$novel" any more.');
+    final stored = (await _store.volumes(novel)).where((v) => v.fileName == fileName).firstOrNull;
+    final row = await _current(novel, file, stored);
+    return _book(file, row);
+  }
 
   @override
   Future<SourcePage> parsePage(String pluginId, String novelPath, String page) => throw UnsupportedError('Local novels have no chapter pages.');
@@ -183,9 +349,7 @@ class LocalSource implements SourceCalls {
     final slash = chapterPath.indexOf('/');
     if (bar < 0 || slash < 0 || slash > bar) throw FormatException('Not a local chapter: $chapterPath');
     final novel = chapterPath.substring(0, slash), fileName = chapterPath.substring(slash + 1, bar), key = chapterPath.substring(bar + 1);
-    final file = (await _volumeFiles(novel)).where((f) => f.name == fileName).firstOrNull;
-    if (file == null) throw LocalFolderUnavailable('"$fileName" is not in the folder "$novel" any more.');
-    final book = await _book(file);
+    final book = await _bookOf(novel, fileName);
     final chapter = book.chapters.where((c) => c.key == key).firstOrNull;
     if (chapter == null) throw LocalFolderUnavailable('This chapter is no longer in "$fileName" (the file changed).');
     return book.chapterHtml(chapter, imageRef: (zipPath) => imageRef('$novel/$fileName', zipPath));
@@ -203,9 +367,7 @@ class LocalSource implements SourceCalls {
     final bar = rest.indexOf(_separator), slash = rest.indexOf('/');
     if (bar < 0 || slash < 0 || slash > bar) throw FormatException('Not a local image: $ref');
     final novel = rest.substring(0, slash), fileName = rest.substring(slash + 1, bar);
-    final file = (await _volumeFiles(novel)).where((f) => f.name == fileName).firstOrNull;
-    if (file == null) throw LocalFolderUnavailable('"$fileName" is not in the folder "$novel" any more.');
-    return (await _book(file)).readEntry(rest.substring(bar + 1));
+    return (await _bookOf(novel, fileName)).readEntry(rest.substring(bar + 1));
   }
 
   @override
@@ -285,11 +447,11 @@ class LocalManager {
 
 /// A file in the Local folder, read in pieces through [FolderAccess].
 class _FolderRange implements RangeSource {
-  _FolderRange(this.access, this.file);
+  _FolderRange(this.access, this.file, this.length);
   final FolderAccess access;
   final FolderEntry file;
   @override
-  int get length => file.size;
+  final int length;
   @override
   Future<Uint8List> read(int start, int count) => access.readRange(file.id, start, count);
 }

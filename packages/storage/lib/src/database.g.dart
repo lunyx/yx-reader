@@ -3588,6 +3588,404 @@ class InstalledPluginCompanion extends UpdateCompanion<InstalledPluginRow> {
   }
 }
 
+class $LocalVolumeTable extends LocalVolume
+    with TableInfo<$LocalVolumeTable, LocalVolumeRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $LocalVolumeTable(this.attachedDatabase, [this._alias]);
+  @override
+  late final GeneratedColumn<String> novelFolder = GeneratedColumn<String>(
+    'novel_folder',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumn<String> fileName = GeneratedColumn<String>(
+    'file_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumn<int> size = GeneratedColumn<int>(
+    'size',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumn<int> modifiedMs = GeneratedColumn<int>(
+    'modified_ms',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  late final GeneratedColumn<String> sha256 = GeneratedColumn<String>(
+    'sha256',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumn<String> book = GeneratedColumn<String>(
+    'book',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumn<bool> missing = GeneratedColumn<bool>(
+    'missing',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("missing" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    novelFolder,
+    fileName,
+    size,
+    modifiedMs,
+    sha256,
+    book,
+    missing,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'local_volume';
+  @override
+  Set<GeneratedColumn> get $primaryKey => {novelFolder, fileName};
+  @override
+  LocalVolumeRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return LocalVolumeRow(
+      novelFolder: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}novel_folder'],
+      )!,
+      fileName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}file_name'],
+      )!,
+      size: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}size'],
+      )!,
+      modifiedMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}modified_ms'],
+      ),
+      sha256: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sha256'],
+      )!,
+      book: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}book'],
+      )!,
+      missing: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}missing'],
+      )!,
+    );
+  }
+
+  @override
+  $LocalVolumeTable createAlias(String alias) {
+    return $LocalVolumeTable(attachedDatabase, alias);
+  }
+}
+
+class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
+  final String novelFolder;
+  final String fileName;
+
+  /// Bytes; -1 when the folder didn't say.
+  final int size;
+
+  /// Null when the folder didn't say.
+  final int? modifiedMs;
+  final String sha256;
+
+  /// The parsed book (JSON): spine, chapters, series position, cover.
+  final String book;
+  final bool missing;
+  const LocalVolumeRow({
+    required this.novelFolder,
+    required this.fileName,
+    required this.size,
+    this.modifiedMs,
+    required this.sha256,
+    required this.book,
+    required this.missing,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['novel_folder'] = Variable<String>(novelFolder);
+    map['file_name'] = Variable<String>(fileName);
+    map['size'] = Variable<int>(size);
+    if (!nullToAbsent || modifiedMs != null) {
+      map['modified_ms'] = Variable<int>(modifiedMs);
+    }
+    map['sha256'] = Variable<String>(sha256);
+    map['book'] = Variable<String>(book);
+    map['missing'] = Variable<bool>(missing);
+    return map;
+  }
+
+  LocalVolumeCompanion toCompanion(bool nullToAbsent) {
+    return LocalVolumeCompanion(
+      novelFolder: Value(novelFolder),
+      fileName: Value(fileName),
+      size: Value(size),
+      modifiedMs: modifiedMs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(modifiedMs),
+      sha256: Value(sha256),
+      book: Value(book),
+      missing: Value(missing),
+    );
+  }
+
+  factory LocalVolumeRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return LocalVolumeRow(
+      novelFolder: serializer.fromJson<String>(json['novelFolder']),
+      fileName: serializer.fromJson<String>(json['fileName']),
+      size: serializer.fromJson<int>(json['size']),
+      modifiedMs: serializer.fromJson<int?>(json['modifiedMs']),
+      sha256: serializer.fromJson<String>(json['sha256']),
+      book: serializer.fromJson<String>(json['book']),
+      missing: serializer.fromJson<bool>(json['missing']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'novelFolder': serializer.toJson<String>(novelFolder),
+      'fileName': serializer.toJson<String>(fileName),
+      'size': serializer.toJson<int>(size),
+      'modifiedMs': serializer.toJson<int?>(modifiedMs),
+      'sha256': serializer.toJson<String>(sha256),
+      'book': serializer.toJson<String>(book),
+      'missing': serializer.toJson<bool>(missing),
+    };
+  }
+
+  LocalVolumeRow copyWith({
+    String? novelFolder,
+    String? fileName,
+    int? size,
+    Value<int?> modifiedMs = const Value.absent(),
+    String? sha256,
+    String? book,
+    bool? missing,
+  }) => LocalVolumeRow(
+    novelFolder: novelFolder ?? this.novelFolder,
+    fileName: fileName ?? this.fileName,
+    size: size ?? this.size,
+    modifiedMs: modifiedMs.present ? modifiedMs.value : this.modifiedMs,
+    sha256: sha256 ?? this.sha256,
+    book: book ?? this.book,
+    missing: missing ?? this.missing,
+  );
+  LocalVolumeRow copyWithCompanion(LocalVolumeCompanion data) {
+    return LocalVolumeRow(
+      novelFolder: data.novelFolder.present
+          ? data.novelFolder.value
+          : this.novelFolder,
+      fileName: data.fileName.present ? data.fileName.value : this.fileName,
+      size: data.size.present ? data.size.value : this.size,
+      modifiedMs: data.modifiedMs.present
+          ? data.modifiedMs.value
+          : this.modifiedMs,
+      sha256: data.sha256.present ? data.sha256.value : this.sha256,
+      book: data.book.present ? data.book.value : this.book,
+      missing: data.missing.present ? data.missing.value : this.missing,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalVolumeRow(')
+          ..write('novelFolder: $novelFolder, ')
+          ..write('fileName: $fileName, ')
+          ..write('size: $size, ')
+          ..write('modifiedMs: $modifiedMs, ')
+          ..write('sha256: $sha256, ')
+          ..write('book: $book, ')
+          ..write('missing: $missing')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    novelFolder,
+    fileName,
+    size,
+    modifiedMs,
+    sha256,
+    book,
+    missing,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is LocalVolumeRow &&
+          other.novelFolder == this.novelFolder &&
+          other.fileName == this.fileName &&
+          other.size == this.size &&
+          other.modifiedMs == this.modifiedMs &&
+          other.sha256 == this.sha256 &&
+          other.book == this.book &&
+          other.missing == this.missing);
+}
+
+class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
+  final Value<String> novelFolder;
+  final Value<String> fileName;
+  final Value<int> size;
+  final Value<int?> modifiedMs;
+  final Value<String> sha256;
+  final Value<String> book;
+  final Value<bool> missing;
+  final Value<int> rowid;
+  const LocalVolumeCompanion({
+    this.novelFolder = const Value.absent(),
+    this.fileName = const Value.absent(),
+    this.size = const Value.absent(),
+    this.modifiedMs = const Value.absent(),
+    this.sha256 = const Value.absent(),
+    this.book = const Value.absent(),
+    this.missing = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  LocalVolumeCompanion.insert({
+    required String novelFolder,
+    required String fileName,
+    required int size,
+    this.modifiedMs = const Value.absent(),
+    required String sha256,
+    required String book,
+    this.missing = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : novelFolder = Value(novelFolder),
+       fileName = Value(fileName),
+       size = Value(size),
+       sha256 = Value(sha256),
+       book = Value(book);
+  static Insertable<LocalVolumeRow> custom({
+    Expression<String>? novelFolder,
+    Expression<String>? fileName,
+    Expression<int>? size,
+    Expression<int>? modifiedMs,
+    Expression<String>? sha256,
+    Expression<String>? book,
+    Expression<bool>? missing,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (novelFolder != null) 'novel_folder': novelFolder,
+      if (fileName != null) 'file_name': fileName,
+      if (size != null) 'size': size,
+      if (modifiedMs != null) 'modified_ms': modifiedMs,
+      if (sha256 != null) 'sha256': sha256,
+      if (book != null) 'book': book,
+      if (missing != null) 'missing': missing,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  LocalVolumeCompanion copyWith({
+    Value<String>? novelFolder,
+    Value<String>? fileName,
+    Value<int>? size,
+    Value<int?>? modifiedMs,
+    Value<String>? sha256,
+    Value<String>? book,
+    Value<bool>? missing,
+    Value<int>? rowid,
+  }) {
+    return LocalVolumeCompanion(
+      novelFolder: novelFolder ?? this.novelFolder,
+      fileName: fileName ?? this.fileName,
+      size: size ?? this.size,
+      modifiedMs: modifiedMs ?? this.modifiedMs,
+      sha256: sha256 ?? this.sha256,
+      book: book ?? this.book,
+      missing: missing ?? this.missing,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (novelFolder.present) {
+      map['novel_folder'] = Variable<String>(novelFolder.value);
+    }
+    if (fileName.present) {
+      map['file_name'] = Variable<String>(fileName.value);
+    }
+    if (size.present) {
+      map['size'] = Variable<int>(size.value);
+    }
+    if (modifiedMs.present) {
+      map['modified_ms'] = Variable<int>(modifiedMs.value);
+    }
+    if (sha256.present) {
+      map['sha256'] = Variable<String>(sha256.value);
+    }
+    if (book.present) {
+      map['book'] = Variable<String>(book.value);
+    }
+    if (missing.present) {
+      map['missing'] = Variable<bool>(missing.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('LocalVolumeCompanion(')
+          ..write('novelFolder: $novelFolder, ')
+          ..write('fileName: $fileName, ')
+          ..write('size: $size, ')
+          ..write('modifiedMs: $modifiedMs, ')
+          ..write('sha256: $sha256, ')
+          ..write('book: $book, ')
+          ..write('missing: $missing, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $SettingTable extends Setting with TableInfo<$SettingTable, SettingRow> {
   @override
   final GeneratedDatabase attachedDatabase;
@@ -6445,6 +6843,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $InstalledPluginTable installedPlugin = $InstalledPluginTable(
     this,
   );
+  late final $LocalVolumeTable localVolume = $LocalVolumeTable(this);
   late final $SettingTable setting = $SettingTable(this);
   late final $ChapterTable chapter = $ChapterTable(this);
   late final $DownloadTable download = $DownloadTable(this);
@@ -6509,6 +6908,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     novelCategory,
     repository,
     installedPlugin,
+    localVolume,
     setting,
     chapter,
     download,
@@ -9933,6 +10333,257 @@ typedef $$InstalledPluginTableProcessedTableManager =
       InstalledPluginRow,
       PrefetchHooks Function()
     >;
+typedef $$LocalVolumeTableCreateCompanionBuilder =
+    LocalVolumeCompanion Function({
+      required String novelFolder,
+      required String fileName,
+      required int size,
+      Value<int?> modifiedMs,
+      required String sha256,
+      required String book,
+      Value<bool> missing,
+      Value<int> rowid,
+    });
+typedef $$LocalVolumeTableUpdateCompanionBuilder =
+    LocalVolumeCompanion Function({
+      Value<String> novelFolder,
+      Value<String> fileName,
+      Value<int> size,
+      Value<int?> modifiedMs,
+      Value<String> sha256,
+      Value<String> book,
+      Value<bool> missing,
+      Value<int> rowid,
+    });
+
+class $$LocalVolumeTableFilterComposer
+    extends Composer<_$AppDatabase, $LocalVolumeTable> {
+  $$LocalVolumeTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get novelFolder => $composableBuilder(
+    column: $table.novelFolder,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get size => $composableBuilder(
+    column: $table.size,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get modifiedMs => $composableBuilder(
+    column: $table.modifiedMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sha256 => $composableBuilder(
+    column: $table.sha256,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get book => $composableBuilder(
+    column: $table.book,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get missing => $composableBuilder(
+    column: $table.missing,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$LocalVolumeTableOrderingComposer
+    extends Composer<_$AppDatabase, $LocalVolumeTable> {
+  $$LocalVolumeTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get novelFolder => $composableBuilder(
+    column: $table.novelFolder,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fileName => $composableBuilder(
+    column: $table.fileName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get size => $composableBuilder(
+    column: $table.size,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get modifiedMs => $composableBuilder(
+    column: $table.modifiedMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sha256 => $composableBuilder(
+    column: $table.sha256,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get book => $composableBuilder(
+    column: $table.book,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get missing => $composableBuilder(
+    column: $table.missing,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$LocalVolumeTableAnnotationComposer
+    extends Composer<_$AppDatabase, $LocalVolumeTable> {
+  $$LocalVolumeTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get novelFolder => $composableBuilder(
+    column: $table.novelFolder,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get fileName =>
+      $composableBuilder(column: $table.fileName, builder: (column) => column);
+
+  GeneratedColumn<int> get size =>
+      $composableBuilder(column: $table.size, builder: (column) => column);
+
+  GeneratedColumn<int> get modifiedMs => $composableBuilder(
+    column: $table.modifiedMs,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get sha256 =>
+      $composableBuilder(column: $table.sha256, builder: (column) => column);
+
+  GeneratedColumn<String> get book =>
+      $composableBuilder(column: $table.book, builder: (column) => column);
+
+  GeneratedColumn<bool> get missing =>
+      $composableBuilder(column: $table.missing, builder: (column) => column);
+}
+
+class $$LocalVolumeTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $LocalVolumeTable,
+          LocalVolumeRow,
+          $$LocalVolumeTableFilterComposer,
+          $$LocalVolumeTableOrderingComposer,
+          $$LocalVolumeTableAnnotationComposer,
+          $$LocalVolumeTableCreateCompanionBuilder,
+          $$LocalVolumeTableUpdateCompanionBuilder,
+          (
+            LocalVolumeRow,
+            BaseReferences<_$AppDatabase, $LocalVolumeTable, LocalVolumeRow>,
+          ),
+          LocalVolumeRow,
+          PrefetchHooks Function()
+        > {
+  $$LocalVolumeTableTableManager(_$AppDatabase db, $LocalVolumeTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$LocalVolumeTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$LocalVolumeTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$LocalVolumeTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> novelFolder = const Value.absent(),
+                Value<String> fileName = const Value.absent(),
+                Value<int> size = const Value.absent(),
+                Value<int?> modifiedMs = const Value.absent(),
+                Value<String> sha256 = const Value.absent(),
+                Value<String> book = const Value.absent(),
+                Value<bool> missing = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LocalVolumeCompanion(
+                novelFolder: novelFolder,
+                fileName: fileName,
+                size: size,
+                modifiedMs: modifiedMs,
+                sha256: sha256,
+                book: book,
+                missing: missing,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String novelFolder,
+                required String fileName,
+                required int size,
+                Value<int?> modifiedMs = const Value.absent(),
+                required String sha256,
+                required String book,
+                Value<bool> missing = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => LocalVolumeCompanion.insert(
+                novelFolder: novelFolder,
+                fileName: fileName,
+                size: size,
+                modifiedMs: modifiedMs,
+                sha256: sha256,
+                book: book,
+                missing: missing,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$LocalVolumeTable, LocalVolumeRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $LocalVolumeTable,
+                    LocalVolumeRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$LocalVolumeTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $LocalVolumeTable,
+      LocalVolumeRow,
+      $$LocalVolumeTableFilterComposer,
+      $$LocalVolumeTableOrderingComposer,
+      $$LocalVolumeTableAnnotationComposer,
+      $$LocalVolumeTableCreateCompanionBuilder,
+      $$LocalVolumeTableUpdateCompanionBuilder,
+      (
+        LocalVolumeRow,
+        BaseReferences<_$AppDatabase, $LocalVolumeTable, LocalVolumeRow>,
+      ),
+      LocalVolumeRow,
+      PrefetchHooks Function()
+    >;
 typedef $$SettingTableCreateCompanionBuilder =
     SettingCompanion Function({
       required String key,
@@ -12474,6 +13125,8 @@ class $AppDatabaseManager {
       $$RepositoryTableTableManager(_db, _db.repository);
   $$InstalledPluginTableTableManager get installedPlugin =>
       $$InstalledPluginTableTableManager(_db, _db.installedPlugin);
+  $$LocalVolumeTableTableManager get localVolume =>
+      $$LocalVolumeTableTableManager(_db, _db.localVolume);
   $$SettingTableTableManager get setting =>
       $$SettingTableTableManager(_db, _db.setting);
   $$ChapterTableTableManager get chapter =>

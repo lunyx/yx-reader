@@ -6,7 +6,7 @@ import '../tables/sources.dart';
 part 'sources_dao.g.dart';
 
 /// Plugin repositories and installed plugins.
-@DriftAccessor(tables: [Repository, InstalledPlugin])
+@DriftAccessor(tables: [Repository, InstalledPlugin, LocalVolume])
 class SourcesDao extends DatabaseAccessor<AppDatabase> with _$SourcesDaoMixin {
   SourcesDao(super.db);
 
@@ -85,4 +85,16 @@ class SourcesDao extends DatabaseAccessor<AppDatabase> with _$SourcesDaoMixin {
     return (update(installedPlugin)..where((p) => p.pluginId.equals(pluginId)))
         .write(InstalledPluginCompanion(code: const Value(''), deletedAt: Value(now), updatedAt: Value(now)));
   }
+
+  // --- Local source: volumes seen in a novel's folder ---
+
+  Future<List<LocalVolumeRow>> localVolumes(String novelFolder) =>
+      (select(localVolume)..where((v) => v.novelFolder.equals(novelFolder))).get();
+
+  Future<void> saveLocalVolume(LocalVolumeRow row) => into(localVolume).insertOnConflictUpdate(row);
+
+  /// Marks volumes missing (their file is gone) or present again; the rows stay.
+  Future<void> setLocalVolumesMissing(String novelFolder, Iterable<String> fileNames, {required bool missing}) =>
+      (update(localVolume)..where((v) => v.novelFolder.equals(novelFolder) & v.fileName.isIn(fileNames)))
+          .write(LocalVolumeCompanion(missing: Value(missing)));
 }

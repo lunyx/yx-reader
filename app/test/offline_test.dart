@@ -140,6 +140,32 @@ void main() {
 
     const settings = UpdateSettings(intervalHours: 1, skipNotStarted: false);
 
+    test('offline: local novels are still checked (they need no network), online ones are not, and the check does not count as done', () async {
+      await addNovel('Online');
+      await db.sourcesDao.savePlugin(pluginId: 'local', name: 'Local', version: '1', code: '');
+      final local = await db.libraryDao.upsertNovel(const NovelInput(pluginId: 'local', path: 'Book', name: 'Book'));
+      await db.libraryDao.setInLibrary(local, true);
+      await db.libraryDao.setRead(local, ['/x'], read: true);
+      final asked = <String>[];
+      final u = LibraryUpdater(
+        db: db,
+        log: AppLog(),
+        isOnline: () => false,
+        refresh: (p, path) async {
+          asked.add('$p$path');
+          return (id: 'x', newChapters: 0, newPaths: <String>[]);
+        },
+      );
+      addTearDown(u.dispose);
+      final r = await u.run(settings);
+      expect(asked, ['localBook'], reason: 'only the local novel');
+      expect(r!.offline, isFalse);
+      expect(await u.lastRun(), isNull, reason: 'the online novels are still due');
+      asked.clear();
+      await u.runIfDue(settings);
+      expect(asked, ['localBook'], reason: 'the automatic check runs too, for the local ones');
+    });
+
     test('offline: nothing is tried, the result says so, and the check does not count as done', () async {
       await addNovel('A');
       var online = false;

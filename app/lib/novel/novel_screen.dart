@@ -185,6 +185,14 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     try {
       final novel = await lib.novelById(id);
       if (novel == null || !mounted) return;
+      if (novel.pluginId == localPluginId) {
+        // The folder is checked on every open: reading it needs no network, and
+        // an unchanged file is only compared by size and time.
+        if (await services.db.sourcesDao.installedPluginById(novel.pluginId) == null) return;
+        setState(() => _refreshing = true);
+        await services.novels.refreshNovel(novel.pluginId, novel.path);
+        return;
+      }
       final settings = UpdateSettings.fromJson(await services.db.settingsDao.getSetting(updateSettingsKey));
       final due = LibraryUpdater.dueOnOpen(
         novel: novel,

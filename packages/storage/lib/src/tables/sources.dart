@@ -14,6 +14,30 @@ class Repository extends Table {
   Set<Column> get primaryKey => {url};
 }
 
+/// What the Local source remembers about each EPUB in a novel's folder: the
+/// fingerprint it was last read at (size, modified time, SHA-256 of the
+/// content) and the chapter structure read from it, so an unchanged file is
+/// not opened again. Kept when the file goes missing, so progress is not lost.
+@DataClassName('LocalVolumeRow')
+class LocalVolume extends Table {
+  TextColumn get novelFolder => text()();
+  TextColumn get fileName => text()();
+
+  /// Bytes; -1 when the folder didn't say.
+  IntColumn get size => integer()();
+
+  /// Null when the folder didn't say.
+  IntColumn get modifiedMs => integer().nullable()();
+  TextColumn get sha256 => text()();
+
+  /// The parsed book (JSON): spine, chapters, series position, cover.
+  TextColumn get book => text()();
+  BoolColumn get missing => boolean().withDefault(const Constant(false))();
+
+  @override
+  Set<Column> get primaryKey => {novelFolder, fileName};
+}
+
 @DataClassName('InstalledPluginRow')
 class InstalledPlugin extends Table {
   TextColumn get pluginId => text()();

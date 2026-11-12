@@ -22,7 +22,7 @@ void main() {
     await db.close();
   });
 
-  test('migration 1 -> 6 (through every step) adds the update log, fetch times, the category flag, renames the section column and adds the image tables, keeping existing data', () async {
+  test('migration 1 -> 7 (through every step) adds the update log, fetch times, the category flag, renames the section column adds the image tables and the Local volumes table, keeping existing data', () async {
     final dir = await Directory.systemTemp.createTemp('yx_migration_test');
     addTearDown(() => dir.delete(recursive: true));
     final file = File('${dir.path}/app.db');
@@ -41,7 +41,7 @@ void main() {
     await db.close();
 
     db = AppDatabase.open(file); // upgrades
-    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 6);
+    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 7);
     expect(await db.libraryDao.novelById(id), isNotNull, reason: 'existing data kept');
     expect((await db.libraryDao.watchChapters(id).first).where((c) => c.read), hasLength(1));
     expect(await db.updatesDao.record(id, ['/c/2']), 1, reason: 'the new table works');
@@ -74,7 +74,7 @@ void main() {
     await db.close();
 
     db = AppDatabase.open(file);
-    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 6);
+    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 7);
     expect((await db.updatesDao.watchUpdates().first).map((e) => e.chapterPath), ['/c/1'], reason: 'v2 data kept');
     expect(await db.libraryDao.chapterListFetchedAt(id), isNull);
     await db.libraryDao.replaceChapters(id, chapters(2));
@@ -97,7 +97,7 @@ void main() {
     await db.close();
 
     db = AppDatabase.open(file);
-    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 6);
+    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 7);
     final categories = await db.categoriesDao.watchCategories().first;
     expect(categories.map((c) => (c.name, c.excludeFromUpdates)), [('Reading', false)], reason: 'kept, not excluded');
     expect(await db.categoriesDao.categoriesOf(novelId), {cat}, reason: 'membership kept');
@@ -124,7 +124,7 @@ void main() {
     await db.close();
 
     db = AppDatabase.open(file); // upgrades
-    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 6);
+    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 7);
     final list = await db.libraryDao.watchChapters(id).first;
     expect(list.map((c) => (c.chapter.path, c.chapter.section, c.read)),
         [('/a', 'Volume 1', true), ('/b', 'Volume 1', false), ('/c', 'Side Stories', false)]);
@@ -150,8 +150,8 @@ void main() {
     await db.customStatement('PRAGMA user_version = 5');
     await db.close();
 
-    db = AppDatabase.open(file); // upgrades
-    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 6);
+    db = AppDatabase.open(file); // upgrades (through 6 to the current version)
+    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 7);
     final d = db.downloadsDao;
     await d.recordImage('k1', 100);
     await d.recordImage('k2', 50);
@@ -166,6 +166,32 @@ void main() {
     expect(await d.imageBytes(), 100);
     await db.close();
   });
+
+  test('migration 6 -> 7 adds the Local volumes table: fingerprints and parsed books are kept, and marked missing without being lost', () async {
+    final dir = await Directory.systemTemp.createTemp('yx_migration7_test');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/app.db');
+
+    var db = AppDatabase.open(file);
+    await asVersion6(db);
+    await db.customStatement('PRAGMA user_version = 6');
+    await db.close();
+
+    db = AppDatabase.open(file); // upgrades
+    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 7);
+    final d = db.sourcesDao;
+    await d.saveLocalVolume(const LocalVolumeRow(novelFolder: 'Overlord', fileName: 'Vol 1.epub', size: 1000, modifiedMs: 5, sha256: 'abc', book: '{}', missing: false));
+    await d.saveLocalVolume(const LocalVolumeRow(novelFolder: 'Overlord', fileName: 'Vol 2.epub', size: -1, modifiedMs: null, sha256: 'def', book: '{}', missing: false));
+    await d.saveLocalVolume(const LocalVolumeRow(novelFolder: 'Other', fileName: 'x.epub', size: 1, modifiedMs: 1, sha256: 'x', book: '{}', missing: false));
+    await d.setLocalVolumesMissing('Overlord', ['Vol 2.epub'], missing: true);
+    final rows = {for (final r in await d.localVolumes('Overlord')) r.fileName: r};
+    expect(rows.keys, {'Vol 1.epub', 'Vol 2.epub'}, reason: 'only this folder\'s volumes');
+    expect((rows['Vol 2.epub']!.missing, rows['Vol 2.epub']!.sha256, rows['Vol 2.epub']!.size, rows['Vol 2.epub']!.modifiedMs), (true, 'def', -1, null), reason: 'kept, only marked');
+    expect(rows['Vol 1.epub']!.missing, isFalse);
+    await d.saveLocalVolume(rows['Vol 1.epub']!.copyWith(sha256: 'new'));
+    expect((await d.localVolumes('Overlord')).firstWhere((r) => r.fileName == 'Vol 1.epub').sha256, 'new', reason: 'saving again replaces');
+    await db.close();
+  });
 }
 
 /// Puts the chapter table back as it was before v5 (column `page`, the old index).
@@ -178,6 +204,12 @@ Future<void> asVersion4Chapters(AppDatabase db) async {
 
 /// Removes what version 6 added (the image tables).
 Future<void> asVersion5(AppDatabase db) async {
+  await asVersion6(db);
   await db.customStatement('DROP TABLE chapter_image');
   await db.customStatement('DROP TABLE saved_image');
+}
+
+/// Removes what version 7 added (the Local volumes table).
+Future<void> asVersion6(AppDatabase db) async {
+  await db.customStatement('DROP TABLE local_volume');
 }
