@@ -167,7 +167,6 @@ class AppServices {
     final covers = CoverCache(dir: Directory('${dataDir.path}/covers'), http: http);
     await covers.warm();
     final storage = StorageManager(db: db, novels: novels, covers: covers, databaseFile: databaseFile, log: appLog);
-    novels.onSavedAsRead = storage.noteSaved;
     novels.onLog = (m) => appLog.info(LogSource.app, m);
     // No repository is added by default: users add the ones they want
     // (Browse > Repositories); the app ships no plugin source.
@@ -178,7 +177,6 @@ class AppServices {
           await db.maintenanceDao.cleanUp();
           await covers.trim();
           await storage.cleanOrphans();
-          await storage.enforceSavedLimit();
         } catch (e, st) {
           appLog.error(LogSource.app, 'Background cleanup failed', error: e, stack: st);
         }

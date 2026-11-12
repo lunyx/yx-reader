@@ -117,7 +117,7 @@ void main() {
     expect(await s.novelSettings(novel), {'chapterSort': 'desc', 'showDownloadedOnly': true});
   });
 
-  test('downloads: manual is never downgraded; eviction offers only saved-as-read, oldest first', () async {
+  test('downloads: manual is never downgraded by a later save as read; markManual keeps the file entry', () async {
     final d = env.db.downloadsDao;
     final novel = await env.db.libraryDao.upsertNovel(novelInput('/n'));
     Future<void> rec(String path, DownloadOrigin o, int size) =>
@@ -129,12 +129,10 @@ void main() {
     await rec('/3', DownloadOrigin.read, 300);
     await rec('/2', DownloadOrigin.read, 250); // re-saved when read: stays manual
     expect((await d.downloadOf(novel, '/2'))!.origin, DownloadOrigin.manual);
-    expect(await d.totalSize(), 650);
-    expect(await d.totalSize(origin: DownloadOrigin.read), 400);
-    expect((await d.oldestReadDownloads(10)).map((r) => r.chapterPath), ['/1', '/3']);
     await d.markManual(novel, ['/3']);
     expect((await d.downloadOf(novel, '/3'))!.filePath, 'f/3', reason: 'the file entry is kept');
-    expect((await d.oldestReadDownloads(10)).map((r) => r.chapterPath), ['/1']);
+    expect((await d.downloadOf(novel, '/3'))!.origin, DownloadOrigin.manual);
+    expect((await d.downloadOf(novel, '/1'))!.origin, DownloadOrigin.read);
   });
 
   test('downloads: usage per novel (largest first) and downloads of read chapters', () async {

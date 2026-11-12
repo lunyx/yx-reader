@@ -20,8 +20,6 @@ String formatBytes(int bytes) {
   return '${v < 10 ? v.toStringAsFixed(1) : v.round()} ${units[u]}';
 }
 
-const _limitChoices = <int?>[null, 100, 250, 500, 1024, 2048];
-
 /// Settings > Storage: what uses space and ways to free it.
 class StorageScreen extends ConsumerStatefulWidget {
   const StorageScreen({super.key});
@@ -34,7 +32,6 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
   StorageUsage? _usage;
   List<NovelDownloadUsage> _novels = const [];
   Map<String, String> _sources = const {}; // plugin id -> source name
-  int? _limitMb;
   var _busy = false;
 
   StorageManager get _storage => ref.read(servicesProvider).storage;
@@ -48,14 +45,12 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
   Future<void> _load() async {
     final usage = await _storage.usage();
     final novels = await ref.read(servicesProvider).db.downloadsDao.usageByNovel();
-    final limit = await _storage.savedLimitMb();
     final plugins = await ref.read(servicesProvider).db.sourcesDao.watchInstalledPlugins().first;
     if (!mounted) return;
     setState(() {
       _usage = usage;
       _novels = novels;
       _sources = {for (final p in plugins) p.pluginId: p.name};
-      _limitMb = limit;
     });
   }
 
@@ -124,28 +119,6 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                   title: const Text('Auto-saved while reading'),
                   subtitle: Text('${_chapters(u.savedChapters)} kept by "Save chapters as you read"'),
                   trailing: Text(formatBytes(u.savedBytes)),
-                ),
-                ListTile(
-                  title: const Text('Limit for auto-saved chapters'),
-                  subtitle: const Text('Over the limit, the oldest auto-saved chapters are removed first'),
-                  trailing: DropdownButton<int?>(
-                    value: _limitChoices.contains(_limitMb) ? _limitMb : null,
-                    onChanged: _busy
-                        ? null
-                        : (mb) async {
-                            setState(() => _busy = true);
-                            final removed = await _storage.setSavedLimitMb(mb);
-                            if (mounted) setState(() => _busy = false);
-                            await _load();
-                            if (removed > 0 && context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Removed $removed auto-saved chapters')));
-                            }
-                          },
-                    items: [
-                      for (final mb in _limitChoices)
-                        DropdownMenuItem(value: mb, child: Text(mb == null ? 'No limit' : formatBytes(mb * 1024 * 1024))),
-                    ],
-                  ),
                 ),
                 ListTile(
                   leading: const Icon(Icons.delete_sweep_outlined),

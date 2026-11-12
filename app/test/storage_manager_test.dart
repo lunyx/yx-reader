@@ -31,29 +31,15 @@ void main() {
 
   StorageManager storage() => services.storage;
 
-  test('usage by kind; the saved-chapters limit removes the oldest saved first and never downloads', () async {
+  test('usage by kind: downloads and saved-as-read chapters are counted apart', () async {
     await save('/d1', DownloadOrigin.manual);
     for (var i = 1; i <= 4; i++) {
       await save('/s$i', DownloadOrigin.read);
     }
-    final before = await storage().usage();
-    expect((before.downloadedChapters, before.savedChapters), (1, 4));
-    final each = before.savedBytes ~/ 4;
-
-    // A limit with room for about two and a half saved chapters.
-    expect(await storage().enforceSavedLimit(limitBytes: (each * 2.5).round()), 2);
-    final left = (await services.db.downloadsDao.allDownloads()).map((r) => r.chapterPath).toSet();
-    expect(left, contains('/d1'), reason: 'downloads are never removed automatically');
-    expect(left, contains('/s4'), reason: 'the newest saved chapter is kept');
-    expect(left, isNot(contains('/s1')), reason: 'the oldest goes first');
-    expect((await storage().usage()).savedBytes, lessThanOrEqualTo((each * 2.5).round() + 64));
-
-    await storage().setSavedLimitMb(1);
-    expect(await storage().savedLimitMb(), 1);
-    await storage().setSavedLimitMb(null);
-    expect(await storage().savedLimitMb(), isNull);
-    expect(Directory('${dir.path}/downloads').listSync(recursive: true).whereType<File>().length, left.length,
-        reason: 'files are deleted with their entries');
+    final u = await storage().usage();
+    expect((u.downloadedChapters, u.savedChapters), (1, 4));
+    expect(u.totalBytes, u.downloadedBytes + u.savedBytes + u.coverBytes + u.databaseBytes);
+    expect(Directory('${dir.path}/downloads').listSync(recursive: true).whereType<File>().length, 5);
   });
 
   test('delete saved chapters; delete read chapters (downloads too)', () async {

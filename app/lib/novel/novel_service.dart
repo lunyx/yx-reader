@@ -23,9 +23,6 @@ class NovelService {
   final SourceCalls sources;
   final Directory downloadsDir;
 
-  /// Called after a chapter is saved as read (the storage limit is enforced there).
-  void Function()? onSavedAsRead;
-
   /// Notable events for the app log.
   void Function(String message)? onLog;
 
@@ -211,7 +208,6 @@ class NovelService {
     final html = await _host.parseChapter(novel.pluginId, chapterPath);
     if (saveAsRead && !await _locked(novel.id, chapterPath)) {
       await saveChapter(novel.id, chapterPath, html, DownloadOrigin.read);
-      onSavedAsRead?.call();
     }
     return html;
   }

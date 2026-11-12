@@ -21,16 +21,13 @@ class StorageUsage {
   /// Chapters downloaded on purpose (never removed automatically).
   final int downloadedBytes, downloadedChapters;
 
-  /// Chapters saved as you read (evicted oldest first under a limit).
+  /// Chapters saved as you read.
   final int savedBytes, savedChapters;
   final int coverBytes;
   final int databaseBytes;
 
   int get totalBytes => downloadedBytes + savedBytes + coverBytes + databaseBytes;
 }
-
-/// Settings key: limit for chapters saved as you read, in MB (null: none).
-const savedChaptersLimitKey = 'savedChaptersLimitMb';
 
 /// Measures and frees app storage: downloaded and saved chapters, covers.
 class StorageManager {
@@ -73,53 +70,6 @@ class StorageManager {
       coverBytes: await covers.sizeBytes(),
       databaseBytes: database,
     );
-  }
-
-  Future<int?> savedLimitMb() async {
-    final v = await db.settingsDao.getSetting(savedChaptersLimitKey);
-    return v is int && v > 0 ? v : null;
-  }
-
-  /// Sets the limit and applies it; returns how many saved chapters were removed.
-  Future<int> setSavedLimitMb(int? mb) async {
-    await db.settingsDao.setSetting(savedChaptersLimitKey, mb);
-    return enforceSavedLimit();
-  }
-
-  DateTime _lastEnforced = DateTime(0);
-
-  /// After a chapter is saved as read: enforce the limit, at most once a minute.
-  void noteSaved() {
-    if (DateTime.now().difference(_lastEnforced) < const Duration(minutes: 1)) return;
-    _lastEnforced = DateTime.now();
-    unawaited(enforceSavedLimit().catchError((Object e) {
-      log.warn(LogSource.app, 'Enforcing the saved-chapters limit failed', details: e);
-      return 0;
-    }));
-  }
-
-  /// Deletes the oldest chapters saved as read until they fit the limit.
-  /// Manual downloads are never touched. Returns how many were deleted.
-  /// [limitBytes] overrides the setting (tests).
-  Future<int> enforceSavedLimit({int? limitBytes}) async {
-    final limitMb = await savedLimitMb();
-    final limit = limitBytes ?? (limitMb == null ? null : limitMb * 1024 * 1024);
-    if (limit == null) return 0;
-    var total = await db.downloadsDao.totalSize(origin: DownloadOrigin.read);
-    var deleted = 0;
-    while (total > limit) {
-      final batch = await db.downloadsDao.oldestReadDownloads(50);
-      if (batch.isEmpty) break;
-      final chosen = <DownloadRow>[];
-      for (final r in batch) {
-        if (total <= limit) break;
-        chosen.add(r);
-        total -= r.sizeBytes;
-      }
-      deleted += await _delete(chosen);
-    }
-    if (deleted > 0) log.info(LogSource.app, 'Removed $deleted oldest saved chapters to stay under ${(limit / 1048576).toStringAsFixed(1)} MB');
-    return deleted;
   }
 
   /// Deletes every chapter saved as you read (downloads are kept).
