@@ -85,6 +85,14 @@ class NovelService {
     final before = existing == null ? const <ChapterWithState>[] : await db.libraryDao.watchChapters(existing.id).first;
     final oldPaths = {for (final c in before) c.chapter.path};
     final wasLocked = {for (final c in before) if (isLockedChapter(c.chapter.name)) c.chapter.path};
+    // Chapters of a local novel found again under a new path (a renamed file, a rebuilt book):
+    // their progress and saved copies follow them, and they are not new chapters.
+    final remap = pluginId == localPluginId ? (local?.takeRemapped(path) ?? const <String, String>{}) : const <String, String>{};
+    if (remap.isNotEmpty && existing != null) {
+      await db.libraryDao.remapChapterPaths(existing.id, remap);
+      oldPaths.addAll(remap.values);
+      onLog?.call('Kept the progress of ${remap.length} chapters of ${existing.name} that moved inside their files');
+    }
     final id = await db.libraryDao.upsertNovel(NovelInput(
       pluginId: pluginId,
       path: path,

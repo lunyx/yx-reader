@@ -231,6 +231,29 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
         await setRead(novelId, before, read: true);
       });
 
+  /// Moves what is kept per chapter (reading state, bookmarks, saved copies and
+  /// their images, Updates entries) from old chapter paths to new ones, for
+  /// chapters that are the same but were renamed by their source. A target
+  /// that already has its own entry is left alone and the old one stays.
+  /// Returns how many chapters had reading state moved.
+  Future<int> remapChapterPaths(String novelId, Map<String, String> oldToNew) => transaction(() async {
+        var moved = 0;
+        for (final MapEntry(key: from, value: to) in oldToNew.entries) {
+          if (from == to) continue;
+          final args = [Variable.withString(to), Variable.withString(novelId), Variable.withString(from)];
+          moved += await customUpdate(
+            'UPDATE OR IGNORE chapter_state SET chapter_path = ?, updated_at = ${db.nowMs()} WHERE novel_id = ? AND chapter_path = ?',
+            variables: args,
+            updates: {chapterState},
+          );
+          for (final table in const ['download', 'chapter_image', 'update_log']) {
+            await customUpdate('UPDATE OR IGNORE $table SET chapter_path = ? WHERE novel_id = ? AND chapter_path = ?',
+                variables: args, updates: {db.download, db.chapterImage, db.updateLog});
+          }
+        }
+        return moved;
+      });
+
   /// Saves where the user is in a chapter and stamps it as the latest read.
   /// [read] marks it read (sticky: never unmarks).
   Future<void> savePosition(String novelId, String path, TextAnchor anchor, {bool read = false}) =>

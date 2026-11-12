@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/core/services.dart';
+import 'package:yx_reader/local/epub.dart' show EpubSummary;
 import 'package:yx_reader/local/folder_access.dart';
 import 'package:yx_reader/local/local_source.dart';
 import 'package:yx_reader/settings/app_settings.dart';
@@ -208,6 +209,44 @@ void serviceTests() {
     expect(utf8.decode(gzip.decode(file.readAsBytesSync())), contains('revised and longer'), reason: 'with the new text');
   });
 
+  test("progress and saved chapters follow a renamed file; nothing is counted as a new chapter", () async {
+    final id = await services.novels.openNovel(localPluginId, 'Overlord');
+    await services.db.libraryDao.setInLibrary(id, true);
+    final novel = (await services.db.libraryDao.novelById(id))!;
+    final before = [for (final c in await services.db.libraryDao.watchChapters(id).first) c.chapter.path];
+    await services.db.libraryDao.setRead(id, [before[0]], read: true);
+    await services.db.libraryDao.setBookmark(id, before[1], bookmarked: true);
+    await services.novels.downloadChapter(novel, before[0]);
+
+    File('${root.path}/Overlord/Vol 1.epub').renameSync('${root.path}/Overlord/Volume One.epub');
+    final result = await services.novels.refreshAndCount(localPluginId, 'Overlord');
+    expect(result.newChapters, 0, reason: 'the same chapters, found again');
+    final after = await services.db.libraryDao.watchChapters(id).first;
+    expect(after.map((c) => c.chapter.section), ['Vol 2', 'Vol 2', 'Volume One', 'Volume One'], reason: 'natural order of the file names');
+    final one = after.where((c) => c.chapter.section == 'Volume One').toList();
+    expect((one[0].read, one[0].downloaded, one[1].bookmarked), (true, true, true), reason: 'read mark, saved copy and bookmark moved');
+    expect(await services.novels.chapterHtml(novel, one[0].chapter.path), contains('One first'));
+    expect((await services.db.updatesDao.watchUpdates().first), isEmpty);
+  });
+
+  test('progress follows chapters of a rebuilt book; its saved copies are dropped (the text may differ)', () async {
+    final id = await services.novels.openNovel(localPluginId, 'Overlord');
+    final novel = (await services.db.libraryDao.novelById(id))!;
+    final before = [for (final c in await services.db.libraryDao.watchChapters(id).first) c.chapter.path];
+    await services.db.libraryDao.setRead(id, [before[1]], read: true);
+    await services.novels.downloadChapter(novel, before[1]);
+    File('${root.path}/Overlord/Vol 1.epub').writeAsBytesSync(buildEpub(
+      docs: [Doc('new0.xhtml', '<p>One first, reflowed</p>'), Doc('new1.xhtml', '<p>One second, reflowed</p>')],
+      toc: tocOf([('One A', 'new0.xhtml'), ('One B', 'new1.xhtml')]),
+    ));
+    await services.novels.refreshNovel(localPluginId, 'Overlord');
+    final after = await services.db.libraryDao.watchChapters(id).first;
+    expect(after[1].chapter.path, 'Overlord/Vol 1.epub|OEBPS/new1.xhtml');
+    expect(after[1].read, isTrue, reason: 'matched by title: One B');
+    expect(after[1].downloaded, isFalse, reason: 'the old text is dropped');
+    expect(await services.novels.chapterHtml(novel, after[1].chapter.path), contains('reflowed'));
+  });
+
   test('a downloaded local chapter is read from the app, not the file', () async {
     final id = await services.novels.openNovel(localPluginId, 'Overlord');
     final novel = (await services.db.libraryDao.novelById(id))!;
@@ -319,6 +358,63 @@ void scanTests() {
     expect((await store.volumes('N')).firstWhere((v) => v.fileName == 'Vol 2.epub').missing, isFalse);
     expect(await source.parseChapter(localPluginId, novel.chapters[1].path), contains('Two'));
     expect(source.takeChanged('N'), isEmpty, reason: 'same content: not a change');
+  });
+
+  test('a renamed file is the same volume: listed once, with its chapters mapped to the new name, and not a change', () async {
+    final f = vol('Vol 1.epub', ['A', 'B']);
+    await source.parseNovel(localPluginId, 'N');
+    f.renameSync('${root.path}/N/Volume One.epub');
+    final novel = await source.parseNovel(localPluginId, 'N');
+    expect(novel.chapters.map((c) => (c.page, c.name)), [('Volume One', 'A'), ('Volume One', 'B')], reason: 'not twice, not as a missing volume');
+    expect((await store.volumes('N')).map((v) => v.fileName), ['Volume One.epub'], reason: 'the old entry is gone');
+    expect(source.takeRemapped('N'), {
+      'N/Vol 1.epub|OEBPS/c0.xhtml': 'N/Volume One.epub|OEBPS/c0.xhtml',
+      'N/Vol 1.epub|OEBPS/c1.xhtml': 'N/Volume One.epub|OEBPS/c1.xhtml',
+    });
+    expect(source.takeChanged('N'), isEmpty);
+  });
+
+  test('a copy under another name while the original is still there is just another volume', () async {
+    final f = vol('Vol 1.epub', ['A']);
+    await source.parseNovel(localPluginId, 'N');
+    f.copySync('${root.path}/N/Vol 1 copy.epub');
+    final novel = await source.parseNovel(localPluginId, 'N');
+    expect(novel.chapters.map((c) => c.page).toSet(), {'Vol 1', 'Vol 1 copy'});
+    expect(source.takeRemapped('N'), isEmpty);
+  });
+
+  test('a book rebuilt with other internal names: its chapters are matched by title, else by position', () async {
+    vol('Vol 1.epub', ['Prologue', 'Chapter 1', 'Chapter 2']);
+    await source.parseNovel(localPluginId, 'N');
+    File('${root.path}/N/Vol 1.epub').writeAsBytesSync(buildEpub(
+      docs: [for (var i = 0; i < 3; i++) Doc('part$i.xhtml', '<p>text $i</p>')],
+      toc: tocOf([('Prologue', 'part0.xhtml'), ('Chapter 1', 'part1.xhtml'), ('Chapter 2', 'part2.xhtml')]),
+    ));
+    await source.parseNovel(localPluginId, 'N');
+    expect(source.takeRemapped('N'), {
+      'N/Vol 1.epub|OEBPS/c0.xhtml': 'N/Vol 1.epub|OEBPS/part0.xhtml',
+      'N/Vol 1.epub|OEBPS/c1.xhtml': 'N/Vol 1.epub|OEBPS/part1.xhtml',
+      'N/Vol 1.epub|OEBPS/c2.xhtml': 'N/Vol 1.epub|OEBPS/part2.xhtml',
+    });
+    expect(source.takeChanged('N'), {'Vol 1.epub'});
+
+    File('${root.path}/N/Vol 1.epub').writeAsBytesSync(buildEpub(
+      docs: [for (var i = 0; i < 3; i++) Doc('q$i.xhtml', '<p>again $i</p>')],
+      toc: tocOf([('Prologue', 'q0.xhtml'), ('Ch. 1', 'q1.xhtml'), ('Ch. 2', 'q2.xhtml')]), // retitled
+    ));
+    await source.parseNovel(localPluginId, 'N');
+    expect(source.takeRemapped('N').values.map((v) => v.split('|').last), ['OEBPS/q0.xhtml', 'OEBPS/q1.xhtml', 'OEBPS/q2.xhtml'], reason: 'the retitled ones paired by position');
+  });
+
+  test('chapter matching: repeated titles pair up in order; different counts without matching titles are not guessed', () {
+    EpubSummary book(List<(String, String)> ch) =>
+        EpubSummary(creators: const [], seriesIndex: null, coverPath: null, chapters: [for (final (t, k) in ch) (title: t, key: k)]);
+    expect(
+      LocalSource.chapterKeyMapping(book([('Intermission', 'a'), ('Intermission', 'b'), ('End', 'c')]), book([('Intermission', 'x'), ('Intermission', 'y'), ('End', 'z')])),
+      {'a': 'x', 'b': 'y', 'c': 'z'},
+    );
+    expect(LocalSource.chapterKeyMapping(book([('One', 'a'), ('Two', 'b')]), book([('Uno', 'x'), ('Dos', 'y'), ('Tres', 'z')])), isEmpty, reason: '2 lost, 3 new: no safe guess');
+    expect(LocalSource.chapterKeyMapping(book([('One', 'a'), ('Two', 'b')]), book([('One', 'a'), ('Two', 'b')])), isEmpty, reason: 'nothing moved');
   });
 
   test('a folder with every file gone still lists its chapters', () async {

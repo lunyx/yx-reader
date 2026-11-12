@@ -86,6 +86,7 @@ abstract interface class LocalVolumeStore {
   Future<List<StoredVolume>> volumes(String novelFolder);
   Future<void> save(String novelFolder, StoredVolume volume);
   Future<void> setMissing(String novelFolder, Iterable<String> fileNames, {required bool missing});
+  Future<void> delete(String novelFolder, String fileName);
 }
 
 /// Kept in memory only (tests, or before a database is attached).
@@ -95,6 +96,8 @@ class MemoryLocalVolumeStore implements LocalVolumeStore {
   Future<List<StoredVolume>> volumes(String novelFolder) async => [...?_rows[novelFolder]?.values];
   @override
   Future<void> save(String novelFolder, StoredVolume volume) async => (_rows[novelFolder] ??= {})[volume.fileName] = volume;
+  @override
+  Future<void> delete(String novelFolder, String fileName) async => _rows[novelFolder]?.remove(fileName);
   @override
   Future<void> setMissing(String novelFolder, Iterable<String> fileNames, {required bool missing}) async {
     for (final n in fileNames) {
@@ -124,6 +127,9 @@ class DbLocalVolumeStore implements LocalVolumeStore {
   @override
   Future<void> save(String novelFolder, StoredVolume v) => db.sourcesDao.saveLocalVolume(LocalVolumeRow(
       novelFolder: novelFolder, fileName: v.fileName, size: v.size, modifiedMs: v.modifiedMs, sha256: v.sha256, book: jsonEncode(v.book), missing: v.missing));
+
+  @override
+  Future<void> delete(String novelFolder, String fileName) => db.sourcesDao.deleteLocalVolume(novelFolder, fileName);
 
   @override
   Future<void> setMissing(String novelFolder, Iterable<String> fileNames, {required bool missing}) =>
@@ -205,6 +211,43 @@ class LocalSource implements SourceCalls {
   /// again), for a novel's folder. The app drops their saved chapters.
   Set<String> takeChanged(String novelFolder) => _changed.remove(novelFolder) ?? {};
 
+  final _remapped = <String, Map<String, String>>{};
+
+  /// Chapters found again under a new path since the last call (a renamed
+  /// file, or a book rebuilt with other internal names): old path to new, for
+  /// a novel's folder. The app moves reading progress and saved copies across.
+  Map<String, String> takeRemapped(String novelFolder) => _remapped.remove(novelFolder) ?? {};
+
+  static String _norm(String title) => title.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+
+  /// For a book that was read again: which of its new chapters are the ones
+  /// whose key vanished. By identical title first (in order, so repeated titles
+  /// pair up), then, if the same number are left on both sides, by position.
+  static Map<String, String> chapterKeyMapping(EpubSummary old, EpubSummary current) {
+    final oldKeys = {for (final c in old.chapters) c.key}, newKeys = {for (final c in current.chapters) c.key};
+    final lost = [for (final c in old.chapters) if (!newKeys.contains(c.key)) c];
+    final fresh = [for (final c in current.chapters) if (!oldKeys.contains(c.key)) c];
+    final taken = <int>{};
+    final map = <String, String>{};
+    final unmatched = <({String title, String key})>[];
+    for (final o in lost) {
+      final at = fresh.indexWhere((f) => !taken.contains(fresh.indexOf(f)) && _norm(f.title) == _norm(o.title));
+      if (at < 0) {
+        unmatched.add(o);
+      } else {
+        taken.add(at);
+        map[o.key] = fresh[at].key;
+      }
+    }
+    final rest = [for (var i = 0; i < fresh.length; i++) if (!taken.contains(i)) fresh[i]];
+    if (unmatched.isNotEmpty && unmatched.length == rest.length) {
+      for (var i = 0; i < rest.length; i++) {
+        map[unmatched[i].key] = rest[i].key;
+      }
+    }
+    return map;
+  }
+
   /// Whether the file looks as it did when it was last read: size and modified
   /// time, the ones the folder gave. With neither, nothing can be compared.
   static bool _looksSame(StoredVolume s, FolderEntry f) {
@@ -264,7 +307,12 @@ class LocalSource implements SourceCalls {
           fileName: file.name, size: size, modifiedMs: file.modified?.millisecondsSinceEpoch, sha256: hash, book: book.toJson());
       await _store.save(novelFolder, row);
       _remember(_cacheKey(file), book);
-      if (stored != null) (_changed[novelFolder] ??= {}).add(file.name);
+      if (stored != null) {
+        (_changed[novelFolder] ??= {}).add(file.name);
+        // Chapters whose place in the file changed are still the same chapters: keep their progress.
+        final moved = chapterKeyMapping(EpubBook.summaryOf(stored.book), EpubBook.summaryOf(row.book));
+        (_remapped[novelFolder] ??= {}).addAll({for (final e in moved.entries) '$novelFolder/${file.name}$_separator${e.key}': '$novelFolder/${file.name}$_separator${e.value}'});
+      }
       return row;
     } on Object {
       // A file that can't be read now (half copied, damaged) keeps what was known of it.
@@ -299,6 +347,19 @@ class LocalSource implements SourceCalls {
     // A file that has gone keeps its chapters, and your place in them.
     final present = {for (final f in files) f.name};
     final gone = [for (final v in stored.values) if (!present.contains(v.fileName)) v];
+    // ... unless it was only renamed: a new file with the same content is that volume.
+    for (final v in [...volumes]) {
+      if (stored.containsKey(v.name)) continue; // not new
+      final old = gone.where((g) => g.sha256 == v.row.sha256).firstOrNull;
+      if (old == null) continue;
+      gone.remove(old);
+      await _store.delete(novelPath, old.fileName);
+      final keys = {for (final c in v.info.chapters) c.key};
+      (_remapped[novelPath] ??= {}).addAll({
+        for (final c in EpubBook.summaryOf(old.book).chapters)
+          if (keys.contains(c.key)) '$novelPath/${old.fileName}$_separator${c.key}': '$novelPath/${v.name}$_separator${c.key}',
+      });
+    }
     final newlyGone = [for (final v in gone) if (!v.missing) v.fileName];
     if (newlyGone.isNotEmpty) await _store.setMissing(novelPath, newlyGone, missing: true);
     for (final v in gone) {

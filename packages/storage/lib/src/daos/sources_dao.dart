@@ -93,6 +93,9 @@ class SourcesDao extends DatabaseAccessor<AppDatabase> with _$SourcesDaoMixin {
 
   Future<void> saveLocalVolume(LocalVolumeRow row) => into(localVolume).insertOnConflictUpdate(row);
 
+  Future<void> deleteLocalVolume(String novelFolder, String fileName) =>
+      (delete(localVolume)..where((v) => v.novelFolder.equals(novelFolder) & v.fileName.equals(fileName))).go();
+
   /// Marks volumes missing (their file is gone) or present again; the rows stay.
   Future<void> setLocalVolumesMissing(String novelFolder, Iterable<String> fileNames, {required bool missing}) =>
       (update(localVolume)..where((v) => v.novelFolder.equals(novelFolder) & v.fileName.isIn(fileNames)))

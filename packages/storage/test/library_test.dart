@@ -4,6 +4,7 @@ import 'package:test/test.dart';
 import 'support.dart';
 
 void main() {
+  group('re-keying chapters', remapTests);
   late TestEnv env;
   late LibraryDao lib;
   setUp(() {
@@ -265,3 +266,37 @@ void main() {
 }
 
 Future<void> pumpEvents() => Future<void>.delayed(const Duration(milliseconds: 50));
+
+void remapTests() {
+  late TestEnv env;
+  setUp(() => env = setUpDb());
+
+  test('remapChapterPaths moves state, bookmarks, saved copies, their images and Updates entries; a taken target is left alone', () async {
+    final lib = env.db.libraryDao;
+    final d = env.db.downloadsDao;
+    final id = await lib.upsertNovel(novelInput('/n'));
+    await lib.replaceChapters(id, chapters(3));
+    await lib.setRead(id, ['/old/1'], read: true);
+    await lib.setBookmark(id, '/old/1', bookmarked: true);
+    await lib.savePosition(id, '/old/2', const TextAnchor(offset: 5, length: 9, prefix: 'a', suffix: 'b'));
+    await lib.setRead(id, ['/new/3'], read: true); // the target of the third already has its own state
+    await lib.setRead(id, ['/old/3'], read: true);
+    await d.recordDownload(novelId: id, chapterPath: '/old/1', filePath: 'f1', sizeBytes: 10, origin: DownloadOrigin.manual);
+    await d.recordImage('img', 5);
+    await d.linkImages(id, '/old/1', ['img']);
+    await env.db.updatesDao.record(id, ['/old/1']);
+
+    final moved = await lib.remapChapterPaths(id, {'/old/1': '/new/1', '/old/2': '/new/2', '/old/3': '/new/3', '/same': '/same'});
+    expect(moved, 2, reason: '/old/3 stayed: its target was taken');
+    final s1 = (await lib.stateOf(id, '/new/1'))!;
+    expect((s1.read, s1.bookmark), (true, true));
+    expect(await lib.stateOf(id, '/old/1'), isNull);
+    expect((await lib.stateOf(id, '/new/2'))!.posOffset, 5, reason: 'the reading position moved');
+    expect(await lib.stateOf(id, '/old/3'), isNotNull, reason: 'kept, as before');
+    expect((await d.downloadOf(id, '/new/1'))!.filePath, 'f1');
+    expect(await d.downloadOf(id, '/old/1'), isNull);
+    await d.removeDownloads(id, ['/new/1']);
+    expect((await d.unlinkedImages()).map((r) => r.key), ['img'], reason: 'the image link followed the chapter');
+    expect((await env.db.updatesDao.watchUpdates().first).isEmpty, isTrue, reason: 'only chapters in the list show; the entry moved with the path');
+  });
+}
