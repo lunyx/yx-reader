@@ -66,12 +66,15 @@ Decided with the user, Nov 11 2026, done first as its own step (nothing is synce
 
 ## Seeing the original files
 
-(User, Nov 11 2026; replaces the earlier idea of handing files to other apps, so no `docman` or `url_launcher`.) Both live inside the app, in the places where an online source has "Open in browser":
+(User, Nov 11 2026; replaces the earlier idea of handing files to other apps, so no `docman` or `url_launcher`.) Two different screens, each where an online source has "Open in browser":
 
-- **Novel ⋮ menu > Files:** a read-only file navigator, the local counterpart of the in-app web view. It starts in the novel's folder and lists everything in it, including files that have nothing to do with the novel (covers, notes, other formats). You move between directories (down into subfolders, back up as far as the Local folder, never above it) and see each file's name, size and modified date. Files are not opened from here. It also shows what the chapter list can't, such as a volume file that is missing or has changed.
-- **Chapter long-press menu > View original:** opens the EPUB that chapter is in, in the in-app WebView, at the chapter's own document. The app reads the document from the zip and puts its stylesheet and images inline, so it shows the publisher's formatting and illustrations (also a way to see illustrations before inline images exist). Previous and next buttons move through the book's reading order from there. A chapter's path already holds the volume's file name and its place in the file, so the file is found by listing its folder.
+- **The Local source's web view (Browse > Local):** where an online source's list screen opens the site in the in-app web view, Local opens a read-only **file navigator** at the Local folder. It lists everything in the folders, including files that have nothing to do with any novel (covers, notes, other formats). You move down into subfolders and back up as far as the Local folder, never above it, and see each file's name, size and modified date. Files are not opened from here. It also shows what the chapter list can't, such as a volume file that is missing or has changed.
+- **A novel's ⋮ menu > View original:** replaces "Open in browser". It opens the EPUB of the volume (section) selected on the novel screen in the in-app WebView, at the start of the book.
+- **A chapter's long-press menu > View original:** opens the EPUB that chapter is in, in the in-app WebView, at the chapter's own document.
 
-Neither is built yet; both come after EPUB reading.
+In both "View original" cases the app reads the documents from the zip and puts their stylesheets and images inline, so the WebView shows the publisher's formatting and illustrations (also a way to see illustrations before inline images exist). Previous and next buttons move through the book's reading order. A chapter's path already holds the volume's file name and its place in the file, so the file is found by listing its folder.
+
+None of this is built yet; it comes after EPUB reading.
 
 ## Where it is set up
 
