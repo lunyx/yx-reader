@@ -4664,6 +4664,419 @@ class DownloadCompanion extends UpdateCompanion<DownloadRow> {
   }
 }
 
+class $SavedImageTable extends SavedImage
+    with TableInfo<$SavedImageTable, SavedImageRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SavedImageTable(this.attachedDatabase, [this._alias]);
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumn<int> sizeBytes = GeneratedColumn<int>(
+    'size_bytes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [key, sizeBytes];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'saved_image';
+  @override
+  Set<GeneratedColumn> get $primaryKey => {key};
+  @override
+  SavedImageRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SavedImageRow(
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      sizeBytes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}size_bytes'],
+      )!,
+    );
+  }
+
+  @override
+  $SavedImageTable createAlias(String alias) {
+    return $SavedImageTable(attachedDatabase, alias);
+  }
+}
+
+class SavedImageRow extends DataClass implements Insertable<SavedImageRow> {
+  final String key;
+  final int sizeBytes;
+  const SavedImageRow({required this.key, required this.sizeBytes});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['key'] = Variable<String>(key);
+    map['size_bytes'] = Variable<int>(sizeBytes);
+    return map;
+  }
+
+  SavedImageCompanion toCompanion(bool nullToAbsent) {
+    return SavedImageCompanion(key: Value(key), sizeBytes: Value(sizeBytes));
+  }
+
+  factory SavedImageRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SavedImageRow(
+      key: serializer.fromJson<String>(json['key']),
+      sizeBytes: serializer.fromJson<int>(json['sizeBytes']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'key': serializer.toJson<String>(key),
+      'sizeBytes': serializer.toJson<int>(sizeBytes),
+    };
+  }
+
+  SavedImageRow copyWith({String? key, int? sizeBytes}) => SavedImageRow(
+    key: key ?? this.key,
+    sizeBytes: sizeBytes ?? this.sizeBytes,
+  );
+  SavedImageRow copyWithCompanion(SavedImageCompanion data) {
+    return SavedImageRow(
+      key: data.key.present ? data.key.value : this.key,
+      sizeBytes: data.sizeBytes.present ? data.sizeBytes.value : this.sizeBytes,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SavedImageRow(')
+          ..write('key: $key, ')
+          ..write('sizeBytes: $sizeBytes')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(key, sizeBytes);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SavedImageRow &&
+          other.key == this.key &&
+          other.sizeBytes == this.sizeBytes);
+}
+
+class SavedImageCompanion extends UpdateCompanion<SavedImageRow> {
+  final Value<String> key;
+  final Value<int> sizeBytes;
+  final Value<int> rowid;
+  const SavedImageCompanion({
+    this.key = const Value.absent(),
+    this.sizeBytes = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SavedImageCompanion.insert({
+    required String key,
+    required int sizeBytes,
+    this.rowid = const Value.absent(),
+  }) : key = Value(key),
+       sizeBytes = Value(sizeBytes);
+  static Insertable<SavedImageRow> custom({
+    Expression<String>? key,
+    Expression<int>? sizeBytes,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (key != null) 'key': key,
+      if (sizeBytes != null) 'size_bytes': sizeBytes,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SavedImageCompanion copyWith({
+    Value<String>? key,
+    Value<int>? sizeBytes,
+    Value<int>? rowid,
+  }) {
+    return SavedImageCompanion(
+      key: key ?? this.key,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (sizeBytes.present) {
+      map['size_bytes'] = Variable<int>(sizeBytes.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SavedImageCompanion(')
+          ..write('key: $key, ')
+          ..write('sizeBytes: $sizeBytes, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ChapterImageTable extends ChapterImage
+    with TableInfo<$ChapterImageTable, ChapterImageRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ChapterImageTable(this.attachedDatabase, [this._alias]);
+  @override
+  late final GeneratedColumn<String> novelId = GeneratedColumn<String>(
+    'novel_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES novel (id) ON DELETE CASCADE',
+    ),
+  );
+  @override
+  late final GeneratedColumn<String> chapterPath = GeneratedColumn<String>(
+    'chapter_path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumn<String> imageKey = GeneratedColumn<String>(
+    'image_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [novelId, chapterPath, imageKey];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'chapter_image';
+  @override
+  Set<GeneratedColumn> get $primaryKey => {novelId, chapterPath, imageKey};
+  @override
+  ChapterImageRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ChapterImageRow(
+      novelId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}novel_id'],
+      )!,
+      chapterPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}chapter_path'],
+      )!,
+      imageKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}image_key'],
+      )!,
+    );
+  }
+
+  @override
+  $ChapterImageTable createAlias(String alias) {
+    return $ChapterImageTable(attachedDatabase, alias);
+  }
+}
+
+class ChapterImageRow extends DataClass implements Insertable<ChapterImageRow> {
+  final String novelId;
+  final String chapterPath;
+  final String imageKey;
+  const ChapterImageRow({
+    required this.novelId,
+    required this.chapterPath,
+    required this.imageKey,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['novel_id'] = Variable<String>(novelId);
+    map['chapter_path'] = Variable<String>(chapterPath);
+    map['image_key'] = Variable<String>(imageKey);
+    return map;
+  }
+
+  ChapterImageCompanion toCompanion(bool nullToAbsent) {
+    return ChapterImageCompanion(
+      novelId: Value(novelId),
+      chapterPath: Value(chapterPath),
+      imageKey: Value(imageKey),
+    );
+  }
+
+  factory ChapterImageRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ChapterImageRow(
+      novelId: serializer.fromJson<String>(json['novelId']),
+      chapterPath: serializer.fromJson<String>(json['chapterPath']),
+      imageKey: serializer.fromJson<String>(json['imageKey']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'novelId': serializer.toJson<String>(novelId),
+      'chapterPath': serializer.toJson<String>(chapterPath),
+      'imageKey': serializer.toJson<String>(imageKey),
+    };
+  }
+
+  ChapterImageRow copyWith({
+    String? novelId,
+    String? chapterPath,
+    String? imageKey,
+  }) => ChapterImageRow(
+    novelId: novelId ?? this.novelId,
+    chapterPath: chapterPath ?? this.chapterPath,
+    imageKey: imageKey ?? this.imageKey,
+  );
+  ChapterImageRow copyWithCompanion(ChapterImageCompanion data) {
+    return ChapterImageRow(
+      novelId: data.novelId.present ? data.novelId.value : this.novelId,
+      chapterPath: data.chapterPath.present
+          ? data.chapterPath.value
+          : this.chapterPath,
+      imageKey: data.imageKey.present ? data.imageKey.value : this.imageKey,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ChapterImageRow(')
+          ..write('novelId: $novelId, ')
+          ..write('chapterPath: $chapterPath, ')
+          ..write('imageKey: $imageKey')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(novelId, chapterPath, imageKey);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ChapterImageRow &&
+          other.novelId == this.novelId &&
+          other.chapterPath == this.chapterPath &&
+          other.imageKey == this.imageKey);
+}
+
+class ChapterImageCompanion extends UpdateCompanion<ChapterImageRow> {
+  final Value<String> novelId;
+  final Value<String> chapterPath;
+  final Value<String> imageKey;
+  final Value<int> rowid;
+  const ChapterImageCompanion({
+    this.novelId = const Value.absent(),
+    this.chapterPath = const Value.absent(),
+    this.imageKey = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ChapterImageCompanion.insert({
+    required String novelId,
+    required String chapterPath,
+    required String imageKey,
+    this.rowid = const Value.absent(),
+  }) : novelId = Value(novelId),
+       chapterPath = Value(chapterPath),
+       imageKey = Value(imageKey);
+  static Insertable<ChapterImageRow> custom({
+    Expression<String>? novelId,
+    Expression<String>? chapterPath,
+    Expression<String>? imageKey,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (novelId != null) 'novel_id': novelId,
+      if (chapterPath != null) 'chapter_path': chapterPath,
+      if (imageKey != null) 'image_key': imageKey,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ChapterImageCompanion copyWith({
+    Value<String>? novelId,
+    Value<String>? chapterPath,
+    Value<String>? imageKey,
+    Value<int>? rowid,
+  }) {
+    return ChapterImageCompanion(
+      novelId: novelId ?? this.novelId,
+      chapterPath: chapterPath ?? this.chapterPath,
+      imageKey: imageKey ?? this.imageKey,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (novelId.present) {
+      map['novel_id'] = Variable<String>(novelId.value);
+    }
+    if (chapterPath.present) {
+      map['chapter_path'] = Variable<String>(chapterPath.value);
+    }
+    if (imageKey.present) {
+      map['image_key'] = Variable<String>(imageKey.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ChapterImageCompanion(')
+          ..write('novelId: $novelId, ')
+          ..write('chapterPath: $chapterPath, ')
+          ..write('imageKey: $imageKey, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $UpdateLogTable extends UpdateLog
     with TableInfo<$UpdateLogTable, UpdateLogRow> {
   @override
@@ -6035,6 +6448,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SettingTable setting = $SettingTable(this);
   late final $ChapterTable chapter = $ChapterTable(this);
   late final $DownloadTable download = $DownloadTable(this);
+  late final $SavedImageTable savedImage = $SavedImageTable(this);
+  late final $ChapterImageTable chapterImage = $ChapterImageTable(this);
   late final $UpdateLogTable updateLog = $UpdateLogTable(this);
   late final $ChapterListFetchTable chapterListFetch = $ChapterListFetchTable(
     this,
@@ -6097,6 +6512,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     setting,
     chapter,
     download,
+    savedImage,
+    chapterImage,
     updateLog,
     chapterListFetch,
     pluginStorage,
@@ -6153,6 +6570,13 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('download', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'novel',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('chapter_image', kind: UpdateKind.delete)],
     ),
     WritePropagation(
       on: TableUpdateQuery.onTableName(
@@ -6308,6 +6732,24 @@ final class $$NovelTableReferences
     ).filter((f) => f.novelId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_downloadRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$ChapterImageTable, List<ChapterImageRow>>
+  _chapterImageRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.chapterImage,
+    aliasName: 'novel__id__chapter_image__novel_id',
+  );
+
+  $$ChapterImageTableProcessedTableManager get chapterImageRefs {
+    final manager = $$ChapterImageTableTableManager(
+      $_db,
+      $_db.chapterImage,
+    ).filter((f) => f.novelId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_chapterImageRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -6577,6 +7019,31 @@ class $$NovelTableFilterComposer extends Composer<_$AppDatabase, $NovelTable> {
           }) => $$DownloadTableFilterComposer(
             $db: $db,
             $table: $db.download,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> chapterImageRefs(
+    Expression<bool> Function($$ChapterImageTableFilterComposer f) f,
+  ) {
+    final $$ChapterImageTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.chapterImage,
+      getReferencedColumn: (t) => t.novelId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ChapterImageTableFilterComposer(
+            $db: $db,
+            $table: $db.chapterImage,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -6939,6 +7406,31 @@ class $$NovelTableAnnotationComposer
     return f(composer);
   }
 
+  Expression<T> chapterImageRefs<T extends Object>(
+    Expression<T> Function($$ChapterImageTableAnnotationComposer a) f,
+  ) {
+    final $$ChapterImageTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.chapterImage,
+      getReferencedColumn: (t) => t.novelId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ChapterImageTableAnnotationComposer(
+            $db: $db,
+            $table: $db.chapterImage,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
   Expression<T> updateLogRefs<T extends Object>(
     Expression<T> Function($$UpdateLogTableAnnotationComposer a) f,
   ) {
@@ -7009,6 +7501,7 @@ class $$NovelTableTableManager
             bool novelCategoryRefs,
             bool chapterRefs,
             bool downloadRefs,
+            bool chapterImageRefs,
             bool updateLogRefs,
             bool chapterListFetchRefs,
           })
@@ -7127,6 +7620,7 @@ class $$NovelTableTableManager
                 novelCategoryRefs = false,
                 chapterRefs = false,
                 downloadRefs = false,
+                chapterImageRefs = false,
                 updateLogRefs = false,
                 chapterListFetchRefs = false,
               }) {
@@ -7138,6 +7632,7 @@ class $$NovelTableTableManager
                     if (novelCategoryRefs) db.novelCategory,
                     if (chapterRefs) db.chapter,
                     if (downloadRefs) db.download,
+                    if (chapterImageRefs) db.chapterImage,
                     if (updateLogRefs) db.updateLog,
                     if (chapterListFetchRefs) db.chapterListFetch,
                   ],
@@ -7240,6 +7735,26 @@ class $$NovelTableTableManager
                           referencedColumn: 'novel_id',
                           typedResults: items,
                         ),
+                      if (chapterImageRefs)
+                        await $_getPrefetchedDataByColumns<
+                          NovelRow,
+                          $NovelTable,
+                          ChapterImageRow,
+                          $ChapterImageTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$NovelTableReferences
+                              ._chapterImageRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$NovelTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).chapterImageRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'novel_id',
+                          typedResults: items,
+                        ),
                       if (updateLogRefs)
                         await $_getPrefetchedDataByColumns<
                           NovelRow,
@@ -7306,6 +7821,7 @@ typedef $$NovelTableProcessedTableManager =
         bool novelCategoryRefs,
         bool chapterRefs,
         bool downloadRefs,
+        bool chapterImageRefs,
         bool updateLogRefs,
         bool chapterListFetchRefs,
       })
@@ -10318,6 +10834,439 @@ typedef $$DownloadTableProcessedTableManager =
       DownloadRow,
       PrefetchHooks Function({bool novelId})
     >;
+typedef $$SavedImageTableCreateCompanionBuilder =
+    SavedImageCompanion Function({
+      required String key,
+      required int sizeBytes,
+      Value<int> rowid,
+    });
+typedef $$SavedImageTableUpdateCompanionBuilder =
+    SavedImageCompanion Function({
+      Value<String> key,
+      Value<int> sizeBytes,
+      Value<int> rowid,
+    });
+
+class $$SavedImageTableFilterComposer
+    extends Composer<_$AppDatabase, $SavedImageTable> {
+  $$SavedImageTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sizeBytes => $composableBuilder(
+    column: $table.sizeBytes,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SavedImageTableOrderingComposer
+    extends Composer<_$AppDatabase, $SavedImageTable> {
+  $$SavedImageTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sizeBytes => $composableBuilder(
+    column: $table.sizeBytes,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SavedImageTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SavedImageTable> {
+  $$SavedImageTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<int> get sizeBytes =>
+      $composableBuilder(column: $table.sizeBytes, builder: (column) => column);
+}
+
+class $$SavedImageTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SavedImageTable,
+          SavedImageRow,
+          $$SavedImageTableFilterComposer,
+          $$SavedImageTableOrderingComposer,
+          $$SavedImageTableAnnotationComposer,
+          $$SavedImageTableCreateCompanionBuilder,
+          $$SavedImageTableUpdateCompanionBuilder,
+          (
+            SavedImageRow,
+            BaseReferences<_$AppDatabase, $SavedImageTable, SavedImageRow>,
+          ),
+          SavedImageRow,
+          PrefetchHooks Function()
+        > {
+  $$SavedImageTableTableManager(_$AppDatabase db, $SavedImageTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SavedImageTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SavedImageTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SavedImageTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> key = const Value.absent(),
+                Value<int> sizeBytes = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SavedImageCompanion(
+                key: key,
+                sizeBytes: sizeBytes,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String key,
+                required int sizeBytes,
+                Value<int> rowid = const Value.absent(),
+              }) => SavedImageCompanion.insert(
+                key: key,
+                sizeBytes: sizeBytes,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SavedImageTable, SavedImageRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $SavedImageTable,
+                    SavedImageRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SavedImageTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SavedImageTable,
+      SavedImageRow,
+      $$SavedImageTableFilterComposer,
+      $$SavedImageTableOrderingComposer,
+      $$SavedImageTableAnnotationComposer,
+      $$SavedImageTableCreateCompanionBuilder,
+      $$SavedImageTableUpdateCompanionBuilder,
+      (
+        SavedImageRow,
+        BaseReferences<_$AppDatabase, $SavedImageTable, SavedImageRow>,
+      ),
+      SavedImageRow,
+      PrefetchHooks Function()
+    >;
+typedef $$ChapterImageTableCreateCompanionBuilder =
+    ChapterImageCompanion Function({
+      required String novelId,
+      required String chapterPath,
+      required String imageKey,
+      Value<int> rowid,
+    });
+typedef $$ChapterImageTableUpdateCompanionBuilder =
+    ChapterImageCompanion Function({
+      Value<String> novelId,
+      Value<String> chapterPath,
+      Value<String> imageKey,
+      Value<int> rowid,
+    });
+
+final class $$ChapterImageTableReferences
+    extends BaseReferences<_$AppDatabase, $ChapterImageTable, ChapterImageRow> {
+  $$ChapterImageTableReferences(super.$_db, super.$_table, super.$_typedResult);
+
+  static $NovelTable _novelIdTable(_$AppDatabase db) =>
+      db.novel.createAlias('chapter_image__novel_id__novel__id');
+
+  $$NovelTableProcessedTableManager get novelId {
+    final $_column = $_itemColumn<String>('novel_id')!;
+
+    final manager = $$NovelTableTableManager(
+      $_db,
+      $_db.novel,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_novelIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$ChapterImageTableFilterComposer
+    extends Composer<_$AppDatabase, $ChapterImageTable> {
+  $$ChapterImageTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get chapterPath => $composableBuilder(
+    column: $table.chapterPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get imageKey => $composableBuilder(
+    column: $table.imageKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$NovelTableFilterComposer get novelId {
+    final $$NovelTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.novelId,
+      referencedTable: $db.novel,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$NovelTableFilterComposer(
+            $db: $db,
+            $table: $db.novel,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ChapterImageTableOrderingComposer
+    extends Composer<_$AppDatabase, $ChapterImageTable> {
+  $$ChapterImageTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get chapterPath => $composableBuilder(
+    column: $table.chapterPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get imageKey => $composableBuilder(
+    column: $table.imageKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$NovelTableOrderingComposer get novelId {
+    final $$NovelTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.novelId,
+      referencedTable: $db.novel,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$NovelTableOrderingComposer(
+            $db: $db,
+            $table: $db.novel,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ChapterImageTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ChapterImageTable> {
+  $$ChapterImageTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get chapterPath => $composableBuilder(
+    column: $table.chapterPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get imageKey =>
+      $composableBuilder(column: $table.imageKey, builder: (column) => column);
+
+  $$NovelTableAnnotationComposer get novelId {
+    final $$NovelTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.novelId,
+      referencedTable: $db.novel,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$NovelTableAnnotationComposer(
+            $db: $db,
+            $table: $db.novel,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ChapterImageTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ChapterImageTable,
+          ChapterImageRow,
+          $$ChapterImageTableFilterComposer,
+          $$ChapterImageTableOrderingComposer,
+          $$ChapterImageTableAnnotationComposer,
+          $$ChapterImageTableCreateCompanionBuilder,
+          $$ChapterImageTableUpdateCompanionBuilder,
+          (ChapterImageRow, $$ChapterImageTableReferences),
+          ChapterImageRow,
+          PrefetchHooks Function({bool novelId})
+        > {
+  $$ChapterImageTableTableManager(_$AppDatabase db, $ChapterImageTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ChapterImageTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ChapterImageTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ChapterImageTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> novelId = const Value.absent(),
+                Value<String> chapterPath = const Value.absent(),
+                Value<String> imageKey = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ChapterImageCompanion(
+                novelId: novelId,
+                chapterPath: chapterPath,
+                imageKey: imageKey,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String novelId,
+                required String chapterPath,
+                required String imageKey,
+                Value<int> rowid = const Value.absent(),
+              }) => ChapterImageCompanion.insert(
+                novelId: novelId,
+                chapterPath: chapterPath,
+                imageKey: imageKey,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ChapterImageTable, ChapterImageRow>(table),
+                  $$ChapterImageTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({novelId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (novelId) {
+                      state =
+                          state.withJoin(
+                                currentTable: table,
+                                currentColumn: table.novelId,
+                                referencedTable: $$ChapterImageTableReferences
+                                    ._novelIdTable(db),
+                                referencedColumn: $$ChapterImageTableReferences
+                                    ._novelIdTable(db)
+                                    .id,
+                              )
+                              as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$ChapterImageTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ChapterImageTable,
+      ChapterImageRow,
+      $$ChapterImageTableFilterComposer,
+      $$ChapterImageTableOrderingComposer,
+      $$ChapterImageTableAnnotationComposer,
+      $$ChapterImageTableCreateCompanionBuilder,
+      $$ChapterImageTableUpdateCompanionBuilder,
+      (ChapterImageRow, $$ChapterImageTableReferences),
+      ChapterImageRow,
+      PrefetchHooks Function({bool novelId})
+    >;
 typedef $$UpdateLogTableCreateCompanionBuilder =
     UpdateLogCompanion Function({
       Value<int> id,
@@ -11531,6 +12480,10 @@ class $AppDatabaseManager {
       $$ChapterTableTableManager(_db, _db.chapter);
   $$DownloadTableTableManager get download =>
       $$DownloadTableTableManager(_db, _db.download);
+  $$SavedImageTableTableManager get savedImage =>
+      $$SavedImageTableTableManager(_db, _db.savedImage);
+  $$ChapterImageTableTableManager get chapterImage =>
+      $$ChapterImageTableTableManager(_db, _db.chapterImage);
   $$UpdateLogTableTableManager get updateLog =>
       $$UpdateLogTableTableManager(_db, _db.updateLog);
   $$ChapterListFetchTableTableManager get chapterListFetch =>

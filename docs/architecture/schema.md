@@ -141,6 +141,16 @@ CREATE TABLE chapter (
 );
 CREATE INDEX chapter_order ON chapter(novel_id, position);
 
+-- Chapter images kept for offline reading (v6): the files live in images/ in the
+-- app's data folder, named by key (a hash of the image's address or place in a book).
+CREATE TABLE saved_image (key TEXT PRIMARY KEY, size_bytes INTEGER NOT NULL);
+CREATE TABLE chapter_image (
+  novel_id    TEXT NOT NULL REFERENCES novel(id) ON DELETE CASCADE,
+  chapter_path TEXT NOT NULL,
+  image_key   TEXT NOT NULL,
+  PRIMARY KEY (novel_id, chapter_path, image_key)
+);  -- an image with no row here is deleted by the image store's sweep
+
 -- Downloaded chapter content lives in files (gzip-compressed HTML); this indexes them.
 -- Chapters you open are saved through the same mechanism (setting "Save chapters
 -- as you read", on by default), so they're available offline and for later analysis.

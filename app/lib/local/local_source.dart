@@ -160,6 +160,8 @@ class LocalSource implements SourceCalls {
     return SourceNovel(
       path: novelPath,
       name: novelPath,
+      // The first volume that names a cover image.
+      cover: volumes.where((v) => v.book.coverPath != null).map((v) => imageRef('$novelPath/${v.file.name}', v.book.coverPath!)).firstOrNull,
       author: authors.isEmpty ? null : authors.join(', '),
       chapters: [
         for (final v in volumes)
@@ -186,7 +188,24 @@ class LocalSource implements SourceCalls {
     final book = await _book(file);
     final chapter = book.chapters.where((c) => c.key == key).firstOrNull;
     if (chapter == null) throw LocalFolderUnavailable('This chapter is no longer in "$fileName" (the file changed).');
-    return book.chapterHtml(chapter, imageRef: (zipPath) => 'epub-image:$novel/$fileName$_separator$zipPath');
+    return book.chapterHtml(chapter, imageRef: (zipPath) => imageRef('$novel/$fileName', zipPath));
+  }
+
+  static const _imagePrefix = 'epub-image:';
+
+  /// A reference to an image inside a book, as chapters carry it.
+  static String imageRef(String novelAndFile, String zipPath) => '$_imagePrefix$novelAndFile$_separator$zipPath';
+
+  /// The bytes of an image of a book, from a reference made by [imageRef].
+  Future<Uint8List> imageBytes(String ref) async {
+    if (!ref.startsWith(_imagePrefix)) throw FormatException('Not a local image: $ref');
+    final rest = ref.substring(_imagePrefix.length);
+    final bar = rest.indexOf(_separator), slash = rest.indexOf('/');
+    if (bar < 0 || slash < 0 || slash > bar) throw FormatException('Not a local image: $ref');
+    final novel = rest.substring(0, slash), fileName = rest.substring(slash + 1, bar);
+    final file = (await _volumeFiles(novel)).where((f) => f.name == fileName).firstOrNull;
+    if (file == null) throw LocalFolderUnavailable('"$fileName" is not in the folder "$novel" any more.');
+    return (await _book(file)).readEntry(rest.substring(bar + 1));
   }
 
   @override

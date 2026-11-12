@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
 import 'package:xml/xml.dart';
 
+import '../core/image_size.dart';
 import 'zip_reader.dart';
 
 class EpubFormatError implements Exception {
@@ -104,13 +106,32 @@ class EpubBook {
     return EpubBook._(zip, spine, title, creators, seriesIndex, coverPath, chapters);
   }
 
+  /// An entry of the zip (an image, say).
+  Future<Uint8List> readEntry(String zipPath) => _zip.read(zipPath);
+
+  final _sizes = <String, ({int width, int height})?>{};
+
+  /// The image's pixel size, from its header, so its space is known before it loads.
+  Future<String> _sizeAttributes(String zipPath) async {
+    if (!_sizes.containsKey(zipPath)) {
+      try {
+        _sizes[zipPath] = imageSize(await _zip.read(zipPath));
+      } on Object {
+        _sizes[zipPath] = null;
+      }
+    }
+    final s = _sizes[zipPath];
+    return s == null ? '' : ' width="${s.width}" height="${s.height}"';
+  }
+
   /// The chapter's HTML. [imageRef] turns an image's path inside the zip into
-  /// what the reader should load.
+  /// what the reader should load; images carry their size.
   Future<String> chapterHtml(EpubChapter chapter, {required String Function(String zipPath) imageRef}) async {
     final out = StringBuffer();
-    String img(String path) => '<p><img src="${const HtmlEscape(HtmlEscapeMode.attribute).convert(imageRef(path))}"></p>';
+    Future<String> img(String path) async =>
+        '<p><img src="${const HtmlEscape(HtmlEscapeMode.attribute).convert(imageRef(path))}"${await _sizeAttributes(path)}></p>';
     for (final p in chapter._leadingImages) {
-      out.write(img(p));
+      out.write(await img(p));
     }
     for (final s in chapter._slices) {
       final doc = await _Doc.read(_zip, _spine[s.doc]);
@@ -122,11 +143,17 @@ class EpubBook {
         final target = _resolve(_dirOf(_spine[s.doc]), src);
         image.attributes['src'] = imageRef(target);
         image.attributes.remove('srcset');
+        await _sizeAttributes(target); // reads the size into the cache
+        final size = _sizes[target];
+        if (size != null) {
+          image.attributes['width'] = '${size.width}';
+          image.attributes['height'] = '${size.height}';
+        }
       }
       out.write(body.innerHtml);
     }
     for (final p in chapter._trailingImages) {
-      out.write(img(p));
+      out.write(await img(p));
     }
     return out.toString();
   }

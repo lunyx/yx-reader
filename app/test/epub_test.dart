@@ -10,6 +10,9 @@ String text(String html) => html.replaceAll(RegExp(r'<[^>]*>'), ' ').replaceAll(
 
 Future<EpubBook> open(List<int> bytes) => EpubBook.open(MemoryRangeSource(Uint8List.fromList(bytes)));
 
+// A PNG header for a 2 x 4 image.
+final png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 2, 0, 0, 0, 4, 8, 6, 0, 0, 0];
+
 void main() {
   String ref(String path) => 'img://$path';
 
@@ -86,7 +89,7 @@ void main() {
         Doc('end.xhtml', '<div><img src="images/color3.png"/></div>'),
       ],
       toc: tocOf([('Cover', 'cover.xhtml'), ('Illustrations', 'ill1.xhtml'), ('One', 'ch1.xhtml'), ('Plate', 'mid.xhtml'), ('Two', 'ch2.xhtml'), ('Afterword plates', 'end.xhtml')]),
-      images: {'images/cover.png': [1], 'images/color1.png': [2], 'images/inline.png': [3], 'images/color2.png': [4], 'images/color3.png': [5]},
+      images: {'images/cover.png': [1], 'images/color1.png': png, 'images/inline.png': [3], 'images/color2.png': [4], 'images/color3.png': [5]},
       coverImage: 'images/cover.png',
     ));
     expect(book.coverPath, 'OEBPS/images/cover.png');
@@ -95,6 +98,7 @@ void main() {
     expect(one, isNot(contains('cover.png')));
     expect(one.indexOf('img://OEBPS/images/color1.png'), lessThan(one.indexOf('text one')), reason: 'the illustration page comes first');
     expect(one, contains('img://OEBPS/images/inline.png'), reason: 'an image inside the text stays in place');
+    expect(one, contains('width="2" height="4"'), reason: 'the size comes from the image file, so its space is known before it loads');
     final two = await book.chapterHtml(book.chapters[1], imageRef: ref);
     expect(two.indexOf('img://OEBPS/images/color2.png'), lessThan(two.indexOf('text two')), reason: 'a plate before a chapter joins it');
     expect(two.indexOf('img://OEBPS/images/color3.png'), greaterThan(two.indexOf('text two')), reason: 'trailing plates go to the end');

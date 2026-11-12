@@ -57,8 +57,15 @@ class SceneBreak extends Block {
 }
 
 class ImageBlock extends Block {
-  const ImageBlock(this.src);
+  const ImageBlock(this.src, {this.width, this.height});
   final String src;
+
+  /// Pixel size when the page says it (or the book's file does), so the space
+  /// is known before the image loads.
+  final int? width, height;
+
+  /// Width over height, if both are known.
+  double? get aspect => width != null && height != null && width! > 0 && height! > 0 ? width! / height! : null;
   @override
   String get text => '';
 }
@@ -145,6 +152,9 @@ final _notesHeading = RegExp(r"^(tl|t/n|tn|translator'?s?|author'?s?|editor'?s?)
 /// Cleans a plugin's chapter HTML into blocks: keeps structure, drops site
 /// styling, scripts, embeds and empty markup. [junkRules] removes matching
 /// paragraphs (e.g. "read this on our site").
+/// The addresses of the images in a chapter's HTML, as the reader would show them.
+List<String> imageSourcesOf(String html) => [for (final b in cleanChapter(html).blocks) if (b is ImageBlock) b.src];
+
 ChapterContent cleanChapter(String source, {List<RegExp> junkRules = const []}) {
   final doc = html.parseFragment(source);
 
@@ -235,7 +245,7 @@ ChapterContent cleanChapter(String source, {List<RegExp> junkRules = const []}) 
       final src = node.attributes['data-src'] ?? node.attributes['src'];
       if (src != null && src.isNotEmpty && !src.startsWith('data:')) {
         flush();
-        out.add(ImageBlock(src));
+        out.add(ImageBlock(src, width: int.tryParse(node.attributes['width'] ?? ''), height: int.tryParse(node.attributes['height'] ?? '')));
       }
       return;
     }

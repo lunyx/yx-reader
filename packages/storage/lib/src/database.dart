@@ -42,6 +42,8 @@ String _uuidV7() => _uuid.v7();
     Setting,
     Chapter,
     Download,
+    SavedImage,
+    ChapterImage,
     UpdateLog,
     ChapterListFetch,
     PluginStorage,
@@ -78,7 +80,7 @@ class AppDatabase extends _$AppDatabase {
   final IdGenerator newId;
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -104,6 +106,11 @@ class AppDatabase extends _$AppDatabase {
             await m.database.customStatement('ALTER TABLE chapter RENAME COLUMN page TO section');
             await m.database.customStatement('DROP INDEX IF EXISTS chapter_order');
             await m.createIndex(chapterOrder);
+          }
+          if (from < 6) {
+            // v6: chapter images kept for offline reading, shared between chapters.
+            await m.createTable(savedImage);
+            await m.createTable(chapterImage);
           }
         },
       );

@@ -6,6 +6,16 @@ import '../core/services.dart';
 
 enum AppThemeMode { system, light, dark, amoled }
 
+/// What the reader does with images in chapters.
+enum ImageMode {
+  always('Always show'),
+  link('Show a link'),
+  hide('Hide all');
+
+  const ImageMode(this.label);
+  final String label;
+}
+
 /// Reader typography, colors and display options.
 class ReaderSettings {
   const ReaderSettings({
@@ -23,6 +33,7 @@ class ReaderSettings {
     this.disableScrolling = false,
     this.saveChaptersAsRead = true,
     this.saveChaptersOutsideLibrary = false,
+    this.imageMode = ImageMode.always,
     this.fullscreen = true,
     this.showProgress = true,
     this.hideNotes = true,
@@ -60,6 +71,9 @@ class ReaderSettings {
   /// preview). Off by default; only matters while [saveChaptersAsRead] is on.
   final bool saveChaptersOutsideLibrary;
 
+  /// Images in chapters: shown, a tap-to-show link, or hidden. For every source, local books included.
+  final ImageMode imageMode;
+
   /// Whether a chapter opened now is saved, by whether its novel is in the library.
   bool savesChapter({required bool inLibrary}) => saveChaptersAsRead && (inLibrary || saveChaptersOutsideLibrary);
 
@@ -91,6 +105,7 @@ class ReaderSettings {
     bool? disableScrolling,
     bool? saveChaptersAsRead,
     bool? saveChaptersOutsideLibrary,
+    ImageMode? imageMode,
     bool? fullscreen,
     bool? showProgress,
     bool? hideNotes,
@@ -117,6 +132,7 @@ class ReaderSettings {
         disableScrolling: disableScrolling ?? this.disableScrolling,
         saveChaptersAsRead: saveChaptersAsRead ?? this.saveChaptersAsRead,
         saveChaptersOutsideLibrary: saveChaptersOutsideLibrary ?? this.saveChaptersOutsideLibrary,
+        imageMode: imageMode ?? this.imageMode,
         fullscreen: fullscreen ?? this.fullscreen,
         showProgress: showProgress ?? this.showProgress,
         hideNotes: hideNotes ?? this.hideNotes,
@@ -142,6 +158,7 @@ class ReaderSettings {
         'disableScrolling': disableScrolling,
         'saveChaptersAsRead': saveChaptersAsRead,
         'saveChaptersOutsideLibrary': saveChaptersOutsideLibrary,
+        'imageMode': imageMode.name,
         'fullscreen': fullscreen,
         'showProgress': showProgress,
         'hideNotes': hideNotes,
@@ -167,6 +184,7 @@ class ReaderSettings {
       disableScrolling: read('disableScrolling', d.disableScrolling),
       saveChaptersAsRead: read('saveChaptersAsRead', d.saveChaptersAsRead),
       saveChaptersOutsideLibrary: read('saveChaptersOutsideLibrary', d.saveChaptersOutsideLibrary),
+      imageMode: ImageMode.values.where((m) => m.name == json['imageMode']).firstOrNull ?? d.imageMode,
       fullscreen: read('fullscreen', d.fullscreen),
       showProgress: read('showProgress', d.showProgress),
       hideNotes: read('hideNotes', d.hideNotes),

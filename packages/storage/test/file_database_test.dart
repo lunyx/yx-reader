@@ -22,7 +22,7 @@ void main() {
     await db.close();
   });
 
-  test('migration 1 -> 5 (through every step) adds the update log, fetch times, the category flag and renames the section column, keeping existing data', () async {
+  test('migration 1 -> 6 (through every step) adds the update log, fetch times, the category flag, renames the section column and adds the image tables, keeping existing data', () async {
     final dir = await Directory.systemTemp.createTemp('yx_migration_test');
     addTearDown(() => dir.delete(recursive: true));
     final file = File('${dir.path}/app.db');
@@ -41,7 +41,7 @@ void main() {
     await db.close();
 
     db = AppDatabase.open(file); // upgrades
-    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 5);
+    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 6);
     expect(await db.libraryDao.novelById(id), isNotNull, reason: 'existing data kept');
     expect((await db.libraryDao.watchChapters(id).first).where((c) => c.read), hasLength(1));
     expect(await db.updatesDao.record(id, ['/c/2']), 1, reason: 'the new table works');
@@ -74,7 +74,7 @@ void main() {
     await db.close();
 
     db = AppDatabase.open(file);
-    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 5);
+    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 6);
     expect((await db.updatesDao.watchUpdates().first).map((e) => e.chapterPath), ['/c/1'], reason: 'v2 data kept');
     expect(await db.libraryDao.chapterListFetchedAt(id), isNull);
     await db.libraryDao.replaceChapters(id, chapters(2));
@@ -97,7 +97,7 @@ void main() {
     await db.close();
 
     db = AppDatabase.open(file);
-    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 5);
+    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 6);
     final categories = await db.categoriesDao.watchCategories().first;
     expect(categories.map((c) => (c.name, c.excludeFromUpdates)), [('Reading', false)], reason: 'kept, not excluded');
     expect(await db.categoriesDao.categoriesOf(novelId), {cat}, reason: 'membership kept');
@@ -124,7 +124,7 @@ void main() {
     await db.close();
 
     db = AppDatabase.open(file); // upgrades
-    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 5);
+    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 6);
     final list = await db.libraryDao.watchChapters(id).first;
     expect(list.map((c) => (c.chapter.path, c.chapter.section, c.read)),
         [('/a', 'Volume 1', true), ('/b', 'Volume 1', false), ('/c', 'Side Stories', false)]);
@@ -137,11 +137,47 @@ void main() {
     expect((await db.libraryDao.watchChapters(id).first).single.chapter.section, '1', reason: 'the default carried over');
     await db.close();
   });
+
+  test('migration 5 -> 6 adds the image tables: images can be saved, linked, and dropped with their chapter', () async {
+    final dir = await Directory.systemTemp.createTemp('yx_migration6_test');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/app.db');
+
+    var db = AppDatabase.open(file);
+    final id = await db.libraryDao.upsertNovel(novelInput('/n'));
+    await db.libraryDao.replaceChapters(id, chapters(2));
+    await asVersion5(db);
+    await db.customStatement('PRAGMA user_version = 5');
+    await db.close();
+
+    db = AppDatabase.open(file); // upgrades
+    expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 6);
+    final d = db.downloadsDao;
+    await d.recordImage('k1', 100);
+    await d.recordImage('k2', 50);
+    await d.linkImages(id, '/c/0', ['k1', 'k2']);
+    await d.linkImages(id, '/c/1', ['k1']);
+    expect(await d.imageBytes(), 150);
+    expect(await d.unlinkedImages(), isEmpty);
+    await d.recordDownload(novelId: id, chapterPath: '/c/0', filePath: 'f', sizeBytes: 1, origin: DownloadOrigin.manual);
+    await d.removeDownloads(id, ['/c/0']); // the chapter's links go; k2 was only used there
+    expect((await d.unlinkedImages()).map((r) => r.key), ['k2']);
+    await d.removeImages(['k2']);
+    expect(await d.imageBytes(), 100);
+    await db.close();
+  });
 }
 
 /// Puts the chapter table back as it was before v5 (column `page`, the old index).
 Future<void> asVersion4Chapters(AppDatabase db) async {
+  await asVersion5(db);
   await db.customStatement('DROP INDEX chapter_order');
   await db.customStatement('ALTER TABLE chapter RENAME COLUMN section TO page');
   await db.customStatement('CREATE INDEX chapter_order ON chapter (novel_id, page, position)');
+}
+
+/// Removes what version 6 added (the image tables).
+Future<void> asVersion5(AppDatabase db) async {
+  await db.customStatement('DROP TABLE chapter_image');
+  await db.customStatement('DROP TABLE saved_image');
 }

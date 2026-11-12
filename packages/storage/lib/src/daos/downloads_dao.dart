@@ -22,7 +22,7 @@ typedef NovelDownloadUsage = ({
 
 /// Index of downloaded chapter files. The files themselves are managed by the
 /// app's download service.
-@DriftAccessor(tables: [Download, Novel, ChapterState])
+@DriftAccessor(tables: [Download, Novel, ChapterState, SavedImage, ChapterImage])
 class DownloadsDao extends DatabaseAccessor<AppDatabase> with _$DownloadsDaoMixin {
   DownloadsDao(super.db);
 
@@ -60,8 +60,39 @@ class DownloadsDao extends DatabaseAccessor<AppDatabase> with _$DownloadsDaoMixi
       (update(download)..where((d) => d.novelId.equals(novelId) & d.chapterPath.isIn(chapterPaths)))
           .write(const DownloadCompanion(origin: Value(DownloadOrigin.manual)));
 
-  Future<void> removeDownloads(String novelId, Iterable<String> chapterPaths) =>
-      (delete(download)..where((d) => d.novelId.equals(novelId) & d.chapterPath.isIn(chapterPaths))).go();
+  /// Removes the entries of saved chapters, and their image links (the image
+  /// files themselves are removed by the image store's sweep).
+  Future<void> removeDownloads(String novelId, Iterable<String> chapterPaths) => transaction(() async {
+        await (delete(chapterImage)..where((i) => i.novelId.equals(novelId) & i.chapterPath.isIn(chapterPaths))).go();
+        await (delete(download)..where((d) => d.novelId.equals(novelId) & d.chapterPath.isIn(chapterPaths))).go();
+      });
+
+  // --- chapter images ---
+
+  Future<SavedImageRow?> savedImageOf(String key) => (select(savedImage)..where((i) => i.key.equals(key))).getSingleOrNull();
+
+  Future<void> recordImage(String key, int sizeBytes) =>
+      into(savedImage).insertOnConflictUpdate(SavedImageCompanion.insert(key: key, sizeBytes: sizeBytes));
+
+  Future<void> linkImages(String novelId, String chapterPath, Iterable<String> keys) => batch((b) => b.insertAll(
+        chapterImage,
+        [for (final k in keys) ChapterImageCompanion.insert(novelId: novelId, chapterPath: chapterPath, imageKey: k)],
+        mode: InsertMode.insertOrIgnore,
+      ));
+
+  Future<List<SavedImageRow>> allImages() => select(savedImage).get();
+
+  /// Saved images no chapter uses any more.
+  Future<List<SavedImageRow>> unlinkedImages() => customSelect(
+        'SELECT i.* FROM saved_image i WHERE NOT EXISTS (SELECT 1 FROM chapter_image c WHERE c.image_key = i.key)',
+        readsFrom: {savedImage, chapterImage},
+      ).asyncMap((r) => savedImage.mapFromRow(r)).get();
+
+  Future<void> removeImages(Iterable<String> keys) => (delete(savedImage)..where((i) => i.key.isIn(keys))).go();
+
+  /// Bytes of saved images, in total.
+  Future<int> imageBytes() async =>
+      (await customSelect('SELECT COALESCE(SUM(size_bytes), 0) AS n FROM saved_image', readsFrom: {savedImage}).getSingle()).read<int>('n');
 
   /// Saved-as-read chapters of novels not in the library that were saved
   /// before [cutoff] and whose novel hasn't been read since: they are only a
@@ -84,14 +115,15 @@ class DownloadsDao extends DatabaseAccessor<AppDatabase> with _$DownloadsDaoMixi
   Future<List<NovelDownloadUsage>> usageByNovel() => customSelect(
         'SELECT * FROM (SELECT n.id AS novel_id, COALESCE(n.custom_name, n.name) AS name, n.plugin_id, n.path, '
         '(SELECT COUNT(*) FROM download d WHERE d.novel_id = n.id) AS chapters, '
-        '(SELECT COALESCE(SUM(d.size_bytes), 0) FROM download d WHERE d.novel_id = n.id) AS bytes, '
+        '(SELECT COALESCE(SUM(d.size_bytes), 0) FROM download d WHERE d.novel_id = n.id) '
+        '+ (SELECT COALESCE(SUM(i.size_bytes), 0) FROM saved_image i WHERE i.key IN (SELECT c.image_key FROM chapter_image c WHERE c.novel_id = n.id)) AS bytes, '
         "(SELECT COUNT(*) FROM download d WHERE d.novel_id = n.id AND d.origin = 'manual') AS manual_chapters, "
         '(SELECT COUNT(*) FROM chapter_state s WHERE s.novel_id = n.id AND s.read = 1) AS read_chapters, '
         '(SELECT COUNT(*) FROM chapter_state s WHERE s.novel_id = n.id AND '
         '  (s.read = 1 OR s.last_read_at IS NOT NULL OR s.pos_offset IS NOT NULL)) AS progress '
         'FROM novel n WHERE n.deleted_at IS NULL) '
         'WHERE chapters > 0 OR progress > 0 ORDER BY bytes DESC, name',
-        readsFrom: {download, novel, chapterState},
+        readsFrom: {download, novel, chapterState, savedImage, chapterImage},
       )
           .map((r) => (
                 novelId: r.read<String>('novel_id'),

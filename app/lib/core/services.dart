@@ -20,6 +20,7 @@ import 'network_status.dart';
 import 'storage_manager.dart';
 import '../settings/app_settings.dart';
 import '../local/folder_access.dart';
+import '../novel/image_store.dart';
 import '../local/local_source.dart';
 import '../sources/plugin_manager.dart';
 import 'user_agent.dart';
@@ -29,7 +30,7 @@ export 'package:plugin_services/plugin_services.dart' show CookieStore, MemoryCo
 
 /// Everything long-lived, created once at startup.
 class AppServices {
-  AppServices._(this.db, this.host, this.sources, this.local, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this.updater, this._activity, this.keepAlive, this.storage, this.blockedNotes, this.network);
+  AppServices._(this.db, this.host, this.sources, this.local, this.images, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this.updater, this._activity, this.keepAlive, this.storage, this.blockedNotes, this.network);
 
   final AppDatabase db;
   final PluginHost host;
@@ -65,6 +66,9 @@ class AppServices {
 
   /// Disk usage and cleanup (Settings > Storage).
   final StorageManager storage;
+
+  /// Chapter images: shown, and kept with saved chapters.
+  final ImageStore images;
 
   /// Sources whose last request hit a Cloudflare check with the solver unreachable (explains their error).
   final BlockedNotes blockedNotes;
@@ -148,8 +152,10 @@ class AppServices {
     final plugins = PluginManager(db: db, host: host, http: http);
     final access = folderAccess ?? FolderAccess.forPlatform();
     final local = LocalManager(db: db, access: access);
-    final sources = SourceRouter(plugins: host, local: LocalSource(access: access, settings: local.settings));
-    final novels = NovelService(db: db, plugins: plugins, sources: sources, downloadsDir: Directory('${dataDir.path}/downloads'));
+    final localSource = LocalSource(access: access, settings: local.settings);
+    final sources = SourceRouter(plugins: host, local: localSource);
+    final images = ImageStore(db: db, dir: Directory('${dataDir.path}/images'), http: http, log: appLog)..localBytes = localSource.imageBytes;
+    final novels = NovelService(db: db, plugins: plugins, sources: sources, images: images, downloadsDir: Directory('${dataDir.path}/downloads'));
     final downloads = DownloadQueue(
         download: novels.downloadChapter, log: appLog, isOnline: () => networkStatus.online, onlineChanges: networkStatus.changes);
     final alive = keepAlive ?? BackgroundKeepAlive.forPlatform();
@@ -164,9 +170,9 @@ class AppServices {
       if (downloadable.isNotEmpty) downloads.enqueue(novel, downloadable);
     };
     final activity = ActivityNotification(downloads, updater, alive, appLog);
-    final covers = CoverCache(dir: Directory('${dataDir.path}/covers'), http: http);
+    final covers = CoverCache(dir: Directory('${dataDir.path}/covers'), http: http)..localBytes = localSource.imageBytes;
     await covers.warm();
-    final storage = StorageManager(db: db, novels: novels, covers: covers, databaseFile: databaseFile, log: appLog);
+    final storage = StorageManager(db: db, novels: novels, covers: covers, images: images, databaseFile: databaseFile, log: appLog);
     novels.onLog = (m) => appLog.info(LogSource.app, m);
     // No repository is added by default: users add the ones they want
     // (Browse > Repositories); the app ships no plugin source.
@@ -184,7 +190,7 @@ class AppServices {
       });
     }
     appLog.info(LogSource.app, 'Started');
-    return AppServices._(db, host, sources, local, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, updater, activity, alive, storage, blockedNotes, networkStatus);
+    return AppServices._(db, host, sources, local, images, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, updater, activity, alive, storage, blockedNotes, networkStatus);
   }
 
   Future<void> dispose() async {

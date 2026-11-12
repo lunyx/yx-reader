@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -5,6 +6,9 @@ import 'package:plugin_host/plugin_host.dart';
 import 'package:storage/storage.dart';
 
 import '../local/local_source.dart' show localPluginId;
+import '../reader/content.dart' show imageSourcesOf;
+import '../settings/app_settings.dart';
+import 'image_store.dart';
 import '../sources/plugin_manager.dart';
 
 /// A chapter the account can't read yet: plugins mark these with 🔒 in the
@@ -15,13 +19,16 @@ bool isLockedChapter(String name) => name.contains('🔒');
 /// Fetching novels and chapters from plugins into the database and the
 /// download store.
 class NovelService {
-  NovelService({required this.db, required this.plugins, required this.sources, required this.downloadsDir});
+  NovelService({required this.db, required this.plugins, required this.sources, required this.images, required this.downloadsDir});
 
   final AppDatabase db;
   final PluginManager plugins;
 
   /// Where chapter lists and text come from: plugins, or the Local source.
   final SourceCalls sources;
+
+  /// Chapter images, kept with saved chapters.
+  final ImageStore images;
   final Directory downloadsDir;
 
   /// Notable events for the app log.
@@ -206,11 +213,12 @@ class NovelService {
       final file = File('${downloadsDir.path}/${stored.filePath}');
       if (await file.exists()) return utf8.decode(gzip.decode(await file.readAsBytes()));
       await db.downloadsDao.removeDownloads(novel.id, [chapterPath]);
+      await images.sweep();
     }
     await plugins.ensureLoaded(novel.pluginId);
     final html = await _host.parseChapter(novel.pluginId, chapterPath);
     if (saveAsRead && !await _locked(novel.id, chapterPath)) {
-      await saveChapter(novel.id, chapterPath, html, DownloadOrigin.read);
+      await saveChapter(novel.id, chapterPath, html, DownloadOrigin.read, pluginId: novel.pluginId);
     }
     return html;
   }
@@ -227,7 +235,7 @@ class NovelService {
     if (await _locked(novel.id, chapterPath)) throw StateError('Locked chapter: only a preview is available');
     await plugins.ensureLoaded(novel.pluginId);
     final html = await _host.parseChapter(novel.pluginId, chapterPath);
-    await saveChapter(novel.id, chapterPath, html, DownloadOrigin.manual);
+    await saveChapter(novel.id, chapterPath, html, DownloadOrigin.manual, pluginId: novel.pluginId, imagesNow: true);
     return true;
   }
 
@@ -238,7 +246,7 @@ class NovelService {
     final old = await db.downloadsDao.downloadOf(novel.id, chapterPath);
     await plugins.ensureLoaded(novel.pluginId);
     final html = await _host.parseChapter(novel.pluginId, chapterPath);
-    await saveChapter(novel.id, chapterPath, html, old?.origin ?? DownloadOrigin.manual);
+    await saveChapter(novel.id, chapterPath, html, old?.origin ?? DownloadOrigin.manual, pluginId: novel.pluginId, imagesNow: true);
   }
 
   Future<bool> _locked(String novelId, String chapterPath) async {
@@ -262,10 +270,15 @@ class NovelService {
       }
     }
     await db.downloadsDao.removeDownloads(novelId, rows.map((d) => d.chapterPath));
+    await images.sweep();
     return rows.length;
   }
 
-  Future<void> saveChapter(String novelId, String chapterPath, String html, DownloadOrigin origin) async {
+  /// Saves a chapter's text and, unless images are hidden, its images (kept as
+  /// files, shared between chapters). [imagesNow]: wait for the images (a
+  /// download); otherwise they are fetched in the background, so a chapter
+  /// being read isn't held up.
+  Future<void> saveChapter(String novelId, String chapterPath, String html, DownloadOrigin origin, {String? pluginId, bool imagesNow = false}) async {
     final name = '${novelId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '')}/${_safeName(chapterPath)}.html.gz';
     final file = File('${downloadsDir.path}/$name');
     await file.parent.create(recursive: true);
@@ -273,6 +286,23 @@ class NovelService {
     await file.writeAsBytes(bytes, flush: true);
     await db.downloadsDao.recordDownload(
         novelId: novelId, chapterPath: chapterPath, filePath: name, sizeBytes: bytes.length, origin: origin);
+    final saving = _saveImages(novelId, chapterPath, html, pluginId);
+    if (imagesNow) {
+      await saving;
+    } else {
+      unawaited(saving);
+    }
+  }
+
+  Future<void> _saveImages(String novelId, String chapterPath, String html, String? pluginId) async {
+    try {
+      final mode = ReaderSettings.fromJson(await db.settingsDao.getSetting(readerSettingsKey)).imageMode;
+      if (mode == ImageMode.hide) return;
+      final sources = imageSourcesOf(html);
+      if (sources.isNotEmpty) await images.saveFor(novelId, chapterPath, sources, pluginId: pluginId);
+    } on Object catch (e) {
+      onLog?.call('Saving the images of $chapterPath failed: $e');
+    }
   }
 
   static String _safeName(String path) {

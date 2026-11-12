@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:storage/storage.dart';
 
+import '../novel/image_store.dart';
 import '../novel/novel_service.dart';
 import 'app_log.dart';
 import 'cover_cache.dart';
@@ -14,6 +15,7 @@ class StorageUsage {
     required this.downloadedChapters,
     required this.savedBytes,
     required this.savedChapters,
+    required this.imageBytes,
     required this.coverBytes,
     required this.databaseBytes,
   });
@@ -23,19 +25,23 @@ class StorageUsage {
 
   /// Chapters saved as you read.
   final int savedBytes, savedChapters;
+
+  /// Chapter images kept with saved chapters.
+  final int imageBytes;
   final int coverBytes;
   final int databaseBytes;
 
-  int get totalBytes => downloadedBytes + savedBytes + coverBytes + databaseBytes;
+  int get totalBytes => downloadedBytes + savedBytes + imageBytes + coverBytes + databaseBytes;
 }
 
 /// Measures and frees app storage: downloaded and saved chapters, covers.
 class StorageManager {
-  StorageManager({required this.db, required this.novels, required this.covers, required this.databaseFile, required this.log});
+  StorageManager({required this.db, required this.novels, required this.covers, required this.images, required this.databaseFile, required this.log});
 
   final AppDatabase db;
   final NovelService novels;
   final CoverCache covers;
+  final ImageStore images;
 
   /// The SQLite file (null for an in-memory database).
   final File? databaseFile;
@@ -67,6 +73,7 @@ class StorageManager {
       downloadedChapters: downloadedCount,
       savedBytes: saved,
       savedChapters: savedCount,
+      imageBytes: await db.downloadsDao.imageBytes(),
       coverBytes: await covers.sizeBytes(),
       databaseBytes: database,
     );
@@ -131,6 +138,10 @@ class StorageManager {
       await db.downloadsDao.removeDownloads(novel, paths);
       entries += paths.length;
     }
+    await images.sweep();
+    final stray = await images.cleanStray(minAge: minAge);
+    files += stray.files;
+    entries += stray.entries;
     if (files + entries > 0) log.info(LogSource.app, 'Storage cleanup: $files stray chapter files, $entries missing entries');
     return (files: files, entries: entries);
   }

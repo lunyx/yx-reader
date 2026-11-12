@@ -97,6 +97,21 @@ void main() {
     final novel = await source.parseNovel(localPluginId, 'Pics');
     final html = await source.parseChapter(localPluginId, novel.chapters.single.path);
     expect(html, contains('src="epub-image:Pics/Vol 1.epub|OEBPS/images/a.png"'));
+    expect(await source.imageBytes('epub-image:Pics/Vol 1.epub|OEBPS/images/a.png'), [1, 2, 3], reason: 'the reader gets the bytes from the book');
+  });
+
+  test("the novel's cover is the first volume's cover image", () async {
+    final dir = Directory('${root.path}/Covered')..createSync();
+    File('${dir.path}/Vol 1.epub').writeAsBytesSync(buildEpub(
+      docs: [Doc('c.xhtml', '<p>text</p>')],
+      toc: tocOf([('One', 'c.xhtml')]),
+      images: {'images/cover.png': [7, 7]},
+      coverImage: 'images/cover.png',
+    ));
+    final novel = await source.parseNovel(localPluginId, 'Covered');
+    expect(novel.cover, 'epub-image:Covered/Vol 1.epub|OEBPS/images/cover.png');
+    expect(await source.imageBytes(novel.cover!), [7, 7]);
+    await expectLater(source.imageBytes('http://x/y.png'), throwsFormatException);
   });
 }
 

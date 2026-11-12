@@ -121,6 +121,11 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                   trailing: Text(formatBytes(u.savedBytes)),
                 ),
                 ListTile(
+                  title: const Text('Images'),
+                  subtitle: const Text('Kept with downloaded and auto-saved chapters; removed with them'),
+                  trailing: Text(formatBytes(u.imageBytes)),
+                ),
+                ListTile(
                   leading: const Icon(Icons.delete_sweep_outlined),
                   title: const Text('Delete auto-saved chapters'),
                   subtitle: const Text('Downloads are kept'),

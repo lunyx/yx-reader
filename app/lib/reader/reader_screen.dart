@@ -19,6 +19,7 @@ import '../local/local_source.dart' show localPluginId;
 import '../novel/sections.dart';
 import '../router.dart';
 import 'content.dart';
+import 'reader_image.dart';
 import 'reader_settings_panel.dart';
 
 /// One continuous column across chapters (see docs/architecture/reader.md):
@@ -1101,6 +1102,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
           style: style,
           settings: settings,
           hidden: settings.hideNotes && content.hideable.contains(b),
+          loadImage: (src) => _services.images.load(src, pluginId: _novel?.pluginId),
           onNote: (id) => _showNote(content, id, settings),
           highlights: _query == null ? const [] : _highlightsFor(index, b),
         ));
@@ -1137,6 +1139,7 @@ class _BlockView extends StatefulWidget {
     this.hidden = false,
     this.onNote,
     this.highlights = const [],
+    required this.loadImage,
   });
   final Map<_BlockId, _BlockViewState> registry;
   final int chapterIndex, blockIndex;
@@ -1150,6 +1153,9 @@ class _BlockView extends StatefulWidget {
   /// A note marker in this block was tapped.
   final void Function(String noteId)? onNote;
 
+  /// Gets an image's bytes (saved, or fetched).
+  final Future<Uint8List?> Function(String src) loadImage;
+
   /// Search matches in this block's text: (start, end, isCurrent).
   final List<(int, int, bool)> highlights;
 
@@ -1162,7 +1168,6 @@ class _BlockViewState extends State<_BlockView> {
 
   /// The visible part of a block that isn't text (scene break, image), without its spacing.
   final _unitKey = GlobalKey();
-  var _showImage = false;
 
   int get chapterIndex => widget.chapterIndex;
   int get blockIndex => widget.blockIndex;
@@ -1332,13 +1337,11 @@ class _BlockViewState extends State<_BlockView> {
           padding: pad.copyWith(top: s.fontSize * 0.5),
           child: Center(key: _unitKey, child: Text('* * *', style: widget.style.copyWith(color: widget.style.color!.withValues(alpha: 0.6)))),
         ),
-      ImageBlock(:final src) => Padding(
+      final ImageBlock b => Padding(
           padding: pad,
           child: KeyedSubtree(
             key: _unitKey,
-            child: _showImage
-              ? Image.network(src, errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined))
-              : OutlinedButton.icon(onPressed: () => setState(() => _showImage = true), icon: const Icon(Icons.image_outlined), label: const Text('Show image')),
+            child: ReaderImage(block: b, mode: s.imageMode, load: widget.loadImage, color: widget.style.color!),
           ),
         ),
       final TextBlock b => Padding(

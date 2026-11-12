@@ -67,6 +67,28 @@ class Download extends Table {
   Set<Column> get primaryKey => {novelId, chapterPath};
 }
 
+/// A chapter image kept in the app's files (named by [key], a hash of where it
+/// came from), stored once and shared between chapters.
+@DataClassName('SavedImageRow')
+class SavedImage extends Table {
+  TextColumn get key => text()();
+  IntColumn get sizeBytes => integer()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
+/// Which saved images a saved chapter uses. An image with no links left is deleted.
+@DataClassName('ChapterImageRow')
+class ChapterImage extends Table {
+  TextColumn get novelId => text().references(Novel, #id, onDelete: KeyAction.cascade)();
+  TextColumn get chapterPath => text()();
+  TextColumn get imageKey => text()();
+
+  @override
+  Set<Column> get primaryKey => {novelId, chapterPath, imageKey};
+}
+
 @DataClassName('PluginStorageRow')
 class PluginStorage extends Table {
   TextColumn get pluginId => text()();

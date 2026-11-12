@@ -29,6 +29,7 @@ dependencies:
   saf_stream: ^4.0.3
   # EPUB files (Local source): package file and table of contents.
   xml: ^6.5.0
+  crypto: ^3.0.6
 
 dev_dependencies:
   archive: ^4.0.0 # builds EPUBs for tests

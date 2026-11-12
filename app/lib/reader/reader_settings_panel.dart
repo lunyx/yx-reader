@@ -124,6 +124,16 @@ class ReaderBehaviorSettings extends StatelessWidget {
         value: s.disableScrolling,
         onChanged: (v) => onChanged(s.copyWith(disableScrolling: v)),
       ),
+      ListTile(
+        title: const Text('Images'),
+        subtitle: const Text('In chapters, for every source. Long-press an image to enlarge it.'),
+        trailing: DropdownButton<ImageMode>(
+          key: const ValueKey('image-mode'),
+          value: s.imageMode,
+          onChanged: (m) => onChanged(s.copyWith(imageMode: m)),
+          items: [for (final m in ImageMode.values) DropdownMenuItem(value: m, child: Text(m.label))],
+        ),
+      ),
     ]);
   }
 }

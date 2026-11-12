@@ -7,6 +7,8 @@ mixin _$DownloadsDaoMixin on DatabaseAccessor<AppDatabase> {
   $NovelTable get novel => attachedDatabase.novel;
   $DownloadTable get download => attachedDatabase.download;
   $ChapterStateTable get chapterState => attachedDatabase.chapterState;
+  $SavedImageTable get savedImage => attachedDatabase.savedImage;
+  $ChapterImageTable get chapterImage => attachedDatabase.chapterImage;
   DownloadsDaoManager get managers => DownloadsDaoManager(this);
 }
 
@@ -19,4 +21,8 @@ class DownloadsDaoManager {
       $$DownloadTableTableManager(_db.attachedDatabase, _db.download);
   $$ChapterStateTableTableManager get chapterState =>
       $$ChapterStateTableTableManager(_db.attachedDatabase, _db.chapterState);
+  $$SavedImageTableTableManager get savedImage =>
+      $$SavedImageTableTableManager(_db.attachedDatabase, _db.savedImage);
+  $$ChapterImageTableTableManager get chapterImage =>
+      $$ChapterImageTableTableManager(_db.attachedDatabase, _db.chapterImage);
 }
