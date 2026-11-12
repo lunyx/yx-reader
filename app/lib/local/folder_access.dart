@@ -9,7 +9,7 @@ import 'saf_folder_access.dart';
 /// to reach it again (a path, or an Android document URI); callers only pass
 /// it back.
 class FolderEntry {
-  const FolderEntry({required this.id, required this.name, required this.isDir, this.size = -1, this.modified, this.changed});
+  const FolderEntry({required this.id, required this.name, required this.isDir, this.size = -1, this.modified});
   final String id;
   final String name;
   final bool isDir;
@@ -19,9 +19,6 @@ class FolderEntry {
 
   /// Null when the platform doesn't say.
   final DateTime? modified;
-
-  /// The file system's changed time (where it means that); null otherwise.
-  final DateTime? changed;
 }
 
 /// The folder the user picked, to be stored.
@@ -87,8 +84,6 @@ class FileSystemFolderAccess implements FolderAccess {
         isDir: isDir,
         size: isDir ? -1 : stat.size,
         modified: stat.modified,
-        // On Windows "changed" is the creation time, which is not used.
-        changed: Platform.isWindows ? null : stat.changed,
       ));
     }
     return out;
