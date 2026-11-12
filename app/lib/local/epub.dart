@@ -290,6 +290,7 @@ class EpubBook {
       final doc = await _Doc.read(_zip, _spine[s.doc]);
       final body = doc.body();
       _cut(body, from: s.from, to: s.to);
+      if (identical(s, chapter._slices.first)) _dropLeadingTitle(body, chapter.title);
       for (final image in body.querySelectorAll('img, image')) {
         final src = _imageSource(image);
         if (src == null) continue;
@@ -365,10 +366,12 @@ String? _fragmentOf(String href) {
 String? _imageSource(dom.Element e) => e.attributes['src'] ?? e.attributes['xlink:href'] ?? e.attributes['href'];
 
 class _Doc {
-  _Doc(this.path, this._source, this.hasText, this.images);
+  _Doc(this.path, this._source, this.textLength, this.images);
   final String path;
   final String _source;
-  final bool hasText;
+
+  /// Characters of text in the document.
+  final int textLength;
 
   /// Image paths inside the zip, in order.
   final List<String> images;
@@ -381,7 +384,7 @@ class _Doc {
         for (final e in body.querySelectorAll('img, image'))
           if (_imageSource(e) case final src? when !src.startsWith('data:')) _resolve(_dirOf(path), src),
     ];
-    return _Doc(path, source, body != null && body.text.trim().isNotEmpty, images);
+    return _Doc(path, source, body == null ? 0 : _textLength(body), images);
   }
 
   dom.Element body() => html.parse(_source).body ?? dom.Element.tag('body');
@@ -421,7 +424,7 @@ Future<List<_TocEntry>> _toc(ZipReader zip, XmlDocument opf, Map<String, ({Strin
 List<_TocEntry> _ncxPoints(XmlElement parent, String base) => [
       for (final p in parent.childElements.where((e) => e.name.local == 'navPoint'))
         () {
-          final label = _all(p, 'text').firstOrNull?.innerText.trim() ?? '';
+          final label = (_all(p, 'text').firstOrNull?.innerText ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
           final src = p.childElements.where((e) => e.name.local == 'content').firstOrNull?.getAttribute('src');
           final href = src == null ? null : _withFragment(base, src);
           return _TocEntry(label, href, _ncxPoints(p, base));
@@ -484,10 +487,10 @@ List<EpubChapter> _chapters(List<String> spine, List<_Doc> docs, List<_TocEntry>
   // Images of illustration-only documents before the first chapter go to it (the cover does not).
   final leading = <String>[
     for (var d = 0; d < entries.first.doc; d++)
-      if (!docs[d].hasText) ...docs[d].images.where((p) => p != coverPath),
+      if (docs[d].textLength < _minText) ...docs[d].images.where((p) => p != coverPath),
   ];
 
-  final built = <({String title, String key, List<_Slice> slices, bool text, List<String> images})>[];
+  final built = <({String title, String key, List<_Slice> slices, int text, List<String> images})>[];
   for (var i = 0; i < entries.length; i++) {
     final e = entries[i];
     final next = i + 1 < entries.length ? entries[i + 1] : null;
@@ -502,43 +505,107 @@ List<EpubChapter> _chapters(List<String> spine, List<_Doc> docs, List<_TocEntry>
       }
       if (next?.fragment != null) slices.add(_Slice(next!.doc, to: next.fragment));
     }
-    final text = slices.any((s) => s.from == null && s.to == null ? docs[s.doc].hasText : _sliceHasText(docs[s.doc], s));
-    final images = [
-      for (final s in slices) ...docs[s.doc].images.where((p) => p != coverPath),
-    ];
+    // Text per piece, and the images of the pieces that are only pictures (a page of plates, a cover).
+    var text = 0;
+    final pictures = <String>[];
+    for (final s in slices) {
+      final length = s.from == null && s.to == null ? docs[s.doc].textLength : _sliceTextLength(docs[s.doc], s);
+      text += length;
+      if (length < _minText) pictures.addAll(docs[s.doc].images.where((p) => p != coverPath));
+    }
     final title = e.title.isNotEmpty ? e.title : _docTitle(docs[e.doc], e.doc);
-    built.add((title: title, key: e.fragment == null ? spine[e.doc] : '${spine[e.doc]}#${e.fragment}', slices: slices, text: text, images: images));
+    built.add((title: title, key: e.fragment == null ? spine[e.doc] : '${spine[e.doc]}#${e.fragment}', slices: slices, text: text, images: pictures));
   }
 
-  // A chapter with no text (illustrations, a cover page) is not a chapter: its
-  // images go to the start of the next one, or the end of the last.
-  final out = <EpubChapter>[];
-  var carry = [...leading];
-  for (final c in built) {
-    if (!c.text) {
-      carry.addAll(c.images);
-      continue;
+  // What is not a chapter to read: pages with hardly any text at the start or
+  // end of the book (a title page, a half-title, a page of plates), and the
+  // book's own boilerplate (contents, copyright, newsletter, ads for other
+  // books) wherever it is. Their pictures go to the start of the next chapter,
+  // or the end of the last; their text is dropped. A short chapter in the
+  // middle is kept. If that would leave nothing, every chapter with any text is kept.
+  bool real(({String title, String key, List<_Slice> slices, int text, List<String> images}) c) => c.text >= _minText && !_boilerplate(c.title);
+  final firstReal = built.indexWhere(real);
+  final lastReal = built.lastIndexWhere(real);
+  List<EpubChapter> assemble(bool Function(int index, ({String title, String key, List<_Slice> slices, int text, List<String> images}) c) keep) {
+    final out = <EpubChapter>[];
+    var carry = [...leading];
+    for (var i = 0; i < built.length; i++) {
+      final c = built[i];
+      if (!keep(i, c)) {
+        carry.addAll(c.images);
+        continue;
+      }
+      out.add(EpubChapter._(c.title, c.key, c.slices, carry, const []));
+      carry = [];
     }
-    out.add(EpubChapter._(c.title, c.key, c.slices, carry, const []));
-    carry = [];
+    if (carry.isNotEmpty && out.isNotEmpty) {
+      final last = out.removeLast();
+      out.add(EpubChapter._(last.title, last.key, last._slices, last._leadingImages, [...last._trailingImages, ...carry]));
+    }
+    return out;
   }
-  if (carry.isNotEmpty && out.isNotEmpty) {
-    final last = out.removeLast();
-    out.add(EpubChapter._(last.title, last.key, last._slices, last._leadingImages, [...last._trailingImages, ...carry]));
-  }
-  return out;
+
+  final chapters = assemble((i, c) => c.text > 0 && !_boilerplate(c.title) && (c.text >= _minText || (i > firstReal && i < lastReal)));
+  return chapters.isNotEmpty ? chapters : assemble((i, c) => c.text > 0);
 }
 
-bool _sliceHasText(_Doc doc, _Slice s) {
+/// Pages with less text than this are not read as chapters.
+const _minText = 60;
+
+/// Titles of front and back matter that is not part of the story.
+final _boilerplatePattern = RegExp(
+  r'^(table of )?contents?( page)?$|^(book )?title( page)?$|^half[ -]?title( page)?$|^copyrights?( page)?( and credits?)?$|^credits?$|'
+  r'^colou?r (inserts?|illustrations?|plates?|pages?)$|^newsletter$|^(also|other books|more books) by\b.*|^cover( page)?$|^insert$',
+  caseSensitive: false,
+);
+
+bool _boilerplate(String title) => _boilerplatePattern.hasMatch(title.replaceAll(RegExp(r'\s+'), ' ').trim().replaceAll(RegExp(r'[.:!]+$'), ''));
+
+int _sliceTextLength(_Doc doc, _Slice s) {
   final body = doc.body();
   _cut(body, from: s.from, to: s.to);
-  return body.text.trim().isNotEmpty;
+  return _textLength(body);
 }
+
+/// Characters of text, with runs of whitespace (indentation, line breaks) counted as one.
+int _textLength(dom.Element body) => body.text.replaceAll(RegExp(r'[\s\u00a0]+'), ' ').trim().length;
 
 String _docTitle(_Doc doc, int index) {
   final parsed = html.parse(doc._source);
   final t = (parsed.querySelector('h1,h2,h3')?.text ?? parsed.querySelector('title')?.text ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
   return t.isEmpty ? 'Part ${index + 1}' : t;
+}
+
+String _letters(String text) => text.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
+
+/// Removes the chapter's title from the top of its text when the book repeats
+/// it there ("322" and "Echoes and Accusations" in two headings, for the title
+/// "322. Echoes and Accusations"): the reader shows the title itself.
+void _dropLeadingTitle(dom.Element body, String title) {
+  final wanted = _letters(title);
+  if (wanted.isEmpty) return;
+  final candidates = <dom.Element>[];
+  for (final e in body.querySelectorAll('h1,h2,h3,h4,h5,h6,p,div')) {
+    if (e.querySelector('h1,h2,h3,h4,h5,h6,p,div') != null) continue; // a wrapper, not a line
+    if (_letters(e.text).isEmpty && e.querySelector('img,image') == null) continue; // an empty spacer
+    candidates.add(e);
+    if (candidates.length == 3) break;
+  }
+  var joined = '';
+  for (var n = 0; n < candidates.length; n++) {
+    final e = candidates[n];
+    if (e.querySelector('img,image') != null || e.text.trim().length > 120) return;
+    joined += _letters(e.text);
+    if (joined == wanted) {
+      // Only if the chapter has more than its title (a chapter that is just its title keeps it).
+      if (_letters(body.text) == joined && body.querySelector('img,image') == null) return;
+      for (final used in candidates.take(n + 1)) {
+        used.remove();
+      }
+      return;
+    }
+    if (!wanted.startsWith(joined)) return;
+  }
 }
 
 /// Removes everything before the element with id [from] and from the element

@@ -32,7 +32,7 @@ void main() {
     expect(book.creators, ['Maruyama']);
     expect(book.chapters.map((c) => c.title), ['Chapter One', 'Chapter Two', 'Chapter Three']);
     expect(book.chapters.map((c) => c.key), ['OEBPS/ch1.xhtml', 'OEBPS/ch2.xhtml', 'OEBPS/ch3.xhtml']);
-    expect(text(await book.chapterHtml(book.chapters[1], imageRef: ref)), 'Two Second text.');
+    expect(text(await book.chapterHtml(book.chapters[1], imageRef: ref)), 'Two Second text.', reason: 'a heading that differs from the table-of-contents title stays');
   });
 
   test('several chapters in one document are cut at their fragments, with nothing repeated or lost', () async {
@@ -44,9 +44,9 @@ void main() {
       toc: tocOf([('A', 'book.xhtml#a'), ('B', 'book.xhtml#b'), ('C', 'book.xhtml#c')]),
     ));
     expect(book.chapters.map((c) => c.key), ['OEBPS/book.xhtml#a', 'OEBPS/book.xhtml#b', 'OEBPS/book.xhtml#c']);
-    expect(text(await book.chapterHtml(book.chapters[0], imageRef: ref)), 'A alpha one alpha two');
-    expect(text(await book.chapterHtml(book.chapters[1], imageRef: ref)), 'B beta one');
-    expect(text(await book.chapterHtml(book.chapters[2], imageRef: ref)), 'C gamma one');
+    expect(text(await book.chapterHtml(book.chapters[0], imageRef: ref)), 'alpha one alpha two');
+    expect(text(await book.chapterHtml(book.chapters[1], imageRef: ref)), 'beta one');
+    expect(text(await book.chapterHtml(book.chapters[2], imageRef: ref)), 'gamma one');
   });
 
   test('a chapter spread over several documents is joined, up to the next table-of-contents entry', () async {
@@ -148,5 +148,59 @@ void main() {
     expect(a, contains('name="viewport"'));
     final b = await book.originalHtml(1);
     expect(b, contains('background:url("data:image/png;base64,'), reason: 'a style inside the page is inlined too');
+  });
+
+  group('real-world books', () {
+    String body(String title) => '<p>${'The young master looked at the ancient sect and smiled as the elders trembled. ' * 3}</p>';
+
+    test('a title the book repeats at the top of a chapter is dropped (headings, divs, split over lines), unless it is all there is', () async {
+      final book = await open(buildEpub(
+        docs: [
+          Doc('a.xhtml', '<div class="n">322</div><h1>Echoes and Accusations</h1>${body('a')}'),
+          Doc('b.xhtml', '<p><span>Chapter 1:<br/>Is This Another World?</span></p><p>&#160;</p>${body('b')}'),
+          Doc('c.xhtml', '<p>Interlude</p>'),
+          Doc('d.xhtml', '<h2>Different heading</h2>${body('d')}'),
+        ],
+        toc: tocOf([('322. Echoes and Accusations', 'a.xhtml'), ('Chapter 1: Is This Another World?', 'b.xhtml'), ('Interlude', 'c.xhtml'), ('The Real Title', 'd.xhtml')]),
+      ));
+      String firstWords(String html) => text(html.replaceAll('&nbsp;', ' ')).split(' ').take(2).join(' ');
+      expect(firstWords(await book.chapterHtml(book.chapters[0], imageRef: ref)), 'The young');
+      expect(firstWords(await book.chapterHtml(book.chapters[1], imageRef: ref)), 'The young');
+      expect(text(await book.chapterHtml(book.chapters[2], imageRef: ref)), 'Interlude', reason: 'a chapter that is only its title keeps it');
+      expect(firstWords(await book.chapterHtml(book.chapters[3], imageRef: ref)), 'Different heading');
+    });
+
+    test('front and back matter is not chapters: title pages, contents, copyright, newsletters, ads for other books; short chapters in the middle stay', () async {
+      final book = await open(buildEpub(
+        docs: [
+          Doc('title.xhtml', '<h1>The Book</h1><p>Book 9</p>'),
+          Doc('toc.xhtml', '<h1>Contents</h1>${'<p><a href="c1.xhtml">1. A chapter</a></p>' * 10}'),
+          Doc('half.xhtml', '<h1>The Book</h1>'),
+          Doc('plates.xhtml', '<div><img src="images/plate.png"/></div>'),
+          Doc('c1.xhtml', '<h1>1</h1>${body('1')}'),
+          Doc('mid.xhtml', '<p>A short interlude.</p>'),
+          Doc('c2.xhtml', body('2')),
+          Doc('news.xhtml', '<h1>Newsletter</h1><p>Sign up for our newsletter to hear about new releases and more.</p><img src="images/ad.png"/>'),
+          Doc('also.xhtml', '<h1>Also by the author</h1><p>Another series, with a long description of the other books.</p>'),
+        ],
+        toc: tocOf([
+          ('Title Page', 'title.xhtml'), ('Contents', 'toc.xhtml'), ('The Book', 'half.xhtml'), ('Plates', 'plates.xhtml'),
+          ('1. One', 'c1.xhtml'), ('Interlude', 'mid.xhtml'), ('2. Two', 'c2.xhtml'), ('Newsletter', 'news.xhtml'), ('Also by Me', 'also.xhtml'),
+        ]),
+        images: {'images/plate.png': png, 'images/ad.png': png},
+      ));
+      expect(book.chapters.map((c) => c.title), ['1. One', 'Interlude', '2. Two']);
+      final one = await book.chapterHtml(book.chapters[0], imageRef: ref);
+      expect(one, contains('img://OEBPS/images/plate.png'), reason: 'the plates page goes to the first chapter');
+      expect(await book.chapterHtml(book.chapters[2], imageRef: ref), isNot(contains('ad.png')), reason: 'the ad\'s picture is not carried');
+    });
+
+    test('a book where every page is short still opens: pages with any text are kept', () async {
+      final book = await open(buildEpub(
+        docs: [Doc('a.xhtml', '<p>Tiny.</p>'), Doc('b.xhtml', '<p>Also tiny.</p>')],
+        toc: tocOf([('Contents', 'a.xhtml'), ('Chapter', 'b.xhtml')]),
+      ));
+      expect(book.chapters.length, 2);
+    });
   });
 }
