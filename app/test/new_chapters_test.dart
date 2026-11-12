@@ -110,6 +110,39 @@ void main() {
     return first.id;
   }
 
+  group('a chapter that becomes locked after it was saved', () {
+    test('keeps its full saved copy: a refresh does not replace it, and reading and re-downloading never fetch the preview', () async {
+      final id = await startedLibraryNovel();
+      final novel = (await services.db.libraryDao.novelById(id))!;
+      await services.novels.saveChapter(id, '/c2', '<p>full text, manual</p>', DownloadOrigin.manual);
+      await services.novels.saveChapter(id, '/c3', '<p>full text, read</p>', DownloadOrigin.read);
+      await setAutoDownload(true);
+
+      // The account lost access to both (login expired, or another source): the list now shows them locked.
+      final locked = _plugin.replaceFirst("name: 'Chapter ' + p.slice(2)", "name: 'Chapter ' + p.slice(2) + (p === '/c2' || p === '/c3' ? ' \u{1F512}' : '')");
+      await services.plugins.uninstall('p');
+      await services.db.sourcesDao.savePlugin(pluginId: 'p', name: 'P', version: '1.0.0', code: locked);
+      await services.novels.refreshNovel('p', '/n');
+      await queueDrained();
+
+      for (final c in ['/c2', '/c3']) {
+        expect(await services.db.downloadsDao.downloadOf(id, c), isNotNull, reason: '$c: the saved copy is kept');
+      }
+      expect(await services.novels.chapterHtml(novel, '/c2', saveAsRead: true), '<p>full text, manual</p>');
+      expect(await services.novels.chapterHtml(novel, '/c3', saveAsRead: true), '<p>full text, read</p>');
+      await expectLater(services.novels.downloadAgain(novel, '/c3'), throwsStateError, reason: 'locked: would only fetch the preview');
+      expect((await services.db.downloadsDao.downloadOf(id, '/c3'))!.origin, DownloadOrigin.read);
+    });
+
+    test('a locked chapter without a saved copy is not saved when opened (only a preview comes back)', () async {
+      await setPlugin(['/c1', '/c2', '/c3'], lockedPath: '/c2');
+      final id = await startedLibraryNovel();
+      final novel = (await services.db.libraryDao.novelById(id))!;
+      expect(await services.novels.chapterHtml(novel, '/c2', saveAsRead: true), '<p>text</p>');
+      expect(await services.db.downloadsDao.downloadOf(id, '/c2'), isNull);
+    });
+  });
+
   group('automatic download of new chapters follows any refresh', () {
     test('a library update downloads the new unlocked chapters of a started novel; locked ones are skipped', () async {
       final id = await startedLibraryNovel();
