@@ -126,6 +126,19 @@ void main() {
       expect((await services.db.updatesDao.watchUpdates().first).map((e) => e.chapterPath), ['/c4', '/c5'], reason: 'both on the Updates tab');
     });
 
+    test('a chapter that unlocks is downloaded too (its preview is dropped), and is not a new chapter', () async {
+      await setPlugin(['/c1', '/c2', '/c3'], lockedPath: '/c2');
+      final id = await startedLibraryNovel();
+      await setAutoDownload(true);
+      await setPlugin(['/c1', '/c2', '/c3']); // c2 unlocked on the site
+      final result = await services.novels.refreshAndCount('p', '/n');
+      await queueDrained();
+      expect(result.newChapters, 0, reason: 'unlocking is not a new chapter');
+      final c2 = await services.db.downloadsDao.downloadOf(id, '/c2');
+      expect(c2?.origin, DownloadOrigin.manual, reason: 'downloaded automatically');
+      expect(await services.db.downloadsDao.downloadOf(id, '/c3'), isNull, reason: 'nothing else is fetched');
+    });
+
     test('a manual refresh of a started novel does the same', () async {
       final id = await startedLibraryNovel();
       await setAutoDownload(true);

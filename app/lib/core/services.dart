@@ -157,7 +157,7 @@ class AppServices {
     // Automatic download follows "new chapters found", whoever found them: a
     // library update, a manual refresh or a refresh on open. Novels you've
     // started only.
-    novels.onNewChapters = (novel, paths) async {
+    novels.onChaptersToDownload = (novel, paths) async {
       final settings = UpdateSettings.fromJson(await db.settingsDao.getSetting(updateSettingsKey));
       if (!settings.autoDownload || await db.libraryDao.continueChapter(novel.id) == null) return;
       final downloadable = await novels.downloadablePaths(novel.id, paths);

@@ -31,7 +31,9 @@ class NovelService {
 
   /// Called after any refresh (manual, library update, on open) that finds new
   /// chapters of a library novel; the app uses it for automatic download.
-  Future<void> Function(NovelRow novel, List<String> newPaths)? onNewChapters;
+  /// Also called with chapters that just unlocked, and (Local) chapters whose
+  /// volume file changed: their saved copy was dropped, so they are fetched again.
+  Future<void> Function(NovelRow novel, List<String> paths)? onChaptersToDownload;
 
   SourceCalls get _host => sources;
 
@@ -108,9 +110,11 @@ class NovelService {
       if (dropped > 0) onLog?.call('Deleted $dropped saved previews of chapters now unlocked');
     }
     final fresh = await _recordNew(existing, id, oldPaths, chapters);
-    if (fresh.isNotEmpty && existing != null && existing.inLibrary) {
+    // New chapters, and unlocked ones whose preview was just dropped, are what automatic download fetches.
+    final toDownload = [...fresh, ...unlocked.where((p) => !fresh.contains(p))];
+    if (toDownload.isNotEmpty && existing != null && existing.inLibrary) {
       try {
-        await onNewChapters?.call(existing, fresh);
+        await onChaptersToDownload?.call(existing, toDownload);
       } catch (e) {
         onLog?.call('Handling new chapters of ${existing.name} failed: $e');
       }
