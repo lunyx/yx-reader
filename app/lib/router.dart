@@ -17,6 +17,8 @@ import 'settings/storage_screen.dart';
 import 'sources/browse_source_screen.dart';
 import 'sources/source_preview_screen.dart';
 import 'sources/sources_screen.dart';
+import 'local/epub_viewer_screen.dart';
+import 'local/local_files_screen.dart';
 import 'webview/webview_screen.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -80,6 +82,15 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
               ? SourcePreviewScreen(args: s.extra! as SourcePreviewArgs)
               : const Scaffold(body: Center(child: Text('Nothing to show.'))),
         ),
+        GoRoute(path: '/local/files', builder: (_, _) => const LocalFilesScreen()),
+        GoRoute(
+          path: '/original',
+          builder: (_, s) => EpubViewerScreen(
+            novel: s.uri.queryParameters['novel']!,
+            file: s.uri.queryParameters['file']!,
+            chapterKey: s.uri.queryParameters['key'],
+          ),
+        ),
         GoRoute(
           path: '/webview',
           builder: (_, s) => WebViewScreen(
@@ -115,5 +126,12 @@ const updatesLocation = '/updates';
 
 String readerLocation(String novelId, String chapterPath, {bool fromStart = false}) =>
     Uri(path: '/reader/$novelId', queryParameters: {'chapter': chapterPath, if (fromStart) 'from': 'start'}).toString();
+/// The Local source's file navigator.
+const localFilesLocation = '/local/files';
+
+/// A local novel's EPUB as the publisher made it, at [key] (a chapter's place in the file) or the start.
+String viewOriginalLocation(String novelFolder, String fileName, {String? key}) =>
+    Uri(path: '/original', queryParameters: {'novel': novelFolder, 'file': fileName, 'key': ?key}).toString();
+
 String webViewLocation(String url, {String? pluginId}) =>
     Uri(path: '/webview', queryParameters: {'url': url, 'plugin': ?pluginId}).toString();

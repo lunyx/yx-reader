@@ -30,7 +30,7 @@ export 'package:plugin_services/plugin_services.dart' show CookieStore, MemoryCo
 
 /// Everything long-lived, created once at startup.
 class AppServices {
-  AppServices._(this.db, this.host, this.sources, this.local, this.images, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this.updater, this._activity, this.keepAlive, this.storage, this.blockedNotes, this.network);
+  AppServices._(this.db, this.host, this.sources, this.local, this.localSource, this.images, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this.updater, this._activity, this.keepAlive, this.storage, this.blockedNotes, this.network);
 
   final AppDatabase db;
   final PluginHost host;
@@ -40,6 +40,9 @@ class AppServices {
 
   /// Turning the Local source on and off.
   final LocalManager local;
+
+  /// The Local source itself (the router sends calls to it).
+  final LocalSource localSource;
   final AppHostServices hostServices;
   final SessionStore sessions;
   final PluginManager plugins;
@@ -190,7 +193,7 @@ class AppServices {
       });
     }
     appLog.info(LogSource.app, 'Started');
-    return AppServices._(db, host, sources, local, images, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, updater, activity, alive, storage, blockedNotes, networkStatus);
+    return AppServices._(db, host, sources, local, localSource, images, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, updater, activity, alive, storage, blockedNotes, networkStatus);
   }
 
   Future<void> dispose() async {

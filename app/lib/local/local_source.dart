@@ -343,12 +343,22 @@ class LocalSource implements SourceCalls {
   @override
   Future<SourcePage> parsePage(String pluginId, String novelPath, String page) => throw UnsupportedError('Local novels have no chapter pages.');
 
-  @override
-  Future<String> parseChapter(String pluginId, String chapterPath) async {
+  /// Splits a chapter path into its novel folder, volume file and place in the file; null if it isn't one.
+  static ({String novel, String file, String key})? parseChapterPath(String chapterPath) {
     final bar = chapterPath.indexOf(_separator);
     final slash = chapterPath.indexOf('/');
-    if (bar < 0 || slash < 0 || slash > bar) throw FormatException('Not a local chapter: $chapterPath');
-    final novel = chapterPath.substring(0, slash), fileName = chapterPath.substring(slash + 1, bar), key = chapterPath.substring(bar + 1);
+    if (bar < 0 || slash < 0 || slash > bar) return null;
+    return (novel: chapterPath.substring(0, slash), file: chapterPath.substring(slash + 1, bar), key: chapterPath.substring(bar + 1));
+  }
+
+  /// The volume's book, for showing the original.
+  Future<EpubBook> originalBook(String novel, String fileName) => _bookOf(novel, fileName);
+
+  @override
+  Future<String> parseChapter(String pluginId, String chapterPath) async {
+    final parts = parseChapterPath(chapterPath);
+    if (parts == null) throw FormatException('Not a local chapter: $chapterPath');
+    final (:novel, file: fileName, :key) = parts;
     final book = await _bookOf(novel, fileName);
     final chapter = book.chapters.where((c) => c.key == key).firstOrNull;
     if (chapter == null) throw LocalFolderUnavailable('This chapter is no longer in "$fileName" (the file changed).');

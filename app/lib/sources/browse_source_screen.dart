@@ -6,6 +6,7 @@ import 'package:plugin_host/plugin_host.dart';
 import '../core/app_log.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
+import '../local/local_source.dart' show localPluginId;
 import '../router.dart';
 
 /// A source's popular / latest list or search results, with endless scrolling.
@@ -87,8 +88,9 @@ class _BrowseSourceScreenState extends ConsumerState<BrowseSourceScreen> {
           if (_meta != null)
             IconButton(
               icon: const Icon(Icons.public),
-              tooltip: 'Open in browser',
-              onPressed: () => context.push(webViewLocation(_meta!.site, pluginId: widget.pluginId)),
+              // Local has no site: its web view is the file navigator.
+              tooltip: widget.pluginId == localPluginId ? 'Files' : 'Open in browser',
+              onPressed: () => context.push(widget.pluginId == localPluginId ? localFilesLocation : webViewLocation(_meta!.site, pluginId: widget.pluginId)),
             ),
         ],
       ),
@@ -114,8 +116,8 @@ class _BrowseSourceScreenState extends ConsumerState<BrowseSourceScreen> {
                   extra: _meta == null
                       ? null
                       : OutlinedButton(
-                          onPressed: () => context.push(webViewLocation(_meta!.site, pluginId: widget.pluginId)),
-                          child: const Text('Open in browser'),
+                          onPressed: () => context.push(widget.pluginId == localPluginId ? localFilesLocation : webViewLocation(_meta!.site, pluginId: widget.pluginId)),
+                          child: Text(widget.pluginId == localPluginId ? 'Files' : 'Open in browser'),
                         ),
                 )
               : LayoutBuilder(builder: (context, c) {

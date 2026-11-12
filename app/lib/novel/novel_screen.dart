@@ -18,7 +18,7 @@ import '../sources/uninstall_flow.dart';
 import 'novel_categories_line.dart';
 import 'download_queue.dart';
 import 'novel_service.dart' show isLockedChapter;
-import '../local/local_source.dart' show localPluginId;
+import '../local/local_source.dart' show LocalSource, localPluginId;
 import 'sections.dart';
 
 final _novelProvider = StreamProvider.family<NovelRow?, String>(
@@ -308,6 +308,11 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                       _refresh();
                     case _More.edit:
                       context.push(editNovelLocation(id));
+                    case _More.original:
+                      // The volume of the selected section (or the first), from the start of the book.
+                      final path = (current?.chapters ?? chapters).firstOrNull?.chapter.path;
+                      final parts = path == null ? null : LocalSource.parseChapterPath(path);
+                      if (parts != null && context.mounted) context.push(viewOriginalLocation(parts.novel, parts.file));
                     case _More.browser:
                       final url = await services.sources.resolveUrl(novel.pluginId, novel.path, isNovel: true);
                       if (context.mounted) context.push(webViewLocation(url, pluginId: novel.pluginId));
@@ -323,7 +328,13 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                     value: _More.edit,
                     child: _MenuRow(Icons.edit_outlined, 'Edit'),
                   ),
-                  if (novel.pluginId != localPluginId) // a local novel has no web page
+                  // A local novel has no web page: it shows the original EPUB instead.
+                  if (novel.pluginId == localPluginId)
+                    const PopupMenuItem(
+                      value: _More.original,
+                      child: _MenuRow(Icons.menu_book_outlined, 'View original'),
+                    )
+                  else
                     const PopupMenuItem(
                       value: _More.browser,
                       child: _MenuRow(Icons.public, 'Open in browser'),
@@ -419,7 +430,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                   if (c.read) const Icon(Icons.check_circle_outline, size: 18),
                 ]),
                 onTap: () => context.push(readerLocation(id, c.chapter.path)),
-                onLongPress: () => _chapterMenu(context, id, c),
+                onLongPress: () => _chapterMenu(context, id, c, local: novel.pluginId == localPluginId),
               );
             },
           ),
@@ -430,7 +441,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     );
   }
 
-  Future<void> _chapterMenu(BuildContext context, String novelId, ChapterWithState c) async {
+  Future<void> _chapterMenu(BuildContext context, String novelId, ChapterWithState c, {bool local = false}) async {
     final lib = ref.read(servicesProvider).db.libraryDao;
     final action = await showModalBottomSheet<String>(
       context: context,
@@ -452,6 +463,8 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
             ListTile(leading: const Icon(Icons.refresh), title: const Text('Download again'), onTap: () => Navigator.pop(c2, 'again')),
           if (c.downloaded)
             ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Delete download'), onTap: () => Navigator.pop(c2, 'delete')),
+          if (local)
+            ListTile(leading: const Icon(Icons.menu_book_outlined), title: const Text('View original'), onTap: () => Navigator.pop(c2, 'original')),
         ]),
       ),
     );
@@ -467,6 +480,9 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
         if (novel != null) ref.read(servicesProvider).downloads.enqueue(novel, [c.chapter.path]);
       case 'delete':
         await ref.read(servicesProvider).novels.deleteDownloads(novelId, [c.chapter.path]);
+      case 'original':
+        final parts = LocalSource.parseChapterPath(c.chapter.path);
+        if (parts != null && context.mounted) context.push(viewOriginalLocation(parts.novel, parts.file, key: parts.key));
       case 'again':
         if (!context.mounted) return;
         final services = ref.read(servicesProvider);
@@ -755,7 +771,7 @@ int findChapter(List<ChapterWithState> chapters, String query) {
   return chapters.indexWhere((c) => c.chapter.name.toLowerCase().contains(q));
 }
 
-enum _More { refresh, edit, browser }
+enum _More { refresh, edit, browser, original }
 
 /// An icon and a label for a menu item.
 class _MenuRow extends StatelessWidget {

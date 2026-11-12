@@ -166,6 +166,99 @@ class EpubBook {
         chapters: [for (final c in json['chapters']! as List) (title: (c as Map)['t'] as String, key: c['k'] as String)],
       );
 
+  /// Documents in reading order.
+  int get documentCount => _spine.length;
+
+  /// Index of the document a chapter key ("path#fragment") starts in, or null.
+  int? documentIndexOf(String key) {
+    final i = _spine.indexOf(key.split('#').first);
+    return i < 0 ? null : i;
+  }
+
+  static const _mimeTypes = {
+    'png': 'image/png',
+    'jpg': 'image/jpeg',
+    'jpeg': 'image/jpeg',
+    'gif': 'image/gif',
+    'webp': 'image/webp',
+    'svg': 'image/svg+xml',
+    'css': 'text/css',
+    'woff': 'font/woff',
+    'woff2': 'font/woff2',
+    'ttf': 'font/ttf',
+    'otf': 'font/otf',
+  };
+
+  /// A resource of the book as a data address (so a page loaded from a string
+  /// can show it); null if it isn't there or is too big to inline.
+  Future<String?> _dataUri(String fromDir, String href) async {
+    if (href.startsWith('data:') || RegExp(r'^[a-z][a-z0-9+.-]*:', caseSensitive: false).hasMatch(href)) return null;
+    final path = _resolve(fromDir, href);
+    final entry = _zip.entry(path);
+    if (entry == null || entry.size > 4 * 1024 * 1024) return null;
+    final type = _mimeTypes[path.split('.').last.toLowerCase()] ?? 'application/octet-stream';
+    return 'data:$type;base64,${base64.encode(await _zip.read(path))}';
+  }
+
+  /// CSS with the images and fonts it names inlined as data addresses.
+  Future<String> _inlineCss(String css, String fromDir) async {
+    final pattern = RegExp(r'''url\(\s*(['"]?)([^)'"]+)\1\s*\)''');
+    final out = StringBuffer();
+    var last = 0;
+    for (final m in pattern.allMatches(css)) {
+      out.write(css.substring(last, m.start));
+      final uri = await _dataUri(fromDir, m[2]!.trim());
+      out.write(uri == null ? m[0] : 'url("$uri")');
+      last = m.end;
+    }
+    out.write(css.substring(last));
+    return out.toString();
+  }
+
+  /// One document of the book as the publisher made it, as a single page: its
+  /// stylesheets, images and fonts inlined. Scripts are removed.
+  Future<String> originalHtml(int index) async {
+    final path = _spine[index];
+    final base = _dirOf(path);
+    final doc = html.parse(utf8.decode(await _zip.read(path), allowMalformed: true));
+    for (final script in doc.querySelectorAll('script')) {
+      script.remove();
+    }
+    for (final link in doc.querySelectorAll('link')) {
+      final href = link.attributes['href'];
+      if (!(link.attributes['rel'] ?? '').toLowerCase().contains('stylesheet') || href == null) {
+        link.remove();
+        continue;
+      }
+      final target = _resolve(base, href);
+      if (!_zip.has(target)) {
+        link.remove();
+        continue;
+      }
+      final css = await _inlineCss(utf8.decode(await _zip.read(target), allowMalformed: true), _dirOf(target));
+      link.replaceWith(dom.Element.tag('style')..text = css);
+    }
+    for (final style in doc.querySelectorAll('style')) {
+      style.text = await _inlineCss(style.text, base);
+    }
+    for (final image in doc.querySelectorAll('img, image')) {
+      final key = image.attributes.containsKey('src') ? 'src' : (image.attributes.containsKey('xlink:href') ? 'xlink:href' : 'href');
+      final src = image.attributes[key];
+      if (src == null) continue;
+      final uri = await _dataUri(base, src);
+      if (uri != null) image.attributes[key] = uri;
+    }
+    var head = doc.head;
+    if (head == null) {
+      head = dom.Element.tag('head');
+      doc.documentElement!.nodes.insert(0, head);
+    }
+    head
+      ..append(dom.Element.tag('meta')..attributes.addAll({'name': 'viewport', 'content': 'width=device-width, initial-scale=1'}))
+      ..append(dom.Element.tag('style')..text = 'img,svg{max-width:100%;height:auto}body{margin:0 1em}');
+    return doc.outerHtml;
+  }
+
   /// An entry of the zip (an image, say).
   Future<Uint8List> readEntry(String zipPath) => _zip.read(zipPath);
 

@@ -74,7 +74,7 @@ Decided with the user, Nov 11 2026, done first as its own step (nothing is synce
 
 In both "View original" cases the app reads the documents from the zip and puts their stylesheets and images inline, so the WebView shows the publisher's formatting and illustrations (also a way to see illustrations before inline images exist). Previous and next buttons move through the book's reading order. A chapter's path already holds the volume's file name and its place in the file, so the file is found by listing its folder.
 
-None of this is built yet; it comes after EPUB reading.
+Built (Nov 11 2026): `local_files_screen.dart` (the navigator; Browse > Local's web-view button, labelled "Files"; Back goes up a folder at a time) and `epub_viewer_screen.dart` (View original: the in-app WebView with JavaScript off and navigation blocked, the document built by `EpubBook.originalHtml`: stylesheets, fonts and images up to 4 MB inlined as data addresses, scripts removed, a viewport tag added; previous and next move through the reading order). The novel menu's View original opens the first document of the selected section's volume (taken from that section's first chapter path); a chapter's opens the document holding it.
 
 ## Where it is set up
 

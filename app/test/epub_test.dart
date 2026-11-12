@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -121,5 +122,31 @@ void main() {
   test('a zip that is not an EPUB, or has nothing to read, says so', () async {
     await expectLater(open(buildEpub(docs: [Doc('a.xhtml', '<img src="x.png"/>')])), throwsA(isA<EpubFormatError>()), reason: 'no text at all');
     await expectLater(open(List.filled(500, 1)), throwsA(isA<ZipFormatError>()));
+  });
+
+  test('the original document comes as one page: stylesheets, fonts and images inlined, scripts removed, other links left alone', () async {
+    final book = await open(buildEpub(
+      docs: [
+        Doc('a.xhtml', '<p class="big">first <img src="images/pic.png" alt=""/></p>',
+            head: '<link rel="stylesheet" type="text/css" href="css/main.css"/><script>alert(1)</script>'),
+        Doc('b.xhtml', '<p>second</p>', head: '<style>p{background:url(images/pic.png)}</style>'),
+      ],
+      toc: tocOf([('A', 'a.xhtml'), ('B', 'b.xhtml')]),
+      images: {'images/pic.png': png},
+      files: {'css/main.css': utf8.encode('.big{font-size:2em;background:url("../images/pic.png")} @font-face{src:url(../fonts/f.woff)}'), 'fonts/f.woff': [1, 2]},
+    ));
+    expect(book.documentCount, 2);
+    expect(book.documentIndexOf('OEBPS/b.xhtml#x'), 1);
+    expect(book.documentIndexOf('OEBPS/missing.xhtml'), isNull);
+    final a = await book.originalHtml(0);
+    expect(a, isNot(contains('<link')), reason: 'the stylesheet is inlined');
+    expect(a, contains('font-size:2em'));
+    expect(a, isNot(contains('script')), reason: 'no scripts');
+    expect(a, isNot(contains('images/pic.png')), reason: 'the image and the images in the CSS are inline');
+    expect(a, contains('data:image/png;base64,'));
+    expect(a, contains('data:font/woff;base64,'));
+    expect(a, contains('name="viewport"'));
+    final b = await book.originalHtml(1);
+    expect(b, contains('background:url("data:image/png;base64,'), reason: 'a style inside the page is inlined too');
   });
 }

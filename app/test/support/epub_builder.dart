@@ -5,10 +5,13 @@ import 'package:archive/archive.dart';
 
 /// A document in a generated EPUB.
 class Doc {
-  const Doc(this.path, this.body, {this.title});
+  const Doc(this.path, this.body, {this.title, this.head = ''});
   final String path; // relative to the OPF directory
   final String body;
   final String? title;
+
+  /// Extra markup for the document's head (stylesheet links, styles, scripts).
+  final String head;
 }
 
 /// Builds a small EPUB in memory for tests. [toc] is nav.xhtml entries
@@ -25,7 +28,7 @@ Uint8List buildEpub({
   String? groupPosition,
   String? coverImage,
   Map<String, List<int>> images = const {},
-  bool manifestSpineSwap = false,
+  Map<String, List<int>> files = const {},
 }) {
   final a = Archive();
   void add(String name, String text) {
@@ -41,8 +44,9 @@ Uint8List buildEpub({
     manifest.write('<item id="d$i" href="${Uri.encodeFull(docs[i].path)}" media-type="application/xhtml+xml"/>');
     spine.write('<itemref idref="d$i"/>');
     add('$opfDir${docs[i].path}',
-        '<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>${docs[i].title ?? ''}</title></head><body>${docs[i].body}</body></html>');
+        '<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>${docs[i].title ?? ''}</title>${docs[i].head}</head><body>${docs[i].body}</body></html>');
   }
+  files.forEach((path, bytes) => a.add(ArchiveFile('$opfDir$path', bytes.length, bytes)));
   var n = 0;
   images.forEach((path, bytes) {
     manifest.write('<item id="img${n++}" href="$path" media-type="image/png"${path == coverImage ? ' properties="cover-image"' : ''}/>');

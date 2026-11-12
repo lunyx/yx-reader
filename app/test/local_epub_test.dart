@@ -306,6 +306,7 @@ void scanTests() {
     vol('Vol 1.epub', ['One']);
     vol('Vol 2.epub', ['Two']);
     await source.parseNovel(localPluginId, 'N');
+    final vol2 = File('${root.path}/N/Vol 2.epub').readAsBytesSync();
     File('${root.path}/N/Vol 2.epub').deleteSync();
     vol('Vol 3.epub', ['Three']);
     var novel = await source.parseNovel(localPluginId, 'N');
@@ -313,7 +314,7 @@ void scanTests() {
     expect((await store.volumes('N')).firstWhere((v) => v.fileName == 'Vol 2.epub').missing, isTrue);
     await expectLater(source.parseChapter(localPluginId, novel.chapters[1].path), throwsA(predicate((e) => e.toString().contains('not in the folder'))));
 
-    vol('Vol 2.epub', ['Two']); // the same book again
+    File('${root.path}/N/Vol 2.epub').writeAsBytesSync(vol2); // the very same file again (a rebuilt zip would differ by its timestamps)
     novel = await source.parseNovel(localPluginId, 'N');
     expect((await store.volumes('N')).firstWhere((v) => v.fileName == 'Vol 2.epub').missing, isFalse);
     expect(await source.parseChapter(localPluginId, novel.chapters[1].path), contains('Two'));

@@ -1,0 +1,117 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../core/services.dart';
+import '../settings/storage_screen.dart' show formatBytes;
+import 'folder_access.dart';
+import 'local_source.dart';
+
+/// The Local source's web view: a read-only file navigator. It starts in the
+/// Local folder and lists everything in each folder, including files that have
+/// nothing to do with any novel. You can go down into folders and back up as
+/// far as the Local folder; files are not opened from here.
+class LocalFilesScreen extends ConsumerStatefulWidget {
+  const LocalFilesScreen({super.key});
+
+  @override
+  ConsumerState<LocalFilesScreen> createState() => _LocalFilesScreenState();
+}
+
+class _LocalFilesScreenState extends ConsumerState<LocalFilesScreen> {
+  final _trail = <({String id, String name})>[]; // the Local folder first
+  List<FolderEntry>? _entries;
+  Object? _error;
+
+  FolderAccess get _access => ref.read(servicesProvider).local.access;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  Future<void> _start() async {
+    final s = await ref.read(servicesProvider).local.settings();
+    if (!mounted) return;
+    if (!s.enabled || s.folderId == null) {
+      setState(() => _error = const LocalFolderUnavailable('The Local folder is not set.'));
+      return;
+    }
+    _trail.add((id: s.folderId!, name: 'Local'));
+    await _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _entries = null;
+      _error = null;
+    });
+    try {
+      final here = _trail.last.id;
+      if (!await _access.canOpen(here)) throw const LocalFolderUnavailable('This folder can\'t be opened. It may have been removed, or access was revoked.');
+      final list = await _access.list(here);
+      list.sort((a, b) => a.isDir != b.isDir ? (a.isDir ? -1 : 1) : compareNatural(a.name, b.name));
+      if (mounted) setState(() => _entries = list);
+    } on Object catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  void _into(FolderEntry dir) {
+    _trail.add((id: dir.id, name: dir.name));
+    _load();
+  }
+
+  void _up() {
+    if (_trail.length <= 1) return;
+    _trail.removeLast();
+    _load();
+  }
+
+  static String _date(DateTime t) {
+    final l = t.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${l.year}-${two(l.month)}-${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final entries = _entries;
+    return PopScope(
+      canPop: _trail.length <= 1,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _up();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(_trail.map((t) => t.name).join(' / '), overflow: TextOverflow.ellipsis),
+          leading: _trail.length > 1
+              ? IconButton(key: const ValueKey('files-up'), icon: const Icon(Icons.arrow_upward), tooltip: 'Up one folder', onPressed: _up)
+              : null,
+        ),
+        body: _error != null
+            ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('$_error', textAlign: TextAlign.center)))
+            : entries == null
+                ? const Center(child: CircularProgressIndicator())
+                : entries.isEmpty
+                    ? const Center(child: Text('This folder is empty.'))
+                    : ListView.builder(
+                        itemCount: entries.length,
+                        itemBuilder: (_, i) {
+                          final e = entries[i];
+                          final details = [
+                            if (!e.isDir && e.size >= 0) formatBytes(e.size),
+                            if (e.modified != null) _date(e.modified!),
+                          ].join(' · ');
+                          return ListTile(
+                            leading: Icon(e.isDir ? Icons.folder_outlined : Icons.insert_drive_file_outlined),
+                            title: Text(e.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                            subtitle: details.isEmpty ? null : Text(details),
+                            onTap: e.isDir ? () => _into(e) : null,
+                          );
+                        },
+                      ),
+      ),
+    );
+  }
+}
