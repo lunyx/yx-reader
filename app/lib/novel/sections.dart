@@ -96,8 +96,9 @@ final groupModesProvider = StreamProvider<Map<String, GroupMode>>((ref) => ref
 
 /// A chapter's name for use outside the chapter list: "Volume 2 · Chapter 3"
 /// when its novel is grouped, because a bare "Chapter 3" is ambiguous there.
-String chapterLabel(String name, String? section, {required int sectionCount, required GroupMode? mode, required bool defaultOn}) {
-  if (section == null || !isGrouped(sectionCount: sectionCount, local: false, mode: mode ?? GroupMode.followDefault, defaultOn: defaultOn)) {
+String chapterLabel(String name, String? section,
+    {required int sectionCount, required GroupMode? mode, required bool defaultOn, bool local = false}) {
+  if (section == null || !isGrouped(sectionCount: sectionCount, local: local, mode: mode ?? GroupMode.followDefault, defaultOn: defaultOn)) {
     return name;
   }
   return '${sectionName(section)} · $name';

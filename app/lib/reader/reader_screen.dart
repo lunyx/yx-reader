@@ -15,6 +15,7 @@ import '../core/services.dart';
 import '../core/widgets.dart';
 import '../settings/app_settings.dart';
 import '../novel/novel_screen.dart' show findChapter;
+import '../local/local_source.dart' show localPluginId;
 import '../novel/sections.dart';
 import '../router.dart';
 import 'content.dart';
@@ -129,7 +130,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       _chapters = await lib.watchChapters(widget.novelId).first;
       final mode = groupModeFromJson((await _services.db.settingsDao.novelSettings(widget.novelId))[groupModeKey]);
       final defaultOn = ChapterListSettings.fromJson(await _services.db.settingsDao.getSetting(chapterListSettingsKey)).groupOnlineBySection;
-      _grouped = isGrouped(sectionCount: sectionsOf(_chapters).length, local: false, mode: mode, defaultOn: defaultOn);
+      _grouped = isGrouped(sectionCount: sectionsOf(_chapters).length, local: novel?.pluginId == localPluginId, mode: mode, defaultOn: defaultOn);
       _start = math.max(0, _chapters.indexWhere((c) => c.chapter.path == widget.chapterPath));
       // Set last: build() reads _start as soon as _novel is non-null.
       _novel = novel;
@@ -1027,7 +1028,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                           child: _EndCard(
                             key: _endKey,
                             color: theme.text,
-                            text: nextSection < 0
+                            // A local book just ends; an online novel says where the source stands.
+                            text: nextSection < 0 && _novel!.pluginId != localPluginId
                                 ? endOfNovelText(_novel!.status)
                                 : 'End of ${sectionName(_chapters[last].chapter.section)}',
                             next: nextSection < 0 ? null : sectionName(_chapters[nextSection].chapter.section),

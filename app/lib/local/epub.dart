@@ -1,0 +1,394 @@
+import 'dart:convert';
+
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html;
+import 'package:xml/xml.dart';
+
+import 'zip_reader.dart';
+
+class EpubFormatError implements Exception {
+  const EpubFormatError(this.message);
+  final String message;
+  @override
+  String toString() => 'Not a readable EPUB: $message';
+}
+
+/// Part of one document: from the element with id [from] (null: its start) up
+/// to, not including, the element with id [to] (null: its end).
+class _Slice {
+  const _Slice(this.doc, {this.from, this.to});
+  final int doc;
+  final String? from, to;
+}
+
+/// A chapter of a volume: where its text is, not the text itself.
+class EpubChapter {
+  EpubChapter._(this.title, this.key, this._slices, this._leadingImages, this._trailingImages);
+
+  /// From the table of contents.
+  final String title;
+
+  /// Stable place of the chapter in the file: its first document and fragment
+  /// ("OEBPS/ch1.xhtml#part2"). Survives a rescan while the book is unchanged.
+  final String key;
+  final List<_Slice> _slices;
+  final List<String> _leadingImages, _trailingImages;
+}
+
+/// One EPUB file: its metadata and chapters, read through a [RangeSource]
+/// (only the pieces needed, never the whole file).
+class EpubBook {
+  EpubBook._(this._zip, this._spine, this.title, this.creators, this.seriesIndex, this.coverPath, this.chapters);
+
+  final ZipReader _zip;
+  final List<String> _spine;
+  final String? title;
+  final List<String> creators;
+
+  /// Position in a series (calibre `series_index` or EPUB 3 `group-position`), if the book says.
+  final double? seriesIndex;
+
+  /// The cover image's path inside the zip, if the book names one.
+  final String? coverPath;
+  final List<EpubChapter> chapters;
+
+  /// Opens the book and works out its chapters from the table of contents.
+  static Future<EpubBook> open(RangeSource source) async {
+    final zip = await ZipReader.open(source);
+    final container = await _xml(zip, 'META-INF/container.xml');
+    final opfPath = container.descendantElements.where((e) => e.name.local == 'rootfile').map((e) => e.getAttribute('full-path')).whereType<String>().firstOrNull;
+    if (opfPath == null || !zip.has(opfPath)) throw const EpubFormatError('no package file');
+    final opf = await _xml(zip, opfPath);
+    final base = _dirOf(opfPath);
+
+    final manifest = <String, ({String path, String type, String properties})>{};
+    for (final e in _all(opf, 'item')) {
+      final id = e.getAttribute('id'), href = e.getAttribute('href');
+      if (id == null || href == null) continue;
+      manifest[id] = (path: _resolve(base, href), type: e.getAttribute('media-type') ?? '', properties: e.getAttribute('properties') ?? '');
+    }
+    final spineElement = _all(opf, 'spine').firstOrNull;
+    final spine = <String>[
+      for (final r in spineElement == null ? const <XmlElement>[] : _all(spineElement, 'itemref'))
+        if (manifest[r.getAttribute('idref')] case final item? when zip.has(item.path)) item.path,
+    ];
+    if (spine.isEmpty) throw const EpubFormatError('no readable content');
+
+    // Metadata.
+    String? title;
+    final creators = <String>[];
+    double? seriesIndex;
+    String? coverId;
+    for (final m in _all(opf, 'title')) {
+      title ??= m.innerText.trim();
+    }
+    for (final m in _all(opf, 'creator')) {
+      final t = m.innerText.trim();
+      if (t.isNotEmpty) creators.add(t);
+    }
+    for (final m in _all(opf, 'meta')) {
+      final name = m.getAttribute('name'), property = m.getAttribute('property');
+      if (name == 'calibre:series_index') seriesIndex ??= double.tryParse(m.getAttribute('content') ?? '');
+      if (property == 'group-position') seriesIndex ??= double.tryParse(m.innerText.trim());
+      if (name == 'cover') coverId = m.getAttribute('content');
+    }
+    String? coverPath = coverId == null ? null : manifest[coverId]?.path;
+    coverPath ??= manifest.values.where((i) => i.properties.split(' ').contains('cover-image')).map((i) => i.path).firstOrNull;
+    if (title != null && title.isEmpty) title = null;
+
+    // Documents: text or images only? (Read once; the chapters are cut from them.)
+    final docs = <_Doc>[for (final path in spine) await _Doc.read(zip, path)];
+    final toc = await _toc(zip, opf, manifest, spineElement);
+    final chapters = _chapters(spine, docs, toc, coverPath);
+    if (chapters.isEmpty) throw const EpubFormatError('no chapters with text');
+    return EpubBook._(zip, spine, title, creators, seriesIndex, coverPath, chapters);
+  }
+
+  /// The chapter's HTML. [imageRef] turns an image's path inside the zip into
+  /// what the reader should load.
+  Future<String> chapterHtml(EpubChapter chapter, {required String Function(String zipPath) imageRef}) async {
+    final out = StringBuffer();
+    String img(String path) => '<p><img src="${const HtmlEscape(HtmlEscapeMode.attribute).convert(imageRef(path))}"></p>';
+    for (final p in chapter._leadingImages) {
+      out.write(img(p));
+    }
+    for (final s in chapter._slices) {
+      final doc = await _Doc.read(_zip, _spine[s.doc]);
+      final body = doc.body();
+      _cut(body, from: s.from, to: s.to);
+      for (final image in body.querySelectorAll('img, image')) {
+        final src = _imageSource(image);
+        if (src == null) continue;
+        final target = _resolve(_dirOf(_spine[s.doc]), src);
+        image.attributes['src'] = imageRef(target);
+        image.attributes.remove('srcset');
+      }
+      out.write(body.innerHtml);
+    }
+    for (final p in chapter._trailingImages) {
+      out.write(img(p));
+    }
+    return out.toString();
+  }
+}
+
+// --- reading the package ---
+
+Future<XmlDocument> _xml(ZipReader zip, String path) async {
+  try {
+    return XmlDocument.parse(utf8.decode(await zip.read(path), allowMalformed: true));
+  } on XmlException catch (e) {
+    throw EpubFormatError('$path is not valid XML (${e.message})');
+  } on ZipFormatError catch (e) {
+    throw EpubFormatError(e.message);
+  }
+}
+
+Iterable<XmlElement> _all(XmlNode node, String local) => node.descendantElements.where((e) => e.name.local == local);
+
+String _dirOf(String path) {
+  final i = path.lastIndexOf('/');
+  return i < 0 ? '' : path.substring(0, i + 1);
+}
+
+/// [href] (maybe percent-encoded, maybe with a fragment) relative to the directory [base], as a path inside the zip.
+String _resolve(String base, String href) {
+  var h = href;
+  final hash = h.indexOf('#');
+  if (hash >= 0) h = h.substring(0, hash);
+  try {
+    h = Uri.decodeFull(h);
+  } on Object {
+    // keep as is
+  }
+  final out = <String>[];
+  for (final part in '$base$h'.split('/')) {
+    if (part == '..') {
+      if (out.isNotEmpty) out.removeLast();
+    } else if (part != '.' && part.isNotEmpty) {
+      out.add(part);
+    }
+  }
+  return out.join('/');
+}
+
+String? _fragmentOf(String href) {
+  final hash = href.indexOf('#');
+  if (hash < 0 || hash == href.length - 1) return null;
+  try {
+    return Uri.decodeComponent(href.substring(hash + 1));
+  } on Object {
+    return href.substring(hash + 1);
+  }
+}
+
+String? _imageSource(dom.Element e) => e.attributes['src'] ?? e.attributes['xlink:href'] ?? e.attributes['href'];
+
+class _Doc {
+  _Doc(this.path, this._source, this.hasText, this.images);
+  final String path;
+  final String _source;
+  final bool hasText;
+
+  /// Image paths inside the zip, in order.
+  final List<String> images;
+
+  static Future<_Doc> read(ZipReader zip, String path) async {
+    final source = utf8.decode(await zip.read(path), allowMalformed: true);
+    final body = html.parse(source).body;
+    final images = [
+      if (body != null)
+        for (final e in body.querySelectorAll('img, image'))
+          if (_imageSource(e) case final src? when !src.startsWith('data:')) _resolve(_dirOf(path), src),
+    ];
+    return _Doc(path, source, body != null && body.text.trim().isNotEmpty, images);
+  }
+
+  dom.Element body() => html.parse(_source).body ?? dom.Element.tag('body');
+}
+
+// --- table of contents ---
+
+class _TocEntry {
+  _TocEntry(this.title, this.href, this.children);
+  final String title;
+
+  /// Resolved path inside the zip plus "#fragment", or null for a heading without a target.
+  final String? href;
+  final List<_TocEntry> children;
+}
+
+Future<List<_TocEntry>> _toc(ZipReader zip, XmlDocument opf, Map<String, ({String path, String type, String properties})> manifest, XmlElement? spine) async {
+  final nav = manifest.values.where((i) => i.properties.split(' ').contains('nav')).firstOrNull;
+  if (nav != null && zip.has(nav.path)) {
+    final entries = _navDocument(utf8.decode(await zip.read(nav.path), allowMalformed: true), _dirOf(nav.path));
+    if (entries.isNotEmpty) return entries;
+  }
+  final ncxId = spine?.getAttribute('toc');
+  final ncx = (ncxId == null ? null : manifest[ncxId]) ?? manifest.values.where((i) => i.type == 'application/x-dtbncx+xml').firstOrNull;
+  if (ncx != null && zip.has(ncx.path)) {
+    try {
+      final doc = XmlDocument.parse(utf8.decode(await zip.read(ncx.path), allowMalformed: true));
+      final map = _all(doc, 'navMap').firstOrNull;
+      if (map != null) return _ncxPoints(map, _dirOf(ncx.path));
+    } on XmlException {
+      // fall through: no usable table of contents
+    }
+  }
+  return const [];
+}
+
+List<_TocEntry> _ncxPoints(XmlElement parent, String base) => [
+      for (final p in parent.childElements.where((e) => e.name.local == 'navPoint'))
+        () {
+          final label = _all(p, 'text').firstOrNull?.innerText.trim() ?? '';
+          final src = p.childElements.where((e) => e.name.local == 'content').firstOrNull?.getAttribute('src');
+          final href = src == null ? null : _withFragment(base, src);
+          return _TocEntry(label, href, _ncxPoints(p, base));
+        }(),
+    ];
+
+String _withFragment(String base, String href) {
+  final path = _resolve(base, href);
+  final hash = href.indexOf('#');
+  return hash < 0 ? path : '$path${href.substring(hash)}';
+}
+
+List<_TocEntry> _navDocument(String source, String base) {
+  final navs = html.parse(source).querySelectorAll('nav');
+  if (navs.isEmpty) return const [];
+  final toc = navs.where((n) => (n.attributes['epub:type'] ?? n.attributes['type'] ?? '').split(' ').contains('toc')).firstOrNull ?? navs.first;
+  final list = toc.querySelector('ol') ?? toc.querySelector('ul');
+  return list == null ? const [] : _navList(list, base);
+}
+
+List<_TocEntry> _navList(dom.Element list, String base) => [
+      for (final li in list.children.where((e) => e.localName == 'li'))
+        () {
+          final a = li.children.where((e) => e.localName == 'a').firstOrNull;
+          final heading = a ?? li.children.where((e) => e.localName == 'span').firstOrNull;
+          final sub = li.children.where((e) => e.localName == 'ol' || e.localName == 'ul').firstOrNull;
+          final href = a?.attributes['href'];
+          return _TocEntry((heading?.text ?? '').replaceAll(RegExp(r'\s+'), ' ').trim(), href == null ? null : _withFragment(base, href),
+              sub == null ? const [] : _navList(sub, base));
+        }(),
+    ];
+
+/// The entries that are chapters, in order: leaves, and parents with a target of their own.
+void _flatten(List<_TocEntry> entries, List<_TocEntry> out) {
+  for (final e in entries) {
+    if (e.href != null && !e.children.any((c) => c.href == e.href)) out.add(e);
+    _flatten(e.children, out);
+  }
+}
+
+// --- chapters ---
+
+List<EpubChapter> _chapters(List<String> spine, List<_Doc> docs, List<_TocEntry> toc, String? coverPath) {
+  final flat = <_TocEntry>[];
+  _flatten(toc, flat);
+  final index = {for (var i = 0; i < spine.length; i++) spine[i]: i};
+  // (title, doc, fragment) for each entry whose document is in the reading order.
+  var entries = <({String title, int doc, String? fragment})>[
+    for (final e in flat)
+      if (index[e.href!.split('#').first] case final doc?) (title: e.title, doc: doc, fragment: _fragmentOf(e.href!)),
+  ];
+  if (entries.isEmpty) {
+    // No usable table of contents: one chapter per document.
+    entries = [for (var i = 0; i < spine.length; i++) (title: '', doc: i, fragment: null)];
+  }
+  // Keep reading order if the table of contents wanders (stable on ties).
+  final order = List.generate(entries.length, (i) => i)..sort((a, b) => entries[a].doc != entries[b].doc ? entries[a].doc - entries[b].doc : a - b);
+  entries = [for (final i in order) entries[i]];
+
+  // Images of illustration-only documents before the first chapter go to it (the cover does not).
+  final leading = <String>[
+    for (var d = 0; d < entries.first.doc; d++)
+      if (!docs[d].hasText) ...docs[d].images.where((p) => p != coverPath),
+  ];
+
+  final built = <({String title, String key, List<_Slice> slices, bool text, List<String> images})>[];
+  for (var i = 0; i < entries.length; i++) {
+    final e = entries[i];
+    final next = i + 1 < entries.length ? entries[i + 1] : null;
+    final slices = <_Slice>[];
+    if (next != null && next.doc == e.doc) {
+      slices.add(_Slice(e.doc, from: e.fragment, to: next.fragment));
+    } else {
+      slices.add(_Slice(e.doc, from: e.fragment));
+      final lastFull = next == null ? spine.length - 1 : next.doc - 1;
+      for (var d = e.doc + 1; d <= lastFull; d++) {
+        slices.add(_Slice(d));
+      }
+      if (next?.fragment != null) slices.add(_Slice(next!.doc, to: next.fragment));
+    }
+    final text = slices.any((s) => s.from == null && s.to == null ? docs[s.doc].hasText : _sliceHasText(docs[s.doc], s));
+    final images = [
+      for (final s in slices) ...docs[s.doc].images.where((p) => p != coverPath),
+    ];
+    final title = e.title.isNotEmpty ? e.title : _docTitle(docs[e.doc], e.doc);
+    built.add((title: title, key: e.fragment == null ? spine[e.doc] : '${spine[e.doc]}#${e.fragment}', slices: slices, text: text, images: images));
+  }
+
+  // A chapter with no text (illustrations, a cover page) is not a chapter: its
+  // images go to the start of the next one, or the end of the last.
+  final out = <EpubChapter>[];
+  var carry = [...leading];
+  for (final c in built) {
+    if (!c.text) {
+      carry.addAll(c.images);
+      continue;
+    }
+    out.add(EpubChapter._(c.title, c.key, c.slices, carry, const []));
+    carry = [];
+  }
+  if (carry.isNotEmpty && out.isNotEmpty) {
+    final last = out.removeLast();
+    out.add(EpubChapter._(last.title, last.key, last._slices, last._leadingImages, [...last._trailingImages, ...carry]));
+  }
+  return out;
+}
+
+bool _sliceHasText(_Doc doc, _Slice s) {
+  final body = doc.body();
+  _cut(body, from: s.from, to: s.to);
+  return body.text.trim().isNotEmpty;
+}
+
+String _docTitle(_Doc doc, int index) {
+  final parsed = html.parse(doc._source);
+  final t = (parsed.querySelector('h1,h2,h3')?.text ?? parsed.querySelector('title')?.text ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+  return t.isEmpty ? 'Part ${index + 1}' : t;
+}
+
+/// Removes everything before the element with id [from] and from the element
+/// with id [to] on. A fragment that isn't found is ignored.
+void _cut(dom.Element body, {String? from, String? to}) {
+  dom.Element? find(String id) => body.querySelectorAll('[id]').where((e) => e.id == id).firstOrNull ?? body.querySelectorAll('[name]').where((e) => e.attributes['name'] == id).firstOrNull;
+  final end = to == null ? null : find(to);
+  if (end != null) {
+    // The element and everything after it at each level up to the body.
+    dom.Node n = end;
+    var includeSelf = true;
+    while (n.parentNode != null && n != body) {
+      final siblings = n.parentNode!.nodes;
+      final at = siblings.indexOf(n);
+      for (final s in siblings.sublist(includeSelf ? at : at + 1)) {
+        s.remove();
+      }
+      includeSelf = false;
+      n = n.parentNode!;
+    }
+  }
+  final start = from == null ? null : find(from);
+  if (start != null) {
+    dom.Node n = start;
+    while (n.parentNode != null && n != body) {
+      final siblings = n.parentNode!.nodes;
+      for (final s in siblings.sublist(0, siblings.indexOf(n))) {
+        s.remove();
+      }
+      n = n.parentNode!;
+    }
+  }
+}

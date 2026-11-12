@@ -106,6 +106,17 @@ Overlord on Atsumaru (`atsu.moe`, JSON API: `/api/manga/page`, `/api/manga/allCh
 - So for remote sources, sections can only be guessed from titles. Grouping online sources is opt-in (the setting above) and uses the sections the source itself provides; a "section from title" pattern per source could come later.
 - Note: from the build sandbox, the app's HTTP client gets a 403 from this site while curl gets 200 with identical headers (curl speaks HTTP/2; the app's client only HTTP/1.1). It fits the Cloudflare fingerprint behavior described in [web view](webview.md#cloudflare-solver-byparr).
 
+## Reading EPUBs (built, Nov 11 2026)
+
+`app/lib/local/`: `zip_reader.dart` (a zip read through ranged reads: the end-of-file index, then only the wanted entry; stored and deflated entries, no ZIP64 or encryption), `epub.dart` (container, package file, nav document or NCX, chapters), `local_source.dart` (the source).
+
+- **Volume = file.** A volume's section name is its file name without `.epub` (the user owns file names; the book's own title is often long). Volume order: the books' series positions when every volume gives one, else file names in natural order. Non-EPUB files and subfolders are ignored; a damaged EPUB is skipped without hiding the others (an error only if none is readable).
+- **Chapters come from the table of contents** (EPUB 3 nav, else EPUB 2 NCX; leaves, and a parent only if it has a target of its own). Several chapters in one document are cut at their fragment ids; a chapter over several documents is joined up to the next entry; with no usable table of contents each document is a chapter titled by its heading or "Part N". Documents not listed before the first entry (copyright, title pages) are not chapters.
+- **Text-free chapters are not chapters** (illustration pages, plates, a cover page): their images go to the start of the next chapter, or the end of the last one; the cover image (as the book names it) is left out for the novel's cover. Images are references `epub-image:<folder>/<file>.epub|<path in the zip>`, shown by the images work (reader plan).
+- **A chapter's path** is `<novel folder>/<file>.epub|<its first document and fragment>`, so it survives a rescan while the book is unchanged; if the file changes so that place is gone, opening it says so.
+- **A local novel** is always grouped by volume (with two or more volumes), its volumes are never reordered by the side-stories rule, its Edit screen has no grouping choice, and its last chapter's end card just says "End of <volume>".
+- A parsed book is kept in memory (the last four) so reading chapters of one doesn't parse it each time. Scanning with the size and modified-time fingerprint, and storing the chapter lists, are the next step; today a refresh parses every volume.
+
 ## Build order and open items
 
 1. **Sections in the app:** the setting and per-novel switch, the section selector on the novel screen, section-aware jump, the end-of-section card, section names outside the list, the read marking at section and novel ends. Needs nothing from EPUBs; can be tested with fake multi-section data. Each part is reviewed with the user before it is built.

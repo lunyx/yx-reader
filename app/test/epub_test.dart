@@ -1,0 +1,121 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:yx_reader/local/epub.dart';
+import 'package:yx_reader/local/zip_reader.dart';
+
+import 'support/epub_builder.dart';
+
+String text(String html) => html.replaceAll(RegExp(r'<[^>]*>'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+
+Future<EpubBook> open(List<int> bytes) => EpubBook.open(MemoryRangeSource(Uint8List.fromList(bytes)));
+
+void main() {
+  String ref(String path) => 'img://$path';
+
+  test('chapters follow the nav table of contents, one document each', () async {
+    final book = await open(buildEpub(
+      docs: [
+        Doc('ch1.xhtml', '<h1>One</h1><p>First text.</p>'),
+        Doc('ch2.xhtml', '<h1>Two</h1><p>Second text.</p>'),
+        Doc('ch3.xhtml', '<h1>Three</h1><p>Third text.</p>'),
+      ],
+      toc: tocOf([('Chapter One', 'ch1.xhtml'), ('Chapter Two', 'ch2.xhtml'), ('Chapter Three', 'ch3.xhtml')]),
+      title: 'Vol 1',
+      creator: 'Maruyama',
+    ));
+    expect(book.title, 'Vol 1');
+    expect(book.creators, ['Maruyama']);
+    expect(book.chapters.map((c) => c.title), ['Chapter One', 'Chapter Two', 'Chapter Three']);
+    expect(book.chapters.map((c) => c.key), ['OEBPS/ch1.xhtml', 'OEBPS/ch2.xhtml', 'OEBPS/ch3.xhtml']);
+    expect(text(await book.chapterHtml(book.chapters[1], imageRef: ref)), 'Two Second text.');
+  });
+
+  test('several chapters in one document are cut at their fragments, with nothing repeated or lost', () async {
+    final book = await open(buildEpub(
+      docs: [
+        Doc('book.xhtml',
+            '<div><h2 id="a">A</h2><p>alpha one</p><p>alpha two</p></div><div id="wrap"><h2 id="b">B</h2><p>beta one</p></div><h2 id="c">C</h2><p>gamma one</p>'),
+      ],
+      toc: tocOf([('A', 'book.xhtml#a'), ('B', 'book.xhtml#b'), ('C', 'book.xhtml#c')]),
+    ));
+    expect(book.chapters.map((c) => c.key), ['OEBPS/book.xhtml#a', 'OEBPS/book.xhtml#b', 'OEBPS/book.xhtml#c']);
+    expect(text(await book.chapterHtml(book.chapters[0], imageRef: ref)), 'A alpha one alpha two');
+    expect(text(await book.chapterHtml(book.chapters[1], imageRef: ref)), 'B beta one');
+    expect(text(await book.chapterHtml(book.chapters[2], imageRef: ref)), 'C gamma one');
+  });
+
+  test('a chapter spread over several documents is joined, up to the next table-of-contents entry', () async {
+    final book = await open(buildEpub(
+      docs: [
+        Doc('a.xhtml', '<p>one, part 1</p>'),
+        Doc('b.xhtml', '<p>one, part 2</p>'),
+        Doc('c.xhtml', '<p>two</p>'),
+      ],
+      toc: tocOf([('One', 'a.xhtml'), ('Two', 'c.xhtml')]),
+    ));
+    expect(book.chapters.length, 2);
+    expect(text(await book.chapterHtml(book.chapters[0], imageRef: ref)), 'one, part 1 one, part 2');
+    expect(text(await book.chapterHtml(book.chapters[1], imageRef: ref)), 'two');
+  });
+
+  test('an EPUB 2 NCX is used; a volume heading with chapters under it is not a chapter of its own', () async {
+    final book = await open(buildEpub(
+      docs: [Doc('v.xhtml', '<p>volume title page</p>'), Doc('c1.xhtml', '<p>chapter one</p>'), Doc('c2.xhtml', '<p>chapter two</p>')],
+      ncx: true,
+      toc: [
+        (title: 'Volume 1', href: 'c1.xhtml', children: [(title: 'Ch 1', href: 'c1.xhtml'), (title: 'Ch 2', href: 'c2.xhtml')]),
+      ],
+    ));
+    expect(book.chapters.map((c) => c.title), ['Ch 1', 'Ch 2']);
+  });
+
+  test('without a table of contents each document is a chapter, titled by its heading', () async {
+    final book = await open(buildEpub(docs: [Doc('a.xhtml', '<h1>Prologue</h1><p>x</p>'), Doc('b.xhtml', '<p>no heading</p>')]));
+    expect(book.chapters.map((c) => c.title), ['Prologue', 'Part 2']);
+  });
+
+  test('illustration-only documents are not chapters: their images go to the next chapter (the cover is left out), trailing ones to the last', () async {
+    final book = await open(buildEpub(
+      docs: [
+        Doc('cover.xhtml', '<div><img src="images/cover.png" alt=""/></div>'),
+        Doc('ill1.xhtml', '<div><img src="images/color1.png"/></div>'),
+        Doc('ch1.xhtml', '<p>text one <img src="images/inline.png"/> more</p>'),
+        Doc('mid.xhtml', '<div><img src="images/color2.png"/></div>'),
+        Doc('ch2.xhtml', '<p>text two</p>'),
+        Doc('end.xhtml', '<div><img src="images/color3.png"/></div>'),
+      ],
+      toc: tocOf([('Cover', 'cover.xhtml'), ('Illustrations', 'ill1.xhtml'), ('One', 'ch1.xhtml'), ('Plate', 'mid.xhtml'), ('Two', 'ch2.xhtml'), ('Afterword plates', 'end.xhtml')]),
+      images: {'images/cover.png': [1], 'images/color1.png': [2], 'images/inline.png': [3], 'images/color2.png': [4], 'images/color3.png': [5]},
+      coverImage: 'images/cover.png',
+    ));
+    expect(book.coverPath, 'OEBPS/images/cover.png');
+    expect(book.chapters.map((c) => c.title), ['One', 'Two']);
+    final one = await book.chapterHtml(book.chapters[0], imageRef: ref);
+    expect(one, isNot(contains('cover.png')));
+    expect(one.indexOf('img://OEBPS/images/color1.png'), lessThan(one.indexOf('text one')), reason: 'the illustration page comes first');
+    expect(one, contains('img://OEBPS/images/inline.png'), reason: 'an image inside the text stays in place');
+    final two = await book.chapterHtml(book.chapters[1], imageRef: ref);
+    expect(two.indexOf('img://OEBPS/images/color2.png'), lessThan(two.indexOf('text two')), reason: 'a plate before a chapter joins it');
+    expect(two.indexOf('img://OEBPS/images/color3.png'), greaterThan(two.indexOf('text two')), reason: 'trailing plates go to the end');
+  });
+
+  test('series position from calibre or EPUB 3; percent-encoded names and an OPF in a subfolder', () async {
+    final a = await open(buildEpub(docs: [Doc('c.xhtml', '<p>x</p>')], calibreIndex: '2.0'));
+    expect(a.seriesIndex, 2.0);
+    final b = await open(buildEpub(docs: [Doc('c.xhtml', '<p>x</p>')], groupPosition: '10'));
+    expect(b.seriesIndex, 10.0);
+    final c = await open(buildEpub(
+      docs: [Doc('text/第 1 章.xhtml', '<p>こんにちは</p>')],
+      toc: tocOf([('第1章', 'text/%E7%AC%AC%201%20%E7%AB%A0.xhtml')]),
+      opfDir: 'item/',
+    ));
+    expect(c.chapters.single.key, 'item/text/第 1 章.xhtml');
+    expect(text(await c.chapterHtml(c.chapters.single, imageRef: ref)), 'こんにちは');
+  });
+
+  test('a zip that is not an EPUB, or has nothing to read, says so', () async {
+    await expectLater(open(buildEpub(docs: [Doc('a.xhtml', '<img src="x.png"/>')])), throwsA(isA<EpubFormatError>()), reason: 'no text at all');
+    await expectLater(open(List.filled(500, 1)), throwsA(isA<ZipFormatError>()));
+  });
+}

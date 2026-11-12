@@ -248,7 +248,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     final sections = sectionsOf(chapters);
     final grouped = isGrouped(
       sectionCount: sections.length,
-      local: false,
+      local: novel.pluginId == localPluginId,
       mode: ref.watch(groupModeProvider(id)).value ?? GroupMode.followDefault,
       defaultOn: ref.watch(chapterListSettingsProvider).value?.groupOnlineBySection ?? false,
     );

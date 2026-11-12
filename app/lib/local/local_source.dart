@@ -1,7 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:plugin_host/plugin_host.dart';
 import 'package:storage/storage.dart';
 
+import 'epub.dart';
 import 'folder_access.dart';
+import 'zip_reader.dart';
 
 /// The built-in Local source's id; no plugin may use it.
 const localPluginId = 'local';
@@ -97,14 +101,93 @@ class LocalSource implements SourceCalls {
     ];
   }
 
+  /// Chapter paths look like `folder/file.epub` + `|` + the place in the file.
+  static const _separator = '|';
+
+  Future<FolderEntry> _root() async {
+    final s = await settings();
+    final folder = s.folderId;
+    if (!s.enabled || folder == null) throw const LocalFolderUnavailable('The Local folder is not set.');
+    if (!await access.canOpen(folder)) {
+      throw LocalFolderUnavailable('The Local folder can\'t be opened: ${s.display ?? folder}. It may have been removed, or access was revoked.');
+    }
+    return FolderEntry(id: folder, name: s.display ?? '', isDir: true);
+  }
+
+  Future<List<FolderEntry>> _volumeFiles(String novelFolder) async {
+    final root = await _root();
+    final dir = (await access.list(root.id)).where((e) => e.isDir && e.name == novelFolder).firstOrNull;
+    if (dir == null) throw LocalFolderUnavailable('The folder "$novelFolder" is not in the Local folder any more.');
+    return [for (final e in await access.list(dir.id)) if (!e.isDir && e.name.toLowerCase().endsWith('.epub')) e];
+  }
+
+  // The last few books opened, so reading chapters of one doesn't parse it each time.
+  final _open = <String, EpubBook>{};
+
+  Future<EpubBook> _book(FolderEntry file) async {
+    final key = '${file.id}|${file.size}|${file.modified?.millisecondsSinceEpoch}';
+    final cached = _open.remove(key);
+    if (cached != null) return _open[key] = cached; // most recent last
+    final book = await EpubBook.open(_FolderRange(access, file));
+    _open[key] = book;
+    while (_open.length > 4) {
+      _open.remove(_open.keys.first);
+    }
+    return book;
+  }
+
   @override
-  Future<SourceNovel> parseNovel(String pluginId, String novelPath) => throw UnsupportedError('Reading EPUB files is not built yet.');
+  Future<SourceNovel> parseNovel(String pluginId, String novelPath) async {
+    final files = await _volumeFiles(novelPath);
+    if (files.isEmpty) throw LocalFolderUnavailable('No EPUB files in "$novelPath".');
+    final volumes = <({FolderEntry file, EpubBook book})>[];
+    final problems = <String>[];
+    for (final f in files) {
+      try {
+        volumes.add((file: f, book: await _book(f)));
+      } on Object catch (e) {
+        problems.add('${f.name}: $e'); // one damaged file doesn't hide the others
+      }
+    }
+    if (volumes.isEmpty) throw FormatException(problems.join('\n'));
+    // The books' own series order if they all give one, else their file names in natural order.
+    final byIndex = volumes.every((v) => v.book.seriesIndex != null);
+    volumes.sort((a, b) {
+      final c = byIndex ? a.book.seriesIndex!.compareTo(b.book.seriesIndex!) : 0;
+      return c != 0 ? c : compareNatural(a.file.name, b.file.name);
+    });
+    final authors = volumes.map((v) => v.book.creators.firstOrNull).whereType<String>().toSet();
+    return SourceNovel(
+      path: novelPath,
+      name: novelPath,
+      author: authors.isEmpty ? null : authors.join(', '),
+      chapters: [
+        for (final v in volumes)
+          for (final c in v.book.chapters)
+            ChapterItem(name: c.title, path: '$novelPath/${v.file.name}$_separator${c.key}', page: _volumeName(v.file.name)),
+      ],
+    );
+  }
+
+  /// A volume is shown under its file's name without ".epub".
+  static String _volumeName(String fileName) => fileName.substring(0, fileName.length - '.epub'.length);
 
   @override
   Future<SourcePage> parsePage(String pluginId, String novelPath, String page) => throw UnsupportedError('Local novels have no chapter pages.');
 
   @override
-  Future<String> parseChapter(String pluginId, String chapterPath) => throw UnsupportedError('Reading EPUB files is not built yet.');
+  Future<String> parseChapter(String pluginId, String chapterPath) async {
+    final bar = chapterPath.indexOf(_separator);
+    final slash = chapterPath.indexOf('/');
+    if (bar < 0 || slash < 0 || slash > bar) throw FormatException('Not a local chapter: $chapterPath');
+    final novel = chapterPath.substring(0, slash), fileName = chapterPath.substring(slash + 1, bar), key = chapterPath.substring(bar + 1);
+    final file = (await _volumeFiles(novel)).where((f) => f.name == fileName).firstOrNull;
+    if (file == null) throw LocalFolderUnavailable('"$fileName" is not in the folder "$novel" any more.');
+    final book = await _book(file);
+    final chapter = book.chapters.where((c) => c.key == key).firstOrNull;
+    if (chapter == null) throw LocalFolderUnavailable('This chapter is no longer in "$fileName" (the file changed).');
+    return book.chapterHtml(chapter, imageRef: (zipPath) => 'epub-image:$novel/$fileName$_separator$zipPath');
+  }
 
   @override
   Future<String> resolveUrl(String pluginId, String path, {bool isNovel = false}) async => path;
@@ -179,4 +262,15 @@ class LocalManager {
     await db.settingsDao.setSetting(localSettingsKey, null);
     await db.sourcesDao.uninstallPlugin(localPluginId);
   }
+}
+
+/// A file in the Local folder, read in pieces through [FolderAccess].
+class _FolderRange implements RangeSource {
+  _FolderRange(this.access, this.file);
+  final FolderAccess access;
+  final FolderEntry file;
+  @override
+  int get length => file.size;
+  @override
+  Future<Uint8List> read(int start, int count) => access.readRange(file.id, start, count);
 }

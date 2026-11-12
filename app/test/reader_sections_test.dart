@@ -6,8 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/core/services.dart';
+import 'package:yx_reader/local/folder_access.dart';
+import 'package:yx_reader/local/local_source.dart';
 import 'package:yx_reader/novel/sections.dart';
 import 'package:yx_reader/reader/reader_screen.dart';
+
+import 'support/epub_builder.dart';
 
 String html(int n) => [for (var p = 0; p < 40; p++) '<p>Chapter $n paragraph $p. The young master looked at the ancient sect and smiled.</p>'].join();
 
@@ -121,10 +125,60 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a local book: always grouped by volume, and the last volume just ends', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2000);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    late Directory root;
+    late String novelId, lastChapter;
+    await tester.runAsync(() async {
+      root = await Directory.systemTemp.createTemp('yx_local_reader');
+      dir = await Directory.systemTemp.createTemp('yx_local_reader_data');
+      for (final v in ['Vol 1', 'Vol 2']) {
+        final folder = Directory('${root.path}/Book')..createSync(recursive: true);
+        File('${folder.path}/$v.epub').writeAsBytesSync(buildEpub(
+          docs: [Doc('c.xhtml', [for (var p = 0; p < 40; p++) '<p>$v paragraph $p. The young master looked at the ancient sect.</p>'].join())],
+          toc: tocOf([('$v chapter', 'c.xhtml')]),
+        ));
+      }
+      services = await AppServices.create(
+          db: AppDatabase.memory(), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false, folderAccess: _PickFolder(root.path));
+      await services.local.enable();
+      novelId = await services.novels.openNovel(localPluginId, 'Book');
+      lastChapter = (await services.db.libraryDao.watchChapters(novelId).first).last.chapter.path;
+    });
+    id = novelId;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [servicesProvider.overrideWithValue(services)],
+      child: MaterialApp(home: ReaderScreen(novelId: novelId, chapterPath: lastChapter)),
+    ));
+    await settle(tester, 20);
+    expect(find.text('Vol 2 · Vol 2 chapter'), findsWidgets, reason: 'grouped without any setting: the title names the volume');
+    await toEnd(tester);
+    expect(find.text('End of Vol 2'), findsOneWidget);
+    expect(find.text('No more chapters yet'), findsNothing);
+    expect(find.textContaining('Continue to'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester, 5);
+    await tester.runAsync(() async {
+      await services.dispose();
+      await dir.delete(recursive: true);
+      await root.delete(recursive: true);
+    });
+    await tester.pump();
+  });
+
   test('end-of-novel text by status', () {
     expect(endOfNovelText('Ongoing'), "You're all caught up");
     expect(endOfNovelText('Completed'), 'The End');
     expect(endOfNovelText('On Hiatus'), 'On Hiatus');
     expect(endOfNovelText('Unknown'), 'No more chapters yet');
   });
+}
+
+class _PickFolder extends FileSystemFolderAccess {
+  _PickFolder(this.path);
+  final String path;
+  @override
+  Future<PickedFolder?> pick() async => PickedFolder(id: path, display: path);
 }

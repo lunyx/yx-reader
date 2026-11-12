@@ -6,6 +6,7 @@ import '../core/services.dart';
 import '../core/widgets.dart';
 import '../library/categories.dart';
 import '../sources/browse_source_screen.dart' show coverAspectRatio;
+import '../local/local_source.dart' show localPluginId;
 import 'sections.dart';
 
 /// Whether [text] is usable as a cover address: empty (use the source's cover)
@@ -224,7 +225,7 @@ class _NovelEditScreenState extends ConsumerState<NovelEditScreen> {
         else
           _categoryField(categories),
         // Only online novels that have sections; local books are always grouped.
-        if (_sectionCount >= 2) ...[
+        if (_sectionCount >= 2 && novel.pluginId != localPluginId) ...[
           const SizedBox(height: 24),
           DropdownButtonFormField<GroupMode>(
             key: const ValueKey('group-by-section'),
