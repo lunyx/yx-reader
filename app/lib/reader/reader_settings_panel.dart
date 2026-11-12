@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../settings/app_settings.dart';
@@ -124,17 +125,20 @@ class ReaderBehaviorSettings extends StatelessWidget {
         value: s.disableScrolling,
         onChanged: (v) => onChanged(s.copyWith(disableScrolling: v)),
       ),
-      SwitchListTile(
-        title: const Text('Volume buttons turn pages'),
-        subtitle: const Text('Up: previous page, down: next. Only while reading with the controls hidden'),
-        value: s.volumeKeys,
-        onChanged: (v) => onChanged(s.copyWith(volumeKeys: v)),
-      ),
-      SwitchListTile(
-        title: const Text('Mouse wheel turns pages'),
-        subtitle: const Text('Instead of scrolling, while the controls are hidden. The arrow keys, Page Up/Down, Space and the mouse back and forward buttons always turn pages then'),
-        value: s.mouseWheel,
-        onChanged: (v) => onChanged(s.copyWith(mouseWheel: v)),
+      ListTile(
+        key: const ValueKey('shortcuts'),
+        title: const Text('Shortcuts'),
+        subtitle: const Text('Turn pages with keys and buttons while the controls are hidden'),
+        onTap: () => onChanged(s.copyWith(shortcuts: !s.shortcuts)),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          IconButton(
+            key: const ValueKey('shortcuts-info'),
+            icon: const Icon(Icons.info_outline),
+            tooltip: 'Show the shortcuts',
+            onPressed: () => showShortcuts(context),
+          ),
+          Switch(value: s.shortcuts, onChanged: (v) => onChanged(s.copyWith(shortcuts: v))),
+        ]),
       ),
       ListTile(
         title: const Text('Images'),
@@ -188,3 +192,52 @@ class _Slider extends StatelessWidget {
         subtitle: Slider(value: value.clamp(min, max), min: min, max: max, divisions: divisions, label: value.toStringAsFixed(1), onChanged: onChanged),
       );
 }
+
+/// One kind of input and what it does.
+typedef ShortcutGroup = ({String input, List<(String, String)> rows});
+
+/// The shortcuts that apply on [platform]: the volume buttons only on Android,
+/// the mouse on computers, the keyboard everywhere (a Bluetooth page turner is a keyboard).
+List<ShortcutGroup> shortcutGroups(TargetPlatform platform) {
+  final computer = platform == TargetPlatform.windows || platform == TargetPlatform.linux || platform == TargetPlatform.macOS;
+  return [
+    if (platform == TargetPlatform.android)
+      (input: 'Volume buttons', rows: [('Volume down', 'Next page'), ('Volume up', 'Previous page')]),
+    (
+      input: platform == TargetPlatform.android || platform == TargetPlatform.iOS ? 'Keyboard or page turner' : 'Keyboard',
+      rows: [
+        ('Right, Down, Page Down, Space', 'Next page'),
+        ('Left, Up, Page Up, Shift+Space', 'Previous page'),
+      ],
+    ),
+    if (computer)
+      (input: 'Mouse', rows: [('Wheel down, forward button', 'Next page'), ('Wheel up, back button', 'Previous page')]),
+  ];
+}
+
+/// The shortcut list, for this platform.
+Future<void> showShortcuts(BuildContext context) => showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Shortcuts'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final g in shortcutGroups(defaultTargetPlatform)) ...[
+              Padding(padding: const EdgeInsets.only(top: 8, bottom: 4), child: Text(g.input, style: Theme.of(c).textTheme.titleSmall)),
+              for (final (keys, action) in g.rows)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(flex: 3, child: Text(keys)),
+                    Expanded(flex: 2, child: Text(action, textAlign: TextAlign.end)),
+                  ]),
+                ),
+            ],
+            const SizedBox(height: 12),
+            Text('They work only while the controls are hidden: not with the top and bottom bars showing, a search open, or a note or menu on top.',
+                style: Theme.of(c).textTheme.bodySmall),
+          ]),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close'))],
+      ),
+    );

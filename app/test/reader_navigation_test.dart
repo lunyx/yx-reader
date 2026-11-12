@@ -1,6 +1,7 @@
 // Page turns from the keyboard, mouse and volume buttons, only with the reader fully focused.
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/core/services.dart';
 import 'package:yx_reader/reader/reader_screen.dart';
+import 'package:yx_reader/reader/reader_settings_panel.dart';
 import 'package:yx_reader/settings/app_settings.dart';
 
 String html(int n) => [for (var p = 0; p < 80; p++) '<p>Chapter $n paragraph $p. The young master looked at the ancient sect and smiled as the elders trembled.</p>'].join();
@@ -157,13 +159,21 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('the wheel switch off: it scrolls', (tester) async {
-    await open(tester, settings: const ReaderSettings(mouseWheel: false));
+  testWidgets('shortcuts switched off: the wheel scrolls, and keys, mouse buttons and volume buttons do nothing', (tester) async {
+    await open(tester, settings: const ReaderSettings(shortcuts: false));
+    expect(volumeCalls, isEmpty, reason: 'the volume buttons are never taken');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await settle(tester, 4);
+    expect(offset(tester), 0);
     final mouse = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(mouse.down(const Offset(100, 300), buttons: kForwardMouseButton));
+    await tester.sendEventToBinding(mouse.up());
+    await settle(tester, 4);
+    expect(offset(tester), 0);
     await tester.sendEventToBinding(mouse.hover(tester.getCenter(find.byType(CustomScrollView))));
     await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120)));
     await settle(tester, 4);
-    expect(offset(tester), lessThan(300));
+    expect(offset(tester), lessThan(300), reason: 'plain scrolling');
     expect(find.byKey(const ValueKey('page-end-cover')), findsNothing);
     await close(tester);
   });
@@ -194,16 +204,48 @@ void main() {
     expect(volumeCalls.last, false, reason: 'given back when the reader closes');
   });
 
-  testWidgets('volume buttons switched off in the settings are never taken', (tester) async {
-    await open(tester, settings: const ReaderSettings(volumeKeys: false));
-    expect(volumeCalls, isEmpty);
-    await close(tester);
+  test('one shortcuts switch: on by default and remembered', () {
+    const d = ReaderSettings();
+    expect(d.shortcuts, isTrue);
+    expect(ReaderSettings.fromJson(d.copyWith(shortcuts: false).toJson()).shortcuts, isFalse);
   });
 
-  test('the new switches are on by default and remembered', () {
-    const d = ReaderSettings();
-    expect((d.volumeKeys, d.mouseWheel), (true, true));
-    final back = ReaderSettings.fromJson(d.copyWith(volumeKeys: false, mouseWheel: false).toJson());
-    expect((back.volumeKeys, back.mouseWheel), (false, false));
+  test('the list shows only what applies: volume buttons on Android, the mouse on computers, the keyboard everywhere', () {
+    List<String> inputs(TargetPlatform p) => [for (final g in shortcutGroups(p)) g.input];
+    expect(inputs(TargetPlatform.android), ['Volume buttons', 'Keyboard or page turner']);
+    expect(inputs(TargetPlatform.iOS), ['Keyboard or page turner']);
+    for (final p in [TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS]) {
+      expect(inputs(p), ['Keyboard', 'Mouse'], reason: 'no volume buttons on $p');
+    }
+  });
+
+  testWidgets('the info icon opens the list for this platform; the switch turns every shortcut on or off', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows; // reset before the test ends
+    var settings = const ReaderSettings();
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: StatefulBuilder(
+          builder: (c, set) => ReaderBehaviorSettings(settings: settings, onChanged: (s) => set(() => settings = s)),
+        ),
+      ),
+    ));
+    expect(find.byKey(const ValueKey('shortcuts')), findsOneWidget);
+    expect(find.text('Volume buttons turn pages'), findsNothing, reason: 'one entry, not one per kind of input');
+    await tester.tap(find.byKey(const ValueKey('shortcuts-info')));
+    await tester.pumpAndSettle();
+    expect(find.text('Mouse'), findsOneWidget);
+    expect(find.text('Volume buttons'), findsNothing, reason: 'not relevant on a computer');
+    expect(find.textContaining('Wheel down'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    expect(settings.shortcuts, isTrue);
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('shortcuts')), matching: find.byType(Switch)));
+    await tester.pump();
+    expect(settings.shortcuts, isFalse);
+    await tester.tap(find.byKey(const ValueKey('shortcuts'))); // tapping the row toggles too
+    await tester.pump();
+    expect(settings.shortcuts, isTrue);
+    debugDefaultTargetPlatformOverride = null;
   });
 }

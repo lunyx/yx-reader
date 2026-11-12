@@ -99,7 +99,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     WidgetsBinding.instance.addObserver(this);
     _applySystemUi();
     _volumeSub = VolumeKeys.instance.presses.listen((k) {
-      if (_navActive && _settings.volumeKeys) _page(k == VolumeKey.up ? -1 : 1);
+      if (_navActive && _settings.shortcuts) _page(k == VolumeKey.up ? -1 : 1);
     });
     _open();
   }
@@ -126,7 +126,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   void _syncNav(ReaderSettings settings) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final volume = _navActive && settings.volumeKeys;
+      final volume = _navActive && settings.shortcuts;
       if (volume != _volumeTaken) {
         _volumeTaken = volume;
         unawaited(VolumeKeys.instance.setActive(volume));
@@ -136,7 +136,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is KeyUpEvent || !_navActive) return KeyEventResult.ignored;
+    if (event is KeyUpEvent || !_navActive || !_settings.shortcuts) return KeyEventResult.ignored;
     final key = event.logicalKey;
     final shift = HardwareKeyboard.instance.isShiftPressed;
     final int direction;
@@ -153,7 +153,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
 
   /// The mouse's back and forward buttons.
   void _onPointerDown(PointerDownEvent e) {
-    if (e.kind != PointerDeviceKind.mouse || !_navActive || _paging) return;
+    if (e.kind != PointerDeviceKind.mouse || !_navActive || !_settings.shortcuts || _paging) return;
     if ((e.buttons & kBackMouseButton) != 0) {
       _page(-1);
     } else if ((e.buttons & kForwardMouseButton) != 0) {
@@ -165,7 +165,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   /// over the text, which is hit before the scroll view, so it registers first and
   /// the scroll view's own wheel scrolling is left out.
   void _onWheel(PointerSignalEvent e) {
-    if (e is! PointerScrollEvent || e.kind != PointerDeviceKind.mouse || !_navActive || !_settings.mouseWheel || e.scrollDelta.dy == 0) return;
+    if (e is! PointerScrollEvent || e.kind != PointerDeviceKind.mouse || !_navActive || !_settings.shortcuts || e.scrollDelta.dy == 0) return;
     GestureBinding.instance.pointerSignalResolver.register(e, (_) {
       final now = DateTime.now();
       if (_paging || now.difference(_lastWheel) < const Duration(milliseconds: 250)) return; // a spinning wheel is one turn
