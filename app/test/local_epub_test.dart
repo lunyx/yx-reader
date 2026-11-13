@@ -348,6 +348,32 @@ void scanTests() {
     expect(source.takeChanged('N'), isEmpty);
   });
 
+  test('importing several big books never holds this isolate for long: the hashing and parsing happen elsewhere', () async {
+    final filler = '<p>${'The young master looked at the ancient sect and smiled as the elders trembled. ' * 400}</p>';
+    final dir = Directory('${root.path}/Big')..createSync();
+    for (var v = 1; v <= 4; v++) {
+      File('${dir.path}/Vol $v.epub').writeAsBytesSync(buildEpub(
+        docs: [for (var i = 0; i < 50; i++) Doc('c$i.xhtml', '<h1>Chapter $i</h1>$filler')],
+        toc: tocOf([for (var i = 0; i < 50; i++) ('Chapter $i', 'c$i.xhtml')]),
+      ));
+    }
+    var worst = Duration.zero;
+    var last = Stopwatch()..start();
+    final ticker = Stream.periodic(const Duration(milliseconds: 5)).listen((_) {
+      if (last.elapsed > worst) worst = last.elapsed;
+      last = Stopwatch()..start();
+    });
+    final timer = Stopwatch()..start();
+    final novel = await source.parseNovel(localPluginId, 'Big');
+    final took = timer.elapsed;
+    if (last.elapsed > worst) worst = last.elapsed;
+    await ticker.cancel();
+    expect(novel.chapters.length, 200);
+    expect(took, greaterThan(const Duration(milliseconds: 300)), reason: 'there was real work to do');
+    // Here the longest wait is about 10 ms with the work in another isolate, and about 400 ms without.
+    expect(worst, lessThan(const Duration(milliseconds: 120)), reason: 'but this isolate kept turning (took $took, longest wait $worst)');
+  });
+
   test('a book of many pages is still one read of the file, however many pages it has', () async {
     final dir = Directory('${root.path}/N')..createSync(recursive: true);
     File('${dir.path}/Vol 1.epub').writeAsBytesSync(buildEpub(

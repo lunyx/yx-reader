@@ -48,11 +48,47 @@ class SafFolderAccess implements FolderAccess {
           ),
       ];
 
+  /// The plugin reads through JNI calls that run on this isolate and block it
+  /// until they return (a whole file in one call, or a whole stream in one go),
+  /// which froze the screen. Reads here are pulled in pieces of this size with a
+  /// turn of the event loop between them, so a big file never holds the screen for long.
+  static const piece = 1024 * 1024;
+
   @override
-  Future<Uint8List> readRange(String fileId, int start, int count) => _stream.readFileBytes(fileId, start: start, count: count);
+  Future<Uint8List> readRange(String fileId, int start, int count) =>
+      readInPieces(start, count, (s, c) => _stream.readFileBytes(fileId, start: s, count: c));
+
+  /// [count] bytes from [start] read through [read] in pieces of [piece], yielding between them; stops at the end of the file.
+  static Future<Uint8List> readInPieces(int start, int count, Future<Uint8List> Function(int start, int count) read) async {
+    if (count <= piece) return read(start, count);
+    final out = BytesBuilder(copy: false);
+    for (var done = 0; done < count; done += piece) {
+      final want = count - done < piece ? count - done : piece;
+      final got = await read(start + done, want);
+      out.add(got);
+      if (got.length < want) break; // the end of the file
+      await Future<void>.delayed(Duration.zero);
+    }
+    return out.takeBytes();
+  }
 
   @override
   Stream<List<int>> openRead(String fileId) async* {
-    yield* await _stream.readFileStream(fileId);
+    final session = await _stream.startReadCustomFileStream(fileId, bufferSize: piece);
+    try {
+      yield* pullChunks(() => _stream.readCustomFileStreamChunk(session));
+    } finally {
+      await _stream.endReadCustomFileStream(session);
+    }
+  }
+
+  /// Chunks from [next] (null or empty at the end), with a turn of the event loop after each.
+  static Stream<List<int>> pullChunks(Future<Uint8List?> Function() next) async* {
+    while (true) {
+      final chunk = await next();
+      if (chunk == null || chunk.isEmpty) return;
+      yield chunk;
+      await Future<void>.delayed(Duration.zero);
+    }
   }
 }

@@ -1,4 +1,7 @@
+import 'dart:isolate';
 import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yx_reader/local/epub.dart';
@@ -205,6 +208,28 @@ void main() {
         toc: tocOf([('Contents', 'a.xhtml'), ('Chapter', 'b.xhtml')]),
       ));
       expect(book.chapters.length, 2);
+    });
+  });
+
+  group('analyzeEpub (the background half of reading a file)', () {
+    test('gives the hash of the bytes and the book; with the hash it already knows it gives no book', () async {
+      final bytes = buildEpub(docs: [Doc('a.xhtml', '<p>${'alpha ' * 30}</p>')], toc: tocOf([('A', 'a.xhtml')]));
+      final first = await analyzeEpub(Uint8List.fromList(bytes));
+      expect(first.hash, sha256.convert(bytes).toString());
+      expect((first.book!['chapters'] as List).length, 1);
+      expect(first.book!['spine'], ['OEBPS/a.xhtml']);
+      final again = await analyzeEpub(Uint8List.fromList(bytes), unchangedHash: first.hash);
+      expect(again.hash, first.hash);
+      expect(again.book, isNull);
+      // Same result from another isolate, as the app runs it.
+      final remote = await Isolate.run(() => analyzeEpub(Uint8List.fromList(bytes)));
+      expect(remote.hash, first.hash);
+      expect(remote.book!['chapters'], first.book!['chapters']);
+    });
+
+    test('not a book: it throws, whichever isolate', () async {
+      await expectLater(analyzeEpub(Uint8List.fromList(List.filled(300, 9))), throwsA(isA<ZipFormatError>()));
+      await expectLater(Isolate.run(() => analyzeEpub(Uint8List.fromList(List.filled(300, 9)))), throwsA(isA<ZipFormatError>()));
     });
   });
 }

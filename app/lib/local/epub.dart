@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
 import 'package:xml/xml.dart';
@@ -65,7 +66,9 @@ class EpubBook {
   final List<EpubChapter> chapters;
 
   /// Opens the book and works out its chapters from the table of contents.
-  static Future<EpubBook> open(RangeSource source) async {
+  /// [inline]: work out the chapters right here (when already running in a
+  /// background isolate); otherwise that part runs in one.
+  static Future<EpubBook> open(RangeSource source, {bool inline = false}) async {
     final zip = await ZipReader.open(source);
     final container = await _xml(zip, 'META-INF/container.xml');
     final opfPath = container.descendantElements.where((e) => e.name.local == 'rootfile').map((e) => e.getAttribute('full-path')).whereType<String>().firstOrNull;
@@ -115,7 +118,8 @@ class EpubBook {
     _flatten(await _toc(zip, opf, manifest, spineElement), flat);
     final entries = [for (final e in flat) (title: e.title, href: e.href!)];
     final cover = coverPath;
-    final built = await Isolate.run(() => _chapters(spine, [for (var i = 0; i < spine.length; i++) _Doc.parse(spine[i], sources[i])], entries, cover));
+    List<Map<String, Object?>> work() => _chapters(spine, [for (var i = 0; i < spine.length; i++) _Doc.parse(spine[i], sources[i])], entries, cover);
+    final built = inline ? work() : await Isolate.run(work);
     if (built.isEmpty) throw const EpubFormatError('no chapters with text');
     return fromJson(source, {
       'title': title,
@@ -619,4 +623,15 @@ void _cut(dom.Element body, {String? from, String? to}) {
       n = n.parentNode!;
     }
   }
+}
+
+/// Everything the Local source needs to know about an EPUB held in memory:
+/// its SHA-256, and (unless the hash is [unchangedHash], in which case nothing
+/// needs reading again) the book's structure as JSON. Meant to run in a
+/// background isolate: hashing and reading a big book would freeze the screen.
+Future<({String hash, Map<String, Object?>? book})> analyzeEpub(Uint8List bytes, {String? unchangedHash}) async {
+  final hash = sha256.convert(bytes).toString();
+  if (hash == unchangedHash) return (hash: hash, book: null);
+  final book = await EpubBook.open(MemoryRangeSource(bytes), inline: true);
+  return (hash: hash, book: book.toJson());
 }

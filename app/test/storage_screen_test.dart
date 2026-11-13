@@ -119,7 +119,7 @@ void main() {
     }
 
     expect(log.where((m) => m.startsWith('Local: read Vol 1.epub')), hasLength(1));
-    expect(log.firstWhere((m) => m.startsWith('Local: read Vol 1.epub')), allOf(contains('hashed in'), contains('parsed in'), contains('1 chapters'), contains('new')));
+    expect(log.firstWhere((m) => m.startsWith('Local: read Vol 1.epub')), allOf(contains('read in'), contains('hashed and parsed in'), contains('1 chapters'), contains('new')));
     expect(log.any((m) => m.startsWith('Local: Book: 1 files checked in')), isTrue);
 
     tester.view.physicalSize = const Size(1080, 3000);

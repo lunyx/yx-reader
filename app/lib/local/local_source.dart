@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:convert/convert.dart' show AccumulatorSink;
@@ -294,33 +295,48 @@ class LocalSource implements SourceCalls {
     return true;
   }
 
-  /// Files up to this size are kept in memory while they are hashed, and read
-  /// from there: one pass over the file instead of one for the hash and
-  /// hundreds of small reads (each a slow call to the folder) for the pages.
+  /// Files up to this size are read into memory in one pass, then hashed and
+  /// parsed from there in a background isolate: one pass over the file instead
+  /// of one for the hash and hundreds of slow small reads for the pages, and the
+  /// work doesn't hold up the screen. Bigger ones are streamed and hashed here.
   static const _bufferLimit = 96 * 1024 * 1024;
 
-  /// The file's SHA-256 and its length, counted as it is read (some folders
-  /// don't say how big a file is), and its bytes if it is small enough to keep.
-  Future<({String hash, int length, Uint8List? bytes})> _readAll(FolderEntry file) async {
-    final out = AccumulatorSink<Digest>();
-    final input = sha256.startChunkedConversion(out);
+  /// Reads the whole file. Its bytes if small enough (the hash is then worked out
+  /// elsewhere); otherwise only its SHA-256 and length, counted as it is read
+  /// (some folders don't say how big a file is).
+  Future<({int length, Uint8List? bytes, String? hash})> _readAll(FolderEntry file) async {
+    var kept = file.size <= _bufferLimit ? BytesBuilder(copy: false) : null;
+    ByteConversionSink? input;
+    final digest = AccumulatorSink<Digest>();
+    void startHashing() {
+      input = sha256.startChunkedConversion(digest);
+    }
+
+    if (kept == null) startHashing();
     var length = 0;
-    var keep = file.size <= _bufferLimit ? BytesBuilder(copy: false) : null;
     const slice = 256 * 1024;
     await for (final chunk in access.openRead(file.id)) {
-      keep?.add(chunk);
-      if (keep != null && length + chunk.length > _bufferLimit) keep = null; // bigger than it said: stream it only
-      // Hashing is done on this isolate, so a big chunk is fed in slices with a
-      // turn of the event loop between them: the screen keeps moving.
-      for (var i = 0; i < chunk.length; i += slice) {
-        final end = i + slice < chunk.length ? i + slice : chunk.length;
-        input.add(i == 0 && end == chunk.length ? chunk : chunk.sublist(i, end));
-        if (chunk.length > slice) await Future<void>.delayed(Duration.zero);
-      }
       length += chunk.length;
+      if (kept != null && length > _bufferLimit) {
+        // Bigger than it said: hash what was kept, and from here on stream.
+        startHashing();
+        input!.add(kept.takeBytes());
+        kept = null;
+      }
+      if (kept != null) {
+        kept.add(chunk);
+      } else {
+        // A big chunk is fed in slices with a turn of the event loop between them: the screen keeps moving.
+        for (var i = 0; i < chunk.length; i += slice) {
+          final end = i + slice < chunk.length ? i + slice : chunk.length;
+          input!.add(i == 0 && end == chunk.length ? chunk : chunk.sublist(i, end));
+          if (chunk.length > slice) await Future<void>.delayed(Duration.zero);
+        }
+      }
     }
-    input.close();
-    return (hash: out.events.single.toString(), length: length, bytes: keep?.takeBytes());
+    if (kept != null) return (length: length, bytes: kept.takeBytes(), hash: null);
+    input!.close();
+    return (length: length, bytes: null, hash: digest.events.single.toString());
   }
 
   void _remember(String key, EpubBook book) {
@@ -355,22 +371,32 @@ class LocalSource implements SourceCalls {
       return stored;
     }
     try {
-      final hashing = Stopwatch()..start();
-      final (:hash, :length, :bytes) = await _readAll(file);
-      final size = file.size >= 0 ? file.size : length;
-      if (stored != null && stored.sha256 == hash) {
+      final reading = Stopwatch()..start();
+      final read = await _readAll(file);
+      final readTime = _seconds(reading);
+      final size = file.size >= 0 ? file.size : read.length;
+      final working = Stopwatch()..start();
+      String hash;
+      Map<String, Object?>? bookJson;
+      if (read.bytes case final bytes?) {
+        final unchanged = stored?.sha256;
+        final r = await Isolate.run(() => analyzeEpub(bytes, unchangedHash: unchanged));
+        hash = r.hash;
+        bookJson = r.book;
+      } else {
+        hash = read.hash!;
+        if (stored == null || stored.sha256 != hash) bookJson = (await EpubBook.open(_FolderRange(access, file, size))).toJson();
+      }
+      if (bookJson == null) {
         // Copied or synced: same content, only the size or time changed.
-        final updated = stored.copyWith(size: size, modifiedMs: file.modified?.millisecondsSinceEpoch, missing: false);
+        final updated = stored!.copyWith(size: size, modifiedMs: file.modified?.millisecondsSinceEpoch, missing: false);
         await _store.save(novelFolder, updated);
-        onLog?.call('Local: ${file.name} (${_megabytes(size)}) looked different but is the same: hashed in ${_seconds(hashing)} s');
+        onLog?.call('Local: ${file.name} (${_megabytes(size)}) looked different but is the same: read in $readTime s, hashed in ${_seconds(working)} s');
         return updated;
       }
-      final hashed = _seconds(hashing);
-      final parsing = Stopwatch()..start();
-      final book = await EpubBook.open(bytes != null ? MemoryRangeSource(bytes) : _FolderRange(access, file, size));
-      onLog?.call('Local: read ${file.name} (${_megabytes(size)}): hashed in $hashed s, parsed in ${_seconds(parsing)} s, ${book.chapters.length} chapters, ${stored == null ? 'new' : 'changed'}');
-      final row = StoredVolume(
-          fileName: file.name, size: size, modifiedMs: file.modified?.millisecondsSinceEpoch, sha256: hash, book: book.toJson());
+      onLog?.call('Local: read ${file.name} (${_megabytes(size)}): read in $readTime s, hashed and parsed in ${_seconds(working)} s, '
+          '${(bookJson['chapters']! as List).length} chapters, ${stored == null ? 'new' : 'changed'}');
+      final row = StoredVolume(fileName: file.name, size: size, modifiedMs: file.modified?.millisecondsSinceEpoch, sha256: hash, book: bookJson);
       await _store.save(novelFolder, row);
       if (stored != null) {
         (_changed[novelFolder] ??= {}).add(file.name);
