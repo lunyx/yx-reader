@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -159,10 +160,17 @@ class DbLocalVolumeStore implements LocalVolumeStore {
 /// hashed, and only one whose hash differs is parsed again. A file that has
 /// gone is kept (marked missing) so progress is not lost.
 class LocalSource implements SourceCalls {
-  LocalSource({required this.access, required this.settings, LocalVolumeStore? store, this.onLog, this.onDebug}) : _store = store ?? MemoryLocalVolumeStore();
+  LocalSource({required this.access, required this.settings, LocalVolumeStore? store, this.onLog, this.onDebug, this.onWarn, this.stallTimeout = const Duration(seconds: 60)}) : _store = store ?? MemoryLocalVolumeStore();
 
   /// Where what was read, and how long it took, goes (the app log, always kept).
   final void Function(String message)? onLog;
+
+  /// Files that couldn't be read, and why (kept in the app log as warnings).
+  final void Function(String message)? onWarn;
+
+  /// A read that delivers nothing for this long is given up (a cloud-backed
+  /// folder gone offline would otherwise hold the refresh forever).
+  final Duration stallTimeout;
 
   /// Routine lines, such as a refresh that found everything unchanged (kept only with debug logging).
   final void Function(String message)? onDebug;
@@ -192,7 +200,21 @@ class LocalSource implements SourceCalls {
       throw LocalFolderUnavailable('The Local folder can\'t be opened: ${s.display ?? folder}. It may have been removed, or access was revoked.');
     }
     final dirs = [for (final e in await access.list(folder)) if (e.isDir) e]..sort((a, b) => compareNatural(a.name, b.name));
-    return [for (final d in dirs) NovelItem(name: d.name, path: d.name)];
+    // A novel read before shows its cover in lists too; one never opened has none until it is.
+    return [
+      for (final d in dirs) NovelItem(name: d.name, path: d.name, cover: _coverOf(d.name, await _store.volumes(d.name))),
+    ];
+  }
+
+  /// The cover of the first volume (in reading order) that names a cover image.
+  static String? _coverOf(String novelFolder, List<StoredVolume> stored) {
+    final infos = [for (final v in stored) (name: v.fileName, info: EpubBook.summaryOf(v.book))];
+    final byIndex = infos.isNotEmpty && infos.every((v) => v.info.seriesIndex != null);
+    infos.sort((a, b) {
+      final c = byIndex ? a.info.seriesIndex!.compareTo(b.info.seriesIndex!) : 0;
+      return c != 0 ? c : compareNatural(a.name, b.name);
+    });
+    return infos.where((v) => v.info.coverPath != null).map((v) => imageRef('$novelFolder/${v.name}', v.info.coverPath!)).firstOrNull;
   }
 
   @override
@@ -321,7 +343,10 @@ class LocalSource implements SourceCalls {
     if (kept == null) startHashing();
     var length = 0;
     const slice = 256 * 1024;
-    await for (final chunk in access.openRead(file.id)) {
+    await for (final chunk in access.openRead(file.id).timeout(stallTimeout, onTimeout: (sink) {
+      sink.addError(TimeoutException('No data from ${file.name} for ${stallTimeout.inSeconds} s'));
+      sink.close();
+    })) {
       length += chunk.length;
       if (kept != null && length > _bufferLimit) {
         // Bigger than it said: hash what was kept, and from here on stream.
@@ -380,13 +405,15 @@ class LocalSource implements SourceCalls {
       final reading = Stopwatch()..start();
       final read = await _readAll(file);
       final readTime = _seconds(reading);
-      final size = file.size >= 0 ? file.size : read.length;
+      final size = read.length; // what was actually read and hashed, not what the listing said a moment ago
       final working = Stopwatch()..start();
       String hash;
       Map<String, Object?>? bookJson;
       if (read.bytes case final bytes?) {
         final unchanged = stored?.sha256;
-        final r = await Isolate.run(() => analyzeEpub(bytes, unchangedHash: unchanged));
+        // Moved to the other isolate, not copied: a big book isn't held in memory twice.
+        final moved = TransferableTypedData.fromList([bytes]);
+        final r = await Isolate.run(() => analyzeEpub(moved.materialize().asUint8List(), unchangedHash: unchanged));
         hash = r.hash;
         bookJson = r.book;
       } else {
@@ -413,9 +440,12 @@ class LocalSource implements SourceCalls {
         (_remapped[novelFolder] ??= {}).addAll({for (final e in moved.entries) '$novelFolder/${file.name}$_separator${e.key}': '$novelFolder/${file.name}$_separator${e.value}'});
       }
       return row;
-    } on Object {
+    } on Object catch (e) {
       // A file that can't be read now (half copied, damaged) keeps what was known of it.
-      if (stored != null) return stored;
+      if (stored != null) {
+        onWarn?.call('Local: ${file.name} could not be read now, keeping what was known of it: $e');
+        return stored;
+      }
       rethrow;
     }
   }
@@ -443,6 +473,7 @@ class LocalSource implements SourceCalls {
         volumes.add((name: f.name, row: row, info: EpubBook.summaryOf(row.book)));
       } on Object catch (e) {
         problems.add('${f.name}: $e'); // one damaged file doesn't hide the others
+        onWarn?.call('Local: ${f.name} could not be read: $e');
       }
     }
     // A file that has gone keeps its chapters, and your place in them.

@@ -133,7 +133,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
             for (final s in sections)
               ListTile(
                 selected: s.key == current.key,
-                title: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                title: Text(s.name, maxLines: 3, overflow: TextOverflow.ellipsis),
                 subtitle: Text('${s.chapters.length} chapters${s.chapters.every((c) => c.read) ? ' · read' : ''}'),
                 onTap: () => Navigator.pop(c, s.key),
               ),
@@ -379,8 +379,8 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                   onPressed: () => _pickSection(sections, current),
                   child: Row(children: [
                     Expanded(
-                      child: Text('${current.name} · ${sections.indexOf(current) + 1} of ${sections.length}',
-                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      // Long volume names wrap rather than being cut off.
+                      child: Text('${current.name} · ${sections.indexOf(current) + 1} of ${sections.length}', maxLines: 3, overflow: TextOverflow.ellipsis),
                     ),
                     const Icon(Icons.arrow_drop_down),
                   ]),

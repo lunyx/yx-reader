@@ -1,4 +1,5 @@
 // The Local source reading real EPUB files from a real folder.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -118,6 +119,20 @@ void main() {
     expect(novel.cover, 'epub-image:Covered/Vol 1.epub|OEBPS/images/cover.png');
     expect(await source.imageBytes(novel.cover!), [7, 7]);
     await expectLater(source.imageBytes('http://x/y.png'), throwsFormatException);
+  });
+
+  test('browsing and searching show the cover of a novel that has been read before; before that, none', () async {
+    final dir = Directory('${root.path}/Covered')..createSync();
+    File('${dir.path}/Vol 1.epub').writeAsBytesSync(buildEpub(
+      docs: [Doc('c.xhtml', '<p>text</p>')],
+      toc: tocOf([('One', 'c.xhtml')]),
+      images: {'images/cover.png': [7, 7]},
+      coverImage: 'images/cover.png',
+    ));
+    expect((await source.popularNovels(localPluginId, 1)).single.cover, isNull);
+    await source.parseNovel(localPluginId, 'Covered');
+    expect((await source.popularNovels(localPluginId, 1)).single.cover, 'epub-image:Covered/Vol 1.epub|OEBPS/images/cover.png');
+    expect((await source.searchNovels(localPluginId, 'covered', 1)).single.cover, isNotNull);
   });
 }
 
@@ -319,6 +334,22 @@ class _Counting extends FileSystemFolderAccess {
     streams++;
     return super.openRead(fileId);
   }
+}
+
+/// Lists files as the real ones, but never delivers any data.
+class _Stalling extends FileSystemFolderAccess {
+  @override
+  Stream<List<int>> openRead(String fileId) => StreamController<List<int>>().stream;
+}
+
+/// Lists every file with a size that is not the real one.
+class _Lying extends FileSystemFolderAccess {
+  _Lying(this.size);
+  final int size;
+  @override
+  Future<List<FolderEntry>> list(String folderId) async => [
+        for (final e in await super.list(folderId)) FolderEntry(id: e.id, name: e.name, isDir: e.isDir, size: e.isDir ? e.size : size, modified: e.modified),
+      ];
 }
 
 void scanTests() {
@@ -526,6 +557,42 @@ void scanTests() {
     f.writeAsBytesSync(List.filled(300, 9)); // damaged
     expect((await source.parseNovel(localPluginId, 'N')).chapters.map((c) => c.name), ['A']);
     expect(source.takeChanged('N'), isEmpty, reason: 'nothing was read successfully');
+  });
+
+  test('a file that cannot be read is named in the warnings, with the reason; one that read fine is not', () async {
+    final warnings = <String>[];
+    vol('Good.epub', ['A']);
+    File('${root.path}/N/Broken.epub').writeAsBytesSync(List.filled(300, 9));
+    source = LocalSource(access: access, settings: () async => LocalSettings(enabled: true, folderId: root.path, display: root.path), store: store, onWarn: warnings.add);
+    await source.parseNovel(localPluginId, 'N');
+    expect(warnings, hasLength(1));
+    expect(warnings.single, allOf(contains('Broken.epub'), contains('could not be read')));
+  });
+
+  test('a read that stalls is given up instead of holding the refresh forever; what was known is kept', () async {
+    final f = vol('Vol 1.epub', ['A']);
+    await source.parseNovel(localPluginId, 'N');
+    f.writeAsBytesSync(buildEpub(docs: [Doc('c0.xhtml', '<p>B</p>')], toc: tocOf([('B', 'c0.xhtml')]))); // changed, so it is read again
+    final warnings = <String>[];
+    source = LocalSource(
+      access: _Stalling(),
+      settings: () async => LocalSettings(enabled: true, folderId: root.path, display: root.path),
+      store: store,
+      onWarn: warnings.add,
+      stallTimeout: const Duration(milliseconds: 100),
+    );
+    final novel = await source.parseNovel(localPluginId, 'N').timeout(const Duration(seconds: 10));
+    expect(novel.chapters.map((c) => c.name), ['A']);
+    expect(warnings.single, contains('No data'));
+  });
+
+  test("the size kept for a file is what was read, not what the listing said", () async {
+    vol('Vol 1.epub', ['A']);
+    final real = File('${root.path}/N/Vol 1.epub').lengthSync();
+    final lying = _Lying(real + 50);
+    source = LocalSource(access: lying, settings: () async => LocalSettings(enabled: true, folderId: root.path, display: root.path), store: store);
+    await source.parseNovel(localPluginId, 'N');
+    expect((await store.volumes('N')).single.size, real);
   });
 
   test('reading a chapter uses the saved structure, and notices a file that changed since the last scan', () async {

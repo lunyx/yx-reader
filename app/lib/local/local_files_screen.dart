@@ -48,7 +48,8 @@ class _LocalFilesScreenState extends ConsumerState<LocalFilesScreen> {
     });
     try {
       final here = _trail.last.id;
-      if (!await _access.canOpen(here)) throw const LocalFolderUnavailable('This folder can\'t be opened. It may have been removed, or access was revoked.');
+      // The granted permission is for the chosen folder only; what is inside it is covered by that.
+      if (_trail.length == 1 && !await _access.canOpen(here)) throw const LocalFolderUnavailable('This folder can\'t be opened. It may have been removed, or access was revoked.');
       final list = await _access.list(here);
       list.sort((a, b) => a.isDir != b.isDir ? (a.isDir ? -1 : 1) : compareNatural(a.name, b.name));
       if (mounted) setState(() => _entries = list);

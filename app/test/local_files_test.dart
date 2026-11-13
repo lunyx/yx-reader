@@ -15,6 +15,10 @@ class _Pick extends FileSystemFolderAccess {
   final String path;
   @override
   Future<PickedFolder?> pick() async => PickedFolder(id: path, display: path);
+
+  // As on Android: the permission is held for the chosen folder only, not for each folder inside it.
+  @override
+  Future<bool> canOpen(String folderId) async => folderId == path && await super.canOpen(folderId);
 }
 
 void main() {
