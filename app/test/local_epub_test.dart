@@ -209,6 +209,17 @@ void serviceTests() {
     expect(utf8.decode(gzip.decode(file.readAsBytesSync())), contains('revised and longer'), reason: 'with the new text');
   });
 
+  test('a refresh that finds nothing new is quiet unless debug logging is on; one that read files is always in the log', () async {
+    await services.novels.openNovel(localPluginId, 'Overlord');
+    expect(services.log.entries.where((e) => e.message.contains('files checked in')).single.level.name, 'info', reason: 'the import read files');
+    services.log.clear();
+    await services.novels.refreshAndCount(localPluginId, 'Overlord'); // every open does this
+    expect(services.log.entries.where((e) => e.message.startsWith('Local:')), isEmpty, reason: 'nothing read, nothing said');
+    services.log.debugEnabled = true;
+    await services.novels.refreshAndCount(localPluginId, 'Overlord');
+    expect(services.log.entries.where((e) => e.message.contains('files checked in')).single.level.name, 'debug');
+  });
+
   test('the app asks for one refresh of a novel at a time: a second ask while one is running shares it', () async {
     final results = await Future.wait([
       services.novels.refreshAndCount(localPluginId, 'Overlord'),

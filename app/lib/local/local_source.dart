@@ -159,10 +159,16 @@ class DbLocalVolumeStore implements LocalVolumeStore {
 /// hashed, and only one whose hash differs is parsed again. A file that has
 /// gone is kept (marked missing) so progress is not lost.
 class LocalSource implements SourceCalls {
-  LocalSource({required this.access, required this.settings, LocalVolumeStore? store, this.onLog}) : _store = store ?? MemoryLocalVolumeStore();
+  LocalSource({required this.access, required this.settings, LocalVolumeStore? store, this.onLog, this.onDebug}) : _store = store ?? MemoryLocalVolumeStore();
 
-  /// Where timings and what was read go (the app log).
+  /// Where what was read, and how long it took, goes (the app log, always kept).
   final void Function(String message)? onLog;
+
+  /// Routine lines, such as a refresh that found everything unchanged (kept only with debug logging).
+  final void Function(String message)? onDebug;
+
+  /// Files read in full so far, to tell a refresh that read something from one that didn't.
+  var _reads = 0;
 
   final FolderAccess access;
   final Future<LocalSettings> Function() settings;
@@ -391,9 +397,11 @@ class LocalSource implements SourceCalls {
         // Copied or synced: same content, only the size or time changed.
         final updated = stored!.copyWith(size: size, modifiedMs: file.modified?.millisecondsSinceEpoch, missing: false);
         await _store.save(novelFolder, updated);
+        _reads++;
         onLog?.call('Local: ${file.name} (${_megabytes(size)}) looked different but is the same: read in $readTime s, hashed in ${_seconds(working)} s');
         return updated;
       }
+      _reads++;
       onLog?.call('Local: read ${file.name} (${_megabytes(size)}): read in $readTime s, hashed and parsed in ${_seconds(working)} s, '
           '${(bookJson['chapters']! as List).length} chapters, ${stored == null ? 'new' : 'changed'}');
       final row = StoredVolume(fileName: file.name, size: size, modifiedMs: file.modified?.millisecondsSinceEpoch, sha256: hash, book: bookJson);
@@ -424,6 +432,7 @@ class LocalSource implements SourceCalls {
   @override
   Future<SourceNovel> parseNovel(String pluginId, String novelPath) async {
     final overall = Stopwatch()..start();
+    final readsBefore = _reads;
     final files = await _volumeFiles(novelPath);
     final stored = {for (final v in await _store.volumes(novelPath)) v.fileName: v};
     final volumes = <({String name, StoredVolume row, EpubSummary info})>[];
@@ -457,8 +466,10 @@ class LocalSource implements SourceCalls {
     for (final v in gone) {
       volumes.add((name: v.fileName, row: v, info: EpubBook.summaryOf(v.book)));
     }
-    onLog?.call('Local: $novelPath: ${files.length} files checked in ${_seconds(overall)} s'
-        '${problems.isEmpty ? '' : ', ${problems.length} could not be read'}');
+    // Every open of a novel checks its folder: only say so out loud when something was read or went wrong.
+    final summary = 'Local: $novelPath: ${files.length} files checked in ${_seconds(overall)} s'
+        '${problems.isEmpty ? '' : ', ${problems.length} could not be read'}';
+    (_reads != readsBefore || problems.isNotEmpty ? onLog : onDebug)?.call(summary);
     if (volumes.isEmpty) {
       throw problems.isEmpty ? LocalFolderUnavailable('No EPUB files in "$novelPath".') : FormatException(problems.join('\n'));
     }

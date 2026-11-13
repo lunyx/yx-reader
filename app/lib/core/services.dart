@@ -155,7 +155,7 @@ class AppServices {
     final plugins = PluginManager(db: db, host: host, http: http);
     final access = folderAccess ?? FolderAccess.forPlatform();
     final local = LocalManager(db: db, access: access);
-    final localSource = LocalSource(access: access, settings: local.settings, store: DbLocalVolumeStore(db), onLog: (m) => appLog.info(LogSource.app, m));
+    final localSource = LocalSource(access: access, settings: local.settings, store: DbLocalVolumeStore(db), onLog: (m) => appLog.info(LogSource.app, m), onDebug: (m) => appLog.debug(LogSource.app, m));
     final sources = SourceRouter(plugins: host, local: localSource);
     final images = ImageStore(db: db, dir: Directory('${dataDir.path}/images'), http: http, log: appLog)..localBytes = localSource.imageBytes;
     final novels = NovelService(db: db, plugins: plugins, sources: sources, local: localSource, images: images, downloadsDir: Directory('${dataDir.path}/downloads'));

@@ -76,7 +76,7 @@ class AppLog extends ChangeNotifier {
       ..writeln('yx reader $appVersion log')
       ..writeln('Exported ${DateTime.now().toIso8601String()}')
       ..writeln('${Platform.operatingSystem} ${Platform.operatingSystemVersion} · ${Platform.localeName} · Dart ${Platform.version.split(' ').first}')
-      ..writeln('Debug logging: ${_debug ? 'on' : 'off (warnings and errors only)'}')
+      ..writeln('Debug logging: ${_debug ? 'on' : 'off (warnings, errors and app events only)'}')
       ..writeln('Secrets (auth headers, cookies, tokens) are masked.')
       ..writeln();
     for (final e in _entries) {

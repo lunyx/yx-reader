@@ -78,7 +78,7 @@ class _LogScreenState extends ConsumerState<LogScreen> {
           body: Column(children: [
             SwitchListTile(
               title: const Text('Debug logging'),
-              subtitle: Text(log.debugEnabled ? 'Recording everything until the app restarts' : 'Off: only warnings and errors are kept'),
+              subtitle: Text(log.debugEnabled ? 'Recording everything until the app restarts' : 'Off: only warnings, errors and app events are kept'),
               value: log.debugEnabled,
               onChanged: (v) => log.debugEnabled = v,
             ),
