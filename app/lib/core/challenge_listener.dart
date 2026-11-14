@@ -41,11 +41,13 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
     final keepAlive = ref.read(servicesProvider).keepAlive;
     _openSub = keepAlive.openRequests.listen(_openRoute);
     keepAlive.takePendingRoute().then((r) => r == null ? null : _openRoute(r), onError: (_) => null);
+    // A finished batch needs no toast: the novel's progress bar goes away, and the notification covers
+    // the background. Only a batch that went wrong says so, since nothing else would.
     _downloadsSub = ref.read(servicesProvider).downloads.events.listen((f) {
-      final chapters = '${f.done} chapter${f.done == 1 ? '' : 's'}';
+      if (f.stopReason == null && f.failed == 0) return;
       final message = f.stopReason != null
           ? '${f.novelName}: downloads stopped after repeated errors (${describeError(f.stopReason!)})'
-          : '${f.novelName}: downloaded $chapters${f.failed > 0 ? ', ${f.failed} failed' : ''}';
+          : '${f.novelName}: downloaded ${f.done} chapter${f.done == 1 ? '' : 's'}, ${f.failed} failed';
       scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(content: Text(message)));
     });
     _updateSub = ref.read(servicesProvider).updater.finished.listen((r) {
