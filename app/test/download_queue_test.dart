@@ -111,7 +111,7 @@ void main() {
       await gate.future;
       return true;
     });
-    final notification = ActivityNotification(q, null, keepAlive, AppLog(), inForeground: () => true);
+    final notification = ActivityNotification(q, null, keepAlive, AppLog());
     addTearDown(() {
       notification.dispose();
       q.dispose();
@@ -132,13 +132,13 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 2));
     }
     expect(q.allProgress, isEmpty);
-    expect(keepAlive.finished, isEmpty, reason: 'in the foreground a snackbar reports it');
+    expect(keepAlive.finished, isEmpty, reason: 'cancelled work reports nothing');
   });
 
-  test('in the background, each finished novel gets its own notification that opens it', () async {
+  test('each finished novel gets its own notification that opens it, whether or not the app is in front', () async {
     final keepAlive = _FakeKeepAlive();
     final q = DownloadQueue(log: AppLog(), download: (n, p) async => p != '/bad' || (throw StateError('x')));
-    final notification = ActivityNotification(q, null, keepAlive, AppLog(), inForeground: () => false);
+    final notification = ActivityNotification(q, null, keepAlive, AppLog());
     addTearDown(() {
       notification.dispose();
       q.dispose();

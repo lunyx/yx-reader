@@ -6,24 +6,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../router.dart';
 import '../settings/app_settings.dart';
 import 'services.dart';
-import 'widgets.dart';
 
-/// App-wide notices: offers the in-app browser when a plugin request hits a
-/// Cloudflare challenge, reports finished chapter downloads, and opens the
-/// screen of a tapped notification.
-class ChallengeListener extends ConsumerStatefulWidget {
-  const ChallengeListener({super.key, required this.child});
+/// Reacts to what happens around the app, for the whole app:
+/// - a plugin request hits a Cloudflare check: offers the in-app browser (the one
+///   thing here that is asked of you, so it is on screen);
+/// - a tapped notification: opens its screen;
+/// - the app comes back to the front or the network returns: the automatic
+///   library check, if due, and fresh connections.
+///
+/// Results of background work (finished downloads, library updates) are not
+/// shown here: they are notifications ([ActivityNotification]), so they never
+/// take the screen from what you are reading.
+class AppEventsListener extends ConsumerStatefulWidget {
+  const AppEventsListener({super.key, required this.child});
   final Widget child;
 
   @override
-  ConsumerState<ChallengeListener> createState() => _ChallengeListenerState();
+  ConsumerState<AppEventsListener> createState() => _AppEventsListenerState();
 }
 
-class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
+class _AppEventsListenerState extends ConsumerState<AppEventsListener> {
   StreamSubscription<Object?>? _sub;
-  StreamSubscription<Object?>? _downloadsSub;
   StreamSubscription<Object?>? _openSub;
-  StreamSubscription<Object?>? _updateSub;
   StreamSubscription<bool>? _networkSub;
   Timer? _launchUpdate;
   late final AppLifecycleListener _lifecycle;
@@ -41,37 +45,6 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
     final keepAlive = ref.read(servicesProvider).keepAlive;
     _openSub = keepAlive.openRequests.listen(_openRoute);
     keepAlive.takePendingRoute().then((r) => r == null ? null : _openRoute(r), onError: (_) => null);
-    // A finished batch needs no toast: the novel's progress bar goes away, and the notification covers
-    // the background. Only a batch that went wrong says so, since nothing else would.
-    _downloadsSub = ref.read(servicesProvider).downloads.events.listen((f) {
-      if (f.stopReason == null && f.failed == 0) return;
-      final message = f.stopReason != null
-          ? '${f.novelName}: downloads stopped after repeated errors (${describeError(f.stopReason!)})'
-          : '${f.novelName}: downloaded ${f.done} chapter${f.done == 1 ? '' : 's'}, ${f.failed} failed';
-      scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(content: Text(message)));
-    });
-    _updateSub = ref.read(servicesProvider).updater.finished.listen((r) {
-      if (r.cancelled) return;
-      final skipped = r.notInstalled > 0 ? '${r.notInstalled} skipped, source not installed' : null;
-      final String message;
-      if (r.offline) {
-        message = "You're offline: the library was not checked";
-      } else if (r.checked == 0 && r.failed == 0) {
-        message = skipped == null ? 'No novels to check' : 'Nothing checked: ${r.notInstalled} novel${r.notInstalled == 1 ? '' : 's'} skipped, source not installed';
-      } else if (r.newChapters == 0) {
-        message = '${r.failed == 0 ? 'Library is up to date' : 'No new chapters found, ${r.failed} could not be checked'}${skipped == null ? '' : ' · $skipped'}';
-      } else {
-        message = 'Library updated: ${r.newChapters} new chapter${r.newChapters == 1 ? '' : 's'} in '
-            '${r.novelsWithNew} novel${r.novelsWithNew == 1 ? '' : 's'}${r.failed > 0 ? ', ${r.failed} failed' : ''}${skipped == null ? '' : ' · $skipped'}';
-      }
-      final onUpdates = ref.read(routerProvider).state.uri.path == updatesLocation;
-      scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
-        content: Text(message),
-        action: r.newChapters > 0 && !onUpdates
-            ? SnackBarAction(label: 'View', onPressed: () => ref.read(routerProvider).go(updatesLocation))
-            : null,
-      ));
-    });
     // The automatic check (if enabled and due): a moment after start, so the
     // first screen isn't competing, and when the app comes back to the front.
     _scheduleAutoUpdate(const Duration(seconds: 8));
@@ -97,9 +70,7 @@ class _ChallengeListenerState extends ConsumerState<ChallengeListener> {
   void dispose() {
     _lifecycle.dispose();
     _sub?.cancel();
-    _downloadsSub?.cancel();
     _openSub?.cancel();
-    _updateSub?.cancel();
     _networkSub?.cancel();
     _launchUpdate?.cancel();
     super.dispose();

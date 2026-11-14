@@ -103,7 +103,7 @@ void main() {
     await tester.pump();
   });
 
-  test('the notification shows library updates (and cancel stops them); a finished update in the background gets its own', () async {
+  test('the notification shows library updates (and cancel stops them); a finished update gets its own notification', () async {
     final db = AppDatabase.memory();
     addTearDown(db.close);
     await db.sourcesDao.savePlugin(pluginId: 'p', name: 'P', version: '1', code: '');
@@ -113,8 +113,7 @@ void main() {
     final updater = LibraryUpdater(
         db: db, log: AppLog(), refresh: (plugin, path) async => (id: id, newChapters: 3, newPaths: const <String>['/a', '/b', '/c']));
     final queue = DownloadQueue(log: AppLog(), download: (n, p) async => true);
-    var foreground = false;
-    final notification = ActivityNotification(queue, updater, keepAlive, AppLog(), inForeground: () => foreground);
+    final notification = ActivityNotification(queue, updater, keepAlive, AppLog());
     addTearDown(() {
       notification.dispose();
       updater.dispose();
@@ -124,12 +123,6 @@ void main() {
     await updater.run(const UpdateSettings(skipNotStarted: false));
     await Future<void>.delayed(Duration.zero);
     expect(keepAlive.shown.first, ('Updating library', '1 of 1', '/updates'));
-    expect(keepAlive.finished.single, ('Library updated', '3 new chapters in 1 novel', '/updates'), reason: 'app in the background');
-
-    keepAlive.finished.clear();
-    foreground = true;
-    await updater.run(const UpdateSettings(skipNotStarted: false));
-    await Future<void>.delayed(Duration.zero);
-    expect(keepAlive.finished, isEmpty, reason: 'in the foreground a snackbar says so instead');
+    expect(keepAlive.finished.single, ('Library updated', '3 new chapters in 1 novel', '/updates'));
   });
 }

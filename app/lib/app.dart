@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'core/challenge_listener.dart';
+import 'core/app_events_listener.dart';
 import 'router.dart';
 import 'settings/app_settings.dart';
 
@@ -31,7 +31,7 @@ class YxReaderApp extends ConsumerWidget {
       },
       routerConfig: ref.watch(routerProvider),
       scaffoldMessengerKey: scaffoldMessengerKey,
-      builder: (context, child) => ChallengeListener(child: child!),
+      builder: (context, child) => AppEventsListener(child: child!),
     );
   }
 }

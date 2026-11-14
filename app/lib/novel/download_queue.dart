@@ -19,7 +19,7 @@ class NovelDownloadProgress {
 
 /// A novel's queued downloads finished, or stopped after repeated failures.
 class DownloadsFinished {
-  const DownloadsFinished({required this.novel, required this.done, required this.failed, this.stopReason});
+  const DownloadsFinished({required this.novel, required this.done, required this.failed, this.stopReason, this.cancelled = false});
   final NovelRow novel;
   String get novelId => novel.id;
   String get novelName => novel.customName ?? novel.name;
@@ -28,6 +28,9 @@ class DownloadsFinished {
 
   /// Set when the remaining chapters were dropped because downloads kept failing.
   final Object? stopReason;
+
+  /// Stopped by the user: nothing to report.
+  final bool cancelled;
 }
 
 enum ChapterDownloadStatus { none, queued, downloading }
@@ -130,6 +133,7 @@ class DownloadQueue extends ChangeNotifier {
     final p = _progress[novelId];
     if (p != null) p.total -= dropped;
     _log.info(LogSource.app, 'Cancelled $dropped queued chapter downloads');
+    _cancelled.add(novelId);
     if (_current?.$1 != novelId) _finish(novelId);
     if (_pending.isEmpty) _wake(); // a paused loop ends
     notifyListeners();
@@ -208,13 +212,16 @@ class DownloadQueue extends ChangeNotifier {
     }
   }
 
+  final _cancelled = <String>{};
+
   void _finish(String novelId, {Object? stopReason}) {
+    final cancelled = _cancelled.remove(novelId);
     _queued.remove(novelId);
     _failStreak.remove(novelId);
     final p = _progress.remove(novelId);
     if (p == null) return;
     _log.info(LogSource.app, 'Downloads for ${p.novelName}: ${p.done} done, ${p.failed} failed');
-    _events.add(DownloadsFinished(novel: p.novel, done: p.done, failed: p.failed, stopReason: stopReason));
+    _events.add(DownloadsFinished(novel: p.novel, done: p.done, failed: p.failed, stopReason: stopReason, cancelled: cancelled));
   }
 
   @override
