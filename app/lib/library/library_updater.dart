@@ -18,6 +18,7 @@ class LibraryUpdateResult {
     required this.cancelled,
     this.notInstalled = 0,
     this.offline = false,
+    this.manual = false,
   });
   final int checked, failed, newChapters, novelsWithNew;
 
@@ -27,6 +28,9 @@ class LibraryUpdateResult {
   /// Nothing was checked: the device has no network.
   final bool offline;
   final bool cancelled;
+
+  /// The user asked for this check (Update library, pull to refresh), not the automatic one.
+  final bool manual;
 }
 
 typedef NovelRefresher = Future<({String id, int newChapters, List<String> newPaths})> Function(String pluginId, String path);
@@ -129,13 +133,15 @@ class LibraryUpdater extends ChangeNotifier {
   }
 
   /// Checks the library. Does nothing if an update is already running.
-  Future<LibraryUpdateResult?> run(UpdateSettings settings) async {
+  /// [manual]: the user asked for it, so its result is shown on screen; the
+  /// automatic check only notifies.
+  Future<LibraryUpdateResult?> run(UpdateSettings settings, {bool manual = false}) async {
     if (_running) return null;
     final offline = !_isOnline();
     if (offline && !await _hasLocalNovels()) {
       // Nothing to try (airplane mode): say so, and don't count it as a check.
       _log.info(LogSource.app, 'Library update skipped: no network');
-      const r = LibraryUpdateResult(checked: 0, failed: 0, newChapters: 0, novelsWithNew: 0, cancelled: false, offline: true);
+      final r = LibraryUpdateResult(checked: 0, failed: 0, newChapters: 0, novelsWithNew: 0, cancelled: false, offline: true, manual: manual);
       if (!_disposed) _finished.add(r);
       return r;
     }
@@ -162,7 +168,7 @@ class LibraryUpdater extends ChangeNotifier {
     await Future.wait([for (final group in bySource.values) _runSource(group)]);
 
     final result = LibraryUpdateResult(
-        checked: done, failed: failed, newChapters: newChapters, novelsWithNew: _novelsWithNew, cancelled: _cancelled, notInstalled: _notInstalled);
+        checked: done, failed: failed, newChapters: newChapters, novelsWithNew: _novelsWithNew, cancelled: _cancelled, notInstalled: _notInstalled, manual: manual);
     _running = false;
     currentName = null;
     if (!_disposed) {

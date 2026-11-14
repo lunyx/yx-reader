@@ -103,7 +103,7 @@ void main() {
     await tester.pump();
   });
 
-  test('the notification shows library updates (and cancel stops them); a finished update gets its own notification', () async {
+  test('the notification shows library updates (and cancel stops them); the automatic check is notified even with the app open; one you started only when the app is in the background', () async {
     final db = AppDatabase.memory();
     addTearDown(db.close);
     await db.sourcesDao.savePlugin(pluginId: 'p', name: 'P', version: '1', code: '');
@@ -113,16 +113,27 @@ void main() {
     final updater = LibraryUpdater(
         db: db, log: AppLog(), refresh: (plugin, path) async => (id: id, newChapters: 3, newPaths: const <String>['/a', '/b', '/c']));
     final queue = DownloadQueue(log: AppLog(), download: (n, p) async => true);
-    final notification = ActivityNotification(queue, updater, keepAlive, AppLog());
+    var foreground = true;
+    final notification = ActivityNotification(queue, updater, keepAlive, AppLog(), inForeground: () => foreground);
     addTearDown(() {
       notification.dispose();
       updater.dispose();
       queue.dispose();
     });
 
-    await updater.run(const UpdateSettings(skipNotStarted: false));
+    await updater.run(const UpdateSettings(skipNotStarted: false)); // the automatic check, app open
     await Future<void>.delayed(Duration.zero);
     expect(keepAlive.shown.first, ('Updating library', '1 of 1', '/updates'));
     expect(keepAlive.finished.single, ('Library updated', '3 new chapters in 1 novel', '/updates'));
+
+    keepAlive.finished.clear();
+    await updater.run(const UpdateSettings(skipNotStarted: false), manual: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(keepAlive.finished, isEmpty, reason: 'you started it and the app is open: shown on screen');
+
+    foreground = false;
+    await updater.run(const UpdateSettings(skipNotStarted: false), manual: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(keepAlive.finished, hasLength(1), reason: 'you started it, then left the app');
   });
 }

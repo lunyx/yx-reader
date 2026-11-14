@@ -111,7 +111,7 @@ void main() {
       await gate.future;
       return true;
     });
-    final notification = ActivityNotification(q, null, keepAlive, AppLog());
+    final notification = ActivityNotification(q, null, keepAlive, AppLog(), inForeground: () => true);
     addTearDown(() {
       notification.dispose();
       q.dispose();
@@ -135,15 +135,15 @@ void main() {
     expect(keepAlive.finished, isEmpty, reason: 'cancelled work reports nothing');
   });
 
-  test('each finished novel gets its own notification that opens it, whether or not the app is in front', () async {
+  test('each finished novel gets its own notification that opens it (the app in the background)', () async {
     final keepAlive = _FakeKeepAlive();
     final q = DownloadQueue(log: AppLog(), download: (n, p) async => p != '/bad' || (throw StateError('x')));
-    final notification = ActivityNotification(q, null, keepAlive, AppLog());
+    final notification = ActivityNotification(q, null, keepAlive, AppLog(), inForeground: () => false);
     addTearDown(() {
       notification.dispose();
       q.dispose();
     });
-    q.enqueue(novel('a'), ['/1', '/bad']);
+    q.enqueue(novel('a'), ['/1', '/bad'], manual: true);
     q.enqueue(novel('b'), ['/1']);
     while (keepAlive.finished.length < 2) {
       await Future<void>.delayed(const Duration(milliseconds: 2));
@@ -153,6 +153,49 @@ void main() {
       ('Novel b', 'Downloaded 1 chapter', '/novel?plugin=p&path=%2Fb'),
     ]);
     expect(keepAlive.finished[0].$1, isNot(keepAlive.finished[1].$1), reason: 'separate notifications');
+  });
+
+  test('with the app in front: what you asked for is shown on screen, not notified; what the app started is only notified', () async {
+    final keepAlive = _FakeKeepAlive();
+    final q = DownloadQueue(log: AppLog(), download: (n, p) async => true);
+    final notification = ActivityNotification(q, null, keepAlive, AppLog(), inForeground: () => true);
+    addTearDown(() {
+      notification.dispose();
+      q.dispose();
+    });
+    final events = <DownloadsFinished>[];
+    q.events.listen(events.add);
+    q.enqueue(novel('a'), ['/1'], manual: true);
+    q.enqueue(novel('b'), ['/1']); // automatic download
+    while (events.length < 2) {
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    expect({for (final e in events) e.novelId: e.manual}, {'a': true, 'b': false});
+    expect(keepAlive.finished.map((f) => f.$2), ['Novel b'], reason: 'only the automatic one, even with the app open');
+  });
+
+  test('cancelling is reported as cancelled and is not notified', () async {
+    final keepAlive = _FakeKeepAlive();
+    final gate = Completer<void>();
+    final q = DownloadQueue(log: AppLog(), download: (n, p) async {
+      await gate.future;
+      return true;
+    });
+    final notification = ActivityNotification(q, null, keepAlive, AppLog(), inForeground: () => false);
+    addTearDown(() {
+      notification.dispose();
+      q.dispose();
+    });
+    final events = <DownloadsFinished>[];
+    q.events.listen(events.add);
+    q.enqueue(novel('a'), ['/1', '/2'], manual: true);
+    q.cancel('a');
+    gate.complete();
+    while (events.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    expect(events.single.cancelled, isTrue);
+    expect(keepAlive.finished, isEmpty);
   });
 }
 

@@ -97,7 +97,7 @@ class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
 
   Future<void> _update(WidgetRef ref) =>
-      ref.read(servicesProvider).updater.run(ref.read(updateSettingsProvider).value ?? const UpdateSettings());
+      ref.read(servicesProvider).updater.run(ref.read(updateSettingsProvider).value ?? const UpdateSettings(), manual: true);
 
   Future<void> _pickSort(BuildContext context, WidgetRef ref) => showModalBottomSheet<void>(
         context: context,

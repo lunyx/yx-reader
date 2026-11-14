@@ -19,7 +19,7 @@ class NovelDownloadProgress {
 
 /// A novel's queued downloads finished, or stopped after repeated failures.
 class DownloadsFinished {
-  const DownloadsFinished({required this.novel, required this.done, required this.failed, this.stopReason, this.cancelled = false});
+  const DownloadsFinished({required this.novel, required this.done, required this.failed, this.stopReason, this.cancelled = false, this.manual = false});
   final NovelRow novel;
   String get novelId => novel.id;
   String get novelName => novel.customName ?? novel.name;
@@ -29,8 +29,11 @@ class DownloadsFinished {
   /// Set when the remaining chapters were dropped because downloads kept failing.
   final Object? stopReason;
 
-  /// Stopped by the user: nothing to report.
+  /// Stopped by the user.
   final bool cancelled;
+
+  /// Started by the user (a download from the novel screen), not by the app (automatic download of new chapters).
+  final bool manual;
 }
 
 enum ChapterDownloadStatus { none, queued, downloading }
@@ -108,7 +111,10 @@ class DownloadQueue extends ChangeNotifier {
   }
 
   /// Queues [chapterPaths] (in order) for download. Returns how many were added.
-  int enqueue(NovelRow novel, Iterable<String> chapterPaths) {
+  /// [manual]: the user asked for it, so how it ends is shown on screen; otherwise
+  /// (automatic download) only in a notification.
+  int enqueue(NovelRow novel, Iterable<String> chapterPaths, {bool manual = false}) {
+    if (manual) _manual.add(novel.id);
     final queued = _queued.putIfAbsent(novel.id, () => {});
     var added = 0;
     for (final path in chapterPaths) {
@@ -213,15 +219,17 @@ class DownloadQueue extends ChangeNotifier {
   }
 
   final _cancelled = <String>{};
+  final _manual = <String>{};
 
   void _finish(String novelId, {Object? stopReason}) {
     final cancelled = _cancelled.remove(novelId);
+    final manual = _manual.remove(novelId);
     _queued.remove(novelId);
     _failStreak.remove(novelId);
     final p = _progress.remove(novelId);
     if (p == null) return;
     _log.info(LogSource.app, 'Downloads for ${p.novelName}: ${p.done} done, ${p.failed} failed');
-    _events.add(DownloadsFinished(novel: p.novel, done: p.done, failed: p.failed, stopReason: stopReason, cancelled: cancelled));
+    _events.add(DownloadsFinished(novel: p.novel, done: p.done, failed: p.failed, stopReason: stopReason, cancelled: cancelled, manual: manual));
   }
 
   @override

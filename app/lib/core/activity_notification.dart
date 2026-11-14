@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 
 import '../library/library_updater.dart';
 import '../novel/download_queue.dart';
@@ -12,10 +13,13 @@ import 'widgets.dart' show describeError;
 /// update ("Updating library · 12 of 40"), else the novel being downloaded
 /// (one at a time). It keeps the app running while either has work. Tapping
 /// opens the Updates tab or that novel; Cancel cancels everything. Finished
-/// work also gets its own notification, in the foreground too: background work
-/// reports through notifications only, never over what you are reading.
+/// work also gets its own notification. Work the app started (the automatic
+/// library check, automatic download) reports only through it, even with the app
+/// open, so nothing lands over what you are reading. Work you started shows its
+/// result on screen instead (see AppEventsListener), so it is notified only when
+/// the app isn't in front.
 class ActivityNotification {
-  ActivityNotification(this._queue, this._updater, this._keepAlive, this._log) {
+  ActivityNotification(this._queue, this._updater, this._keepAlive, this._log, {bool Function()? inForeground}) : _inForeground = inForeground ?? _appResumed {
     _queue.addListener(_update);
     _updater?.addListener(_update);
     _cancelSub = _keepAlive.cancelRequests.listen((_) {
@@ -26,6 +30,9 @@ class ActivityNotification {
     _updateFinishedSub = _updater?.finished.listen(_updateFinished);
   }
 
+  static bool _appResumed() => WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  final bool Function() _inForeground;
   late final StreamSubscription<DownloadsFinished> _finishedSub;
   late final StreamSubscription<LibraryUpdateResult>? _updateFinishedSub;
 
@@ -87,7 +94,7 @@ class ActivityNotification {
   }
 
   void _finished(DownloadsFinished f) {
-    if (f.cancelled) return;
+    if (f.cancelled || (f.manual && _inForeground())) return;
     final chapters = '${f.done} chapter${f.done == 1 ? '' : 's'}';
     _keepAlive
         .notifyFinished(
@@ -103,7 +110,7 @@ class ActivityNotification {
   }
 
   void _updateFinished(LibraryUpdateResult r) {
-    if (r.newChapters == 0) return;
+    if (r.newChapters == 0 || (r.manual && _inForeground())) return;
     _keepAlive
         .notifyFinished(
           id: 1999,

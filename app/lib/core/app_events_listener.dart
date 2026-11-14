@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../router.dart';
+import 'widgets.dart' show describeError;
 import '../settings/app_settings.dart';
 import 'services.dart';
 
@@ -14,9 +15,10 @@ import 'services.dart';
 /// - the app comes back to the front or the network returns: the automatic
 ///   library check, if due, and fresh connections.
 ///
-/// Results of background work (finished downloads, library updates) are not
-/// shown here: they are notifications ([ActivityNotification]), so they never
-/// take the screen from what you are reading.
+/// What you asked for shows its result here (a snackbar): a download from the
+/// novel screen, Update library, cancelling. What the app started itself
+/// (automatic library check, automatic download) is only a notification
+/// ([ActivityNotification]), so it never takes the screen from what you are reading.
 class AppEventsListener extends ConsumerStatefulWidget {
   const AppEventsListener({super.key, required this.child});
   final Widget child;
@@ -27,6 +29,8 @@ class AppEventsListener extends ConsumerStatefulWidget {
 
 class _AppEventsListenerState extends ConsumerState<AppEventsListener> {
   StreamSubscription<Object?>? _sub;
+  StreamSubscription<Object?>? _downloadsSub;
+  StreamSubscription<Object?>? _updateSub;
   StreamSubscription<Object?>? _openSub;
   StreamSubscription<bool>? _networkSub;
   Timer? _launchUpdate;
@@ -45,6 +49,38 @@ class _AppEventsListenerState extends ConsumerState<AppEventsListener> {
     final keepAlive = ref.read(servicesProvider).keepAlive;
     _openSub = keepAlive.openRequests.listen(_openRoute);
     keepAlive.takePendingRoute().then((r) => r == null ? null : _openRoute(r), onError: (_) => null);
+    _downloadsSub = ref.read(servicesProvider).downloads.events.listen((f) {
+      if (!f.manual && !f.cancelled) return; // the app's own: a notification only
+      final done = '${f.done} chapter${f.done == 1 ? '' : 's'}';
+      final message = f.cancelled
+          ? '${f.novelName}: downloads cancelled${f.done > 0 ? ' ($done downloaded)' : ''}'
+          : f.stopReason != null
+              ? '${f.novelName}: downloads stopped after repeated errors (${describeError(f.stopReason!)})'
+              : '${f.novelName}: downloaded $done${f.failed > 0 ? ', ${f.failed} failed' : ''}';
+      scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(content: Text(message)));
+    });
+    _updateSub = ref.read(servicesProvider).updater.finished.listen((r) {
+      if (!r.manual || r.cancelled) return; // the automatic check: a notification only
+      final skipped = r.notInstalled > 0 ? '${r.notInstalled} skipped, source not installed' : null;
+      final String message;
+      if (r.offline) {
+        message = "You're offline: the library was not checked";
+      } else if (r.checked == 0 && r.failed == 0) {
+        message = skipped == null ? 'No novels to check' : 'Nothing checked: ${r.notInstalled} novel${r.notInstalled == 1 ? '' : 's'} skipped, source not installed';
+      } else if (r.newChapters == 0) {
+        message = '${r.failed == 0 ? 'Library is up to date' : 'No new chapters found, ${r.failed} could not be checked'}${skipped == null ? '' : ' · $skipped'}';
+      } else {
+        message = 'Library updated: ${r.newChapters} new chapter${r.newChapters == 1 ? '' : 's'} in '
+            '${r.novelsWithNew} novel${r.novelsWithNew == 1 ? '' : 's'}${r.failed > 0 ? ', ${r.failed} failed' : ''}${skipped == null ? '' : ' · $skipped'}';
+      }
+      final onUpdates = ref.read(routerProvider).state.uri.path == updatesLocation;
+      scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
+        content: Text(message),
+        action: r.newChapters > 0 && !onUpdates
+            ? SnackBarAction(label: 'View', onPressed: () => ref.read(routerProvider).go(updatesLocation))
+            : null,
+      ));
+    });
     // The automatic check (if enabled and due): a moment after start, so the
     // first screen isn't competing, and when the app comes back to the front.
     _scheduleAutoUpdate(const Duration(seconds: 8));
@@ -53,6 +89,8 @@ class _AppEventsListenerState extends ConsumerState<AppEventsListener> {
       if (online) _scheduleAutoUpdate(const Duration(seconds: 5));
     });
     _sub = ref.read(servicesProvider).challenges.listen((c) {
+      // While you read, a check that can't pass just fails; the prompt isn't worth interrupting the page.
+      if (ref.read(routerProvider).state.uri.path.startsWith('/reader/')) return;
       if (DateTime.now().difference(_lastShown) < const Duration(seconds: 10)) return;
       _lastShown = DateTime.now();
       scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
@@ -70,6 +108,8 @@ class _AppEventsListenerState extends ConsumerState<AppEventsListener> {
   void dispose() {
     _lifecycle.dispose();
     _sub?.cancel();
+    _downloadsSub?.cancel();
+    _updateSub?.cancel();
     _openSub?.cancel();
     _networkSub?.cancel();
     _launchUpdate?.cancel();

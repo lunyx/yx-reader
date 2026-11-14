@@ -65,7 +65,7 @@ class UpdatesScreen extends ConsumerWidget {
   Future<void> _check(WidgetRef ref) async {
     final services = ref.read(servicesProvider);
     final settings = ref.read(updateSettingsProvider).value ?? const UpdateSettings();
-    await services.updater.run(settings);
+    await services.updater.run(settings, manual: true);
   }
 
   @override

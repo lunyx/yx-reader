@@ -477,7 +477,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
         await lib.setBookmark(novelId, c.chapter.path, bookmarked: !c.bookmarked);
       case 'download':
         final novel = await lib.novelById(novelId);
-        if (novel != null) ref.read(servicesProvider).downloads.enqueue(novel, [c.chapter.path]);
+        if (novel != null) ref.read(servicesProvider).downloads.enqueue(novel, [c.chapter.path], manual: true);
       case 'delete':
         await ref.read(servicesProvider).novels.deleteDownloads(novelId, [c.chapter.path]);
       case 'original':
@@ -533,7 +533,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     final (:paths, :locked) = downloadSelection(chapters, all: choice == _Download.all, count: count, fromPath: from);
     final skipped = locked == 0 ? '' : ' · $locked locked skipped';
     if (paths.isEmpty) return say(locked == 0 ? 'Nothing to download' : 'Nothing to download$skipped');
-    final added = services.downloads.enqueue(novel, paths);
+    final added = services.downloads.enqueue(novel, paths, manual: true);
     say(added == 0 ? 'Already queued$skipped' : 'Downloading $added chapter${added == 1 ? '' : 's'}$skipped');
   }
 
