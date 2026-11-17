@@ -18,6 +18,7 @@ Act as the project's lead engineer. The user has asked for this explicitly.
 Proposed; confirm with the user. Several of these depend on [open decisions](open-decisions.md).
 
 - Start with a plugin-host spike as a standalone package with its own tests before building UI.
+- Test or sample apps built to evaluate something (a spike) are temporary: the findings go in the docs, and the app is removed from the repository once the decision is made (user, Nov 17 2026). It stays in git history; say which commit has it.
 - Only `JsfEngine` imports jsf; everything else uses the `JsEngine` interface (see [plugin host](architecture/plugin-host.md)).
 - If drift is chosen, all DB access goes through drift DAOs; no raw SQL in UI code.
 - Write integration tests for the plugin compatibility suite and unit tests for sync conflict resolution.

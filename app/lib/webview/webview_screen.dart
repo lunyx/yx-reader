@@ -9,7 +9,7 @@ import '../core/app_log.dart';
 import '../core/services.dart';
 
 /// Injected before page scripts: reports auth headers the site's own code sends
-/// (session mirroring). Validated on device in spikes/webview.
+/// (session mirroring). Validated on device with a test app (see docs/evaluations/webview.md).
 const _captureScript = r'''
 (function () {
   if (window.__yxCapture) return; window.__yxCapture = true;

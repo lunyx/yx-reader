@@ -2,7 +2,7 @@
 
 **On hold** (user, Nov 17 2026). Proposal, not built; nothing here is decided.
 
-Why it was paused: after trying the benchmark on the phone, the voices still sounded awkward on names, and speaking a paragraph in separate pieces (to add pauses at punctuation) loses the sentence's context, so the intonation suffers. Piper was the best of the voices tried but not good enough yet. The benchmark app (`spikes/tts`) and these findings stay for when it is picked up again. Things worth trying then: system voices (`flutter_tts`) first, since they cost no download and handle names with the phone's own engine; sentence-sized pieces with the pause added by the engine instead of ours; newer neural models.
+Why it was paused: after trying the benchmark on the phone, the voices still sounded awkward on names, and speaking a paragraph in separate pieces (to add pauses at punctuation) loses the sentence's context, so the intonation suffers. Piper was the best of the voices tried but not good enough yet. These findings stay for when it is picked up again (the benchmark app is in git history, see below). Things worth trying then: system voices (`flutter_tts`) first, since they cost no download and handle names with the phone's own engine; sentence-sized pieces with the pause added by the engine instead of ours; newer neural models.
 
 ## Shape
 
@@ -15,7 +15,7 @@ Why it was paused: after trying the benchmark on the phone, the voices still sou
 
 ## Natural voices: findings so far
 
-The benchmark app is in [`spikes/tts`](../../spikes/tts). It speaks the same text with each model and reports speed, CPU seconds per minute of speech (the battery cost), memory, and whether live playback would have gaps.
+The benchmark app was `spikes/tts` (removed from the repository on Nov 17 2026; the last commit that has it is `ee897d0`, so `git show ee897d0:spikes/tts/README.md` and a checkout of that commit get it back). It speaks the same text with each model and reports speed, CPU seconds per minute of speech (the battery cost), memory, and whether live playback would have gaps.
 
 - **`sherpa_onnx` 2.0 removed the built-in espeak-ng phonemizer** (changelog 2.0.0, "Remove espeak-ng and piper-phonemize"). Piper, Kokoro v0.19 and Kitten all depend on it; `dataDir` is "deprecated and ignored". Only models with a lexicon (Kokoro v1.0 multi-lang) work on 2.x. The benchmark is pinned to 1.13.8, the last release that has it. Staying on 1.13.x or supplying our own phonemes (an espeak-ng binding would bring its GPL-3.0 licence) is a decision for later.
 - **Computer measurements** (4-core Xeon at 2.1 GHz, 2 threads, 14 paragraphs of chapter 1; not a phone, only the ratios mean anything):

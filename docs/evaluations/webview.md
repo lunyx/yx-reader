@@ -56,7 +56,7 @@ Lesson: Wuxia World's login must be started from the site's own Login button. Op
 
 ## Validation before committing
 
-A small test app (`spikes/webview/`) the user runs on each platform. It checks:
+A small test app (`spikes/webview/`, removed from the repository on Nov 17 2026; the last commit that has it is `ee897d0`) the user ran on each platform. It checks:
 
 1. Open Wuxia World, log in. We read its cookies and capture the `Authorization` header the site sends (session mirroring).
 2. Read `localStorage`.

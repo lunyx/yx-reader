@@ -33,7 +33,7 @@ Found on pub.dev, Nov 2026.
 
 ## Hands-on test (Linux)
 
-The spike in [`spikes/js-engine`](../../spikes/js-engine) runs the **real published plugin builds** of AllNovelFull 2.3.5 and Wuxia World 0.5.1 against the real cheerio 1.0.0-rc.12, htmlparser2 12, dayjs, protobufjs 8 and @noble/ciphers bundle (524 KB minified), using LNReader's `Function('require','module',…)` loading. HTTP is recorded once from the live sites (8 requests in total) and replayed afterwards.
+The spike (`spikes/js-engine`, removed from the repository on Nov 17 2026; the last commit that has it is `ee897d0`) runs the **real published plugin builds** of AllNovelFull 2.3.5 and Wuxia World 0.5.1 against the real cheerio 1.0.0-rc.12, htmlparser2 12, dayjs, protobufjs 8 and @noble/ciphers bundle (524 KB minified), using LNReader's `Function('require','module',…)` loading. HTTP is recorded once from the live sites (8 requests in total) and replayed afterwards.
 
 jsf results (all passed):
 
