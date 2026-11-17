@@ -29,6 +29,107 @@ double residentMb() {
   }
 }
 
+/// How long the voice waits after each kind of punctuation, in seconds.
+class Pauses {
+  const Pauses({this.comma = 0.25, this.clause = 0.35, this.sentence = 0.5, this.paragraph = 0.9});
+
+  /// After a comma.
+  final double comma;
+
+  /// After a semicolon, colon, dash or ellipsis.
+  final double clause;
+
+  /// After a full stop, question mark or exclamation mark.
+  final double sentence;
+
+  /// At the end of a paragraph.
+  final double paragraph;
+
+  String get label => '${comma.toStringAsFixed(2)} , / ${clause.toStringAsFixed(2)} ; / ${sentence.toStringAsFixed(2)} . / ${paragraph.toStringAsFixed(2)} ¶';
+}
+
+/// Closing marks that can follow a full stop.
+const _closers = "”’\"')]";
+
+const _abbreviations = {'mr', 'mrs', 'ms', 'dr', 'st', 'jr', 'sr', 'vs', 'prof', 'mt', 'no', 'etc'};
+
+/// A paragraph cut at its punctuation: each piece is spoken on its own, then
+/// the voice waits for the given seconds. (The voice's own pauses are short;
+/// this puts them back where a reader would pause.)
+List<(String, double)> pieces(String text, Pauses p) {
+  final out = <(String, double)>[];
+  final buf = StringBuffer();
+  final n = text.length;
+  var i = 0;
+  while (i < n) {
+    final c = text[i];
+    buf.write(c);
+    i++;
+    double? pause;
+    if (c == '—' || c == '–') {
+      pause = p.clause;
+    } else if (',;:'.contains(c)) {
+      if (i >= n || text[i] == ' ') pause = c == ',' ? p.comma : p.clause;
+    } else if ('.!?…'.contains(c)) {
+      final start = i - 1;
+      while (i < n && '.!?…'.contains(text[i])) {
+        buf.write(text[i]);
+        i++;
+      }
+      final enders = i - start;
+      while (i < n && _closers.contains(text[i])) {
+        buf.write(text[i]);
+        i++;
+      }
+      if (i >= n || text[i] == ' ') {
+        final before = text.substring(0, start).split(RegExp(r'\s+')).last.replaceAll(RegExp(r'^[“‘"\(\[]+'), '').toLowerCase();
+        if (c == '…' || enders >= 3) {
+          pause = p.clause;
+        } else if (c == '.' && _abbreviations.contains(before)) {
+          pause = null;
+        } else {
+          pause = p.sentence;
+        }
+      }
+    }
+    if (pause != null) {
+      while (i < n && text[i] == ' ') {
+        i++;
+      }
+      out.add((buf.toString().trim(), pause));
+      buf.clear();
+    }
+  }
+  if (buf.toString().trim().isNotEmpty) out.add((buf.toString().trim(), 0));
+  // A piece with nothing to say (a lone dash or quote mark) only lengthens the wait before it.
+  final merged = <(String, double)>[];
+  for (final (t, pause) in out) {
+    if (!RegExp(r'[\p{L}\p{N}]', unicode: true).hasMatch(t)) {
+      if (merged.isNotEmpty) merged[merged.length - 1] = (merged.last.$1, merged.last.$2 > pause ? merged.last.$2 : pause);
+    } else {
+      merged.add((t, pause));
+    }
+  }
+  if (merged.isNotEmpty) merged[merged.length - 1] = (merged.last.$1, p.paragraph);
+  return merged;
+}
+
+/// Replaces names with how they should sound, from lines like `Li Qi Ye = Lee Chee Yeh`
+/// (longest first, whole words only).
+String respell(String text, String rules) {
+  final map = <String, String>{};
+  for (final line in rules.split('\n')) {
+    final at = line.indexOf('=');
+    if (at <= 0) continue;
+    final from = line.substring(0, at).trim();
+    if (from.isNotEmpty) map[from] = line.substring(at + 1).trim();
+  }
+  if (map.isEmpty) return text;
+  final keys = map.keys.toList()..sort((a, b) => b.length.compareTo(a.length));
+  final any = keys.map(RegExp.escape).join('|');
+  return text.replaceAllMapped(RegExp('(?<![\\p{L}\\p{N}])($any)(?![\\p{L}\\p{N}])', unicode: true), (m) => map[m.group(1)]!);
+}
+
 /// Where speech goes. The app plays it; a test only counts it.
 abstract class PcmSink {
   Future<void> start(int sampleRate, void Function(int remainingFrames) onLowBuffer);
@@ -37,7 +138,7 @@ abstract class PcmSink {
 }
 
 class _Settings {
-  const _Settings(this.port, this.modelId, this.modelDir, this.sid, this.threads, this.paragraphs, this.libPath, this.leadSeconds);
+  const _Settings(this.port, this.modelId, this.modelDir, this.sid, this.threads, this.paragraphs, this.libPath, this.leadSeconds, this.pauses, this.tuning);
   final SendPort port;
   final String modelId, modelDir;
   final int sid, threads;
@@ -46,13 +147,15 @@ class _Settings {
 
   /// How far ahead of what is being played the voice may get (like a real reader would).
   final double leadSeconds;
+  final Pauses pauses;
+  final Tuning tuning;
 }
 
 /// One spoken run of a model: it generates a paragraph at a time in a background
 /// isolate, plays each as it arrives, and keeps count of what it costs and of
 /// any gaps you would hear.
 class LiveRun extends ChangeNotifier {
-  LiveRun({required this.spec, required this.sid, required this.threads, required this.paragraphs, required this.sink, this.libPath, this.leadSeconds = 20});
+  LiveRun({required this.spec, required this.sid, required this.threads, required this.paragraphs, required this.sink, this.libPath, this.leadSeconds = 20, this.pauses = const Pauses(), this.tuning = const Tuning(), this.note = ''});
 
   final ModelSpec spec;
   final int sid, threads;
@@ -60,6 +163,11 @@ class LiveRun extends ChangeNotifier {
   final PcmSink sink;
   final String? libPath;
   final double leadSeconds;
+  final Pauses pauses;
+  final Tuning tuning;
+
+  /// Anything else worth printing with the numbers (e.g. how many names were respelled).
+  final String note;
 
   var running = false, finished = false, stopped = false;
   String? error;
@@ -87,7 +195,7 @@ class LiveRun extends ChangeNotifier {
     port.listen((m) => _queue = _queue.then((_) => _handle(m as List<Object?>)));
     _isolate = await Isolate.spawn(
       _worker,
-      _Settings(port.sendPort, spec.id, modelDir, sid, threads, paragraphs, libPath, leadSeconds),
+      _Settings(port.sendPort, spec.id, modelDir, sid, threads, paragraphs, libPath, leadSeconds, pauses, tuning),
       errorsAreFatal: true,
     );
     notifyListeners();
@@ -161,6 +269,7 @@ class LiveRun extends ChangeNotifier {
 
   String describe() => [
         '${spec.title}, voice $sid, $threads thread${threads == 1 ? '' : 's'}${stopped ? ' (stopped early)' : ''}',
+        'pauses ${pauses.label}${spec.family == 'piper' ? '; noise ${tuning.noise}/${tuning.noiseW}, length ${tuning.length}' : ''}${note.isEmpty ? '' : '; $note'}',
         'spoke ${audioSec.toStringAsFixed(0)} s from $chars characters ($paragraphsDone paragraphs)',
         'speed: ${rtf.toStringAsFixed(2)} s of work per second of audio (${rtf < 1 ? 'faster than playing' : 'SLOWER than playing'})',
         'CPU: ${cpuPerAudioMinute.toStringAsFixed(1)} CPU-seconds per minute of speech',
@@ -177,7 +286,7 @@ void _worker(_Settings s) {
     initBindings(s.libPath);
     final spec = modelById(s.modelId);
     final load = Stopwatch()..start();
-    final tts = OfflineTts(OfflineTtsConfig(model: spec.config(s.modelDir, s.threads)));
+    final tts = OfflineTts(OfflineTtsConfig(model: spec.config(s.modelDir, s.threads, tuning: s.tuning)));
     load.stop();
     port.send(['loaded', load.elapsedMicroseconds / 1e6, residentMb()]);
 
@@ -192,9 +301,26 @@ void _worker(_Settings s) {
       }
       final text = s.paragraphs[i];
       final one = Stopwatch()..start();
-      final g = tts.generate(text: text, sid: s.sid, speed: 1.0);
+      final parts = <Int16List>[];
+      var rate = 0;
+      var made = 0.0;
+      for (final (piece, pause) in pieces(text, s.pauses)) {
+        final g = tts.generate(text: piece, sid: s.sid, speed: 1.0);
+        if (g.samples.isEmpty) continue;
+        rate = g.sampleRate;
+        final pcm = Int16List(g.samples.length);
+        for (var k = 0; k < pcm.length; k++) {
+          pcm[k] = (g.samples[k] * 32767).round().clamp(-32768, 32767);
+        }
+        parts.add(pcm);
+        made += pcm.length / rate;
+        if (pause > 0) {
+          parts.add(Int16List((pause * rate).round()));
+          made += pause;
+        }
+      }
       one.stop();
-      final seconds = g.samples.length / g.sampleRate;
+      final seconds = made;
       final work = one.elapsedMicroseconds / 1e6;
       synth += work;
       audio += seconds;
@@ -206,14 +332,16 @@ void _worker(_Settings s) {
       if (seconds > 1 && work / seconds > worst) worst = work / seconds;
       final now = residentMb();
       if (now > rss) rss = now;
-      final pcm = Int16List(g.samples.length);
-      for (var k = 0; k < pcm.length; k++) {
-        pcm[k] = (g.samples[k] * 32767).round().clamp(-32768, 32767);
+      final pcm = Int16List(parts.fold<int>(0, (n, a) => n + a.length));
+      var at = 0;
+      for (final part in parts) {
+        pcm.setRange(at, at + part.length, part);
+        at += part.length;
       }
       port.send([
         'chunk',
         pcm,
-        g.sampleRate,
+        rate,
         {'audio': audio, 'synth': synth, 'cpu': processCpuSeconds() - cpuStart, 'chars': chars, 'paragraphs': i + 1, 'first': first, 'worst': worst, 'rss': rss},
       ]);
     }

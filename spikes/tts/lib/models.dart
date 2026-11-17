@@ -1,5 +1,19 @@
 import 'package:sherpa_onnx/sherpa_onnx.dart';
 
+/// How much a Piper (VITS) voice varies and how fast it talks.
+class Tuning {
+  const Tuning({this.noise = 0.667, this.noiseW = 0.8, this.length = 1.0});
+
+  /// Randomness of the voice (more is livelier, and rougher).
+  final double noise;
+
+  /// Randomness of the timing of sounds.
+  final double noiseW;
+
+  /// Above 1 slower, below 1 faster.
+  final double length;
+}
+
 /// A voice model that can be downloaded and benchmarked.
 class ModelSpec {
   const ModelSpec({
@@ -24,7 +38,7 @@ class ModelSpec {
 
   Uri get url => Uri.parse('https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$archive.tar.bz2');
 
-  OfflineTtsModelConfig config(String dir, int threads) {
+  OfflineTtsModelConfig config(String dir, int threads, {Tuning tuning = const Tuning()}) {
     switch (family) {
       case 'kokoro-multi':
         return OfflineTtsModelConfig(
@@ -58,11 +72,15 @@ class ModelSpec {
           numThreads: threads,
         );
       case 'piper':
+        final file = archive.replaceFirst('vits-piper-', '');
         return OfflineTtsModelConfig(
           vits: OfflineTtsVitsModelConfig(
-            model: '$dir/en_US-lessac-medium.onnx',
+            model: '$dir/$file.onnx',
             tokens: '$dir/tokens.txt',
             dataDir: '$dir/espeak-ng-data',
+            noiseScale: tuning.noise,
+            noiseScaleW: tuning.noiseW,
+            lengthScale: tuning.length,
           ),
           numThreads: threads,
         );
@@ -95,17 +113,6 @@ const models = <ModelSpec>[
     family: 'kokoro-en',
   ),
   ModelSpec(
-    id: 'piper-lessac',
-    title: 'Piper lessac (medium)',
-    archive: 'vits-piper-en_US-lessac-medium',
-    mb: 64,
-    license: 'voice data: Blizzard 2013 licence',
-    voice: 'single voice',
-    sid: 0,
-    maxVoice: 0,
-    family: 'piper',
-  ),
-  ModelSpec(
     id: 'kitten-v08',
     title: 'Kitten nano v0.8 (int8)',
     archive: 'kitten-nano-en-v0_8-int8',
@@ -118,4 +125,42 @@ const models = <ModelSpec>[
   ),
 ];
 
-ModelSpec modelById(String id) => models.firstWhere((m) => m.id == id);
+/// Piper voices: (language and voice, quality, download MB, highest voice number).
+const _piperVoices = <(String, String, int, int)>[
+  ('en_US-lessac', 'medium', 64, 0),
+  ('en_US-lessac', 'high', 110, 0),
+  ('en_US-ryan', 'medium', 64, 0),
+  ('en_US-ryan', 'high', 110, 0),
+  ('en_US-amy', 'medium', 64, 0),
+  ('en_US-hfc_female', 'medium', 64, 0),
+  ('en_US-hfc_male', 'medium', 64, 0),
+  ('en_US-joe', 'medium', 64, 0),
+  ('en_US-john', 'medium', 64, 0),
+  ('en_US-kristin', 'medium', 64, 0),
+  ('en_US-norman', 'medium', 64, 0),
+  ('en_US-libritts_r', 'medium', 78, 50),
+  ('en_GB-alan', 'medium', 64, 0),
+  ('en_GB-jenny_dioco', 'medium', 64, 0),
+  ('en_GB-cori', 'high', 110, 0),
+  ('en_GB-northern_english_male', 'medium', 64, 0),
+];
+
+/// The Piper voices, each its own downloadable model.
+final piperModels = <ModelSpec>[
+  for (final (voice, quality, mb, maxVoice) in _piperVoices)
+    ModelSpec(
+      id: 'piper-$voice-$quality',
+      title: 'Piper ${voice.split('-')[1].replaceAll('_', ' ')} (${voice.startsWith('en_GB') ? 'British, ' : ''}$quality)',
+      archive: 'vits-piper-$voice-$quality',
+      mb: mb,
+      license: 'each voice has its own terms',
+      voice: 'voice 0',
+      sid: 0,
+      maxVoice: maxVoice,
+      family: 'piper',
+    ),
+];
+
+final allModels = <ModelSpec>[...models, ...piperModels];
+
+ModelSpec modelById(String id) => allModels.firstWhere((m) => m.id == id);

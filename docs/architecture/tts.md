@@ -43,3 +43,14 @@ Live playback of chapter 1, 2 threads, each run stopped early after 25 to 39 s o
 - Kokoro's gaps come from paragraph-sized chunks at a speed near 1.0 (a short first paragraph, then a long one). Sentence chunks and a few seconds of buffering before starting would help but leave almost no margin if the phone heats up.
 - Memory figures are an upper bound: models share one app process, so later runs include memory left by earlier ones.
 - Leaning (not decided): Piper as the neural default, system voices as the fallback, Kokoro only as an optional high-quality download with a warning. Voice quality is still to be judged by ear.
+
+## Listening notes (user, Nov 17 2026)
+
+- Piper was the best. It lacked pauses at punctuation, and sounded a little artificial.
+- Every model mispronounced the character's name ("Li Qi Ye"), as expected for romanised Chinese names.
+- Kokoro and Kitten (int8) had background static; Piper did not. Probably the int8 quantisation (not verified).
+
+What follows from it, and what the benchmark now lets you try:
+- **Pauses are ours to add.** The voice's own pauses are short, so a paragraph is cut at its punctuation (comma, semicolon/colon/dash/ellipsis, sentence end, paragraph end), each piece is spoken on its own and silence of a set length follows. Abbreviations ("Mr.") and numbers ("3.5") are not cut. The pause lengths are sliders in the benchmark.
+- **Pronunciation is a respelling list** (`Li Qi Ye = Lee Chee Yeh`), applied to the spoken text only, longest first, whole words. It would share the planned find/replace rules (global and per novel) rather than be a separate feature, since it works for every engine.
+- **Naturalness:** other Piper voices (16 in the benchmark, including the larger "high" ones) and Piper's own tuning (voice variation, timing variation, length).
