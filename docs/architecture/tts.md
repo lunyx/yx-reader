@@ -1,6 +1,8 @@
 # Reading aloud (TTS)
 
-Proposal, not built. Discussed with the user on Nov 17 2026; the decisions are not made yet.
+**On hold** (user, Nov 17 2026). Proposal, not built; nothing here is decided.
+
+Why it was paused: after trying the benchmark on the phone, the voices still sounded awkward on names, and speaking a paragraph in separate pieces (to add pauses at punctuation) loses the sentence's context, so the intonation suffers. Piper was the best of the voices tried but not good enough yet. The benchmark app (`spikes/tts`) and these findings stay for when it is picked up again. Things worth trying then: system voices (`flutter_tts`) first, since they cost no download and handle names with the phone's own engine; sentence-sized pieces with the pause added by the engine instead of ours; newer neural models.
 
 ## Shape
 
