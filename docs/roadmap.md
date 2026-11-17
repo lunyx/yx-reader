@@ -58,7 +58,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 
 ## Phase 3
 
-- TTS with background playback and media controls, auto-advance.
+- TTS with background playback and media controls, auto-advance: see [reading aloud](architecture/tts.md) (proposal, benchmark app in `spikes/tts`).
 - EPUB: reading a folder of EPUBs as novels with volumes is planned in detail (user, Nov 11 2026): see [local source](architecture/local-source.md). Exporting novels as EPUB comes later.
 - Source migration.
 - Trackers: AniList, MyAnimeList.
