@@ -15,6 +15,14 @@ subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
+// flutter_pcm_sound still declares compileSdk 33, which the libraries Flutter itself adds refuse.
+subprojects {
+    afterEvaluate {
+        if (plugins.hasPlugin("com.android.library")) {
+            extensions.configure<com.android.build.gradle.LibraryExtension> { compileSdk = 36 }
+        }
+    }
+}
 subprojects {
     project.evaluationDependsOn(":app")
 }

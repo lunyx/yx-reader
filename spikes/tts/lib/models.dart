@@ -10,6 +10,7 @@ class ModelSpec {
     required this.license,
     required this.voice,
     required this.sid,
+    required this.maxVoice,
     required this.family,
   });
 
@@ -18,8 +19,8 @@ class ModelSpec {
   /// Download size in MB (the archive).
   final int mb;
 
-  /// Speaker number to speak with.
-  final int sid;
+  /// Speaker number to start with, and the highest one to offer.
+  final int sid, maxVoice;
 
   Uri get url => Uri.parse('https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$archive.tar.bz2');
 
@@ -79,6 +80,7 @@ const models = <ModelSpec>[
     license: 'Apache-2.0',
     voice: 'voice 3',
     sid: 3,
+    maxVoice: 10,
     family: 'kokoro-multi',
   ),
   ModelSpec(
@@ -89,6 +91,7 @@ const models = <ModelSpec>[
     license: 'Apache-2.0',
     voice: 'voice 1',
     sid: 1,
+    maxVoice: 10,
     family: 'kokoro-en',
   ),
   ModelSpec(
@@ -99,6 +102,7 @@ const models = <ModelSpec>[
     license: 'voice data: Blizzard 2013 licence',
     voice: 'single voice',
     sid: 0,
+    maxVoice: 0,
     family: 'piper',
   ),
   ModelSpec(
@@ -109,6 +113,7 @@ const models = <ModelSpec>[
     license: 'Apache-2.0',
     voice: 'voice 0',
     sid: 0,
+    maxVoice: 7,
     family: 'kitten',
   ),
 ];

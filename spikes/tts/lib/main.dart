@@ -1,13 +1,35 @@
-import 'package:audioplayers/audioplayers.dart';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:flutter_pcm_sound/flutter_pcm_sound.dart';
 
 import 'bench.dart';
 import 'model_store.dart';
 import 'models.dart';
 
 void main() => runApp(const MaterialApp(home: Bench(), debugShowCheckedModeBanner: false));
+
+/// Plays speech as it is made, through the phone's speaker.
+class SpeakerSink implements PcmSink {
+  @override
+  Future<void> start(int sampleRate, void Function(int remainingFrames) onLowBuffer) async {
+    await FlutterPcmSound.setLogLevel(LogLevel.none);
+    await FlutterPcmSound.setup(sampleRate: sampleRate, channelCount: 1);
+    await FlutterPcmSound.setFeedThreshold(sampleRate ~/ 5); // tell us when under 0.2 s is left
+    FlutterPcmSound.setFeedCallback(onLowBuffer);
+  }
+
+  @override
+  Future<void> feed(Int16List samples) =>
+      FlutterPcmSound.feed(PcmArrayInt16(bytes: samples.buffer.asByteData(samples.offsetInBytes, samples.lengthInBytes)));
+
+  @override
+  Future<void> release() async {
+    FlutterPcmSound.setFeedCallback(null);
+    await FlutterPcmSound.release();
+  }
+}
 
 class Bench extends StatefulWidget {
   const Bench({super.key});
@@ -20,12 +42,12 @@ class _BenchState extends State<Bench> {
   List<String> _paragraphs = const [];
   final _status = <String, String>{};
   final _progress = <String, double?>{};
-  final _results = <String, BenchResult>{};
-  final _player = AudioPlayer();
-  String? _playing;
+  final _voice = <String, int>{for (final m in models) m.id: m.sid};
+  final _past = <String>[]; // finished runs, newest first
+  LiveRun? _run;
   var _threads = 2;
   var _chars = 1500;
-  var _busy = false;
+  var _installing = false;
 
   @override
   void initState() {
@@ -55,8 +77,10 @@ class _BenchState extends State<Bench> {
     return out;
   }
 
+  bool get _speaking => _run != null && !_run!.finished;
+
   Future<void> _install(ModelSpec m) async {
-    setState(() => _busy = true);
+    setState(() => _installing = true);
     try {
       await _store!.install(m, (s, p) {
         if (mounted) {
@@ -71,127 +95,142 @@ class _BenchState extends State<Bench> {
       _status[m.id] = 'Failed: $e';
     }
     _progress.remove(m.id);
-    if (mounted) setState(() => _busy = false);
+    if (mounted) setState(() => _installing = false);
   }
 
-  Future<void> _run(ModelSpec m) async {
-    setState(() {
-      _busy = true;
-      _status[m.id] = 'Running…';
+  Future<void> _speak(ModelSpec m) async {
+    final run = LiveRun(spec: m, sid: _voice[m.id]!, threads: _threads, paragraphs: _chosen, sink: SpeakerSink());
+    run.addListener(() {
+      if (!mounted) return;
+      setState(() {});
     });
-    try {
-      final tmp = await getTemporaryDirectory();
-      final result = await runBench(BenchRequest(
-        modelId: m.id,
-        modelDir: _store!.dirOf(m),
-        threads: _threads,
-        paragraphs: _chosen,
-        wavPath: '${tmp.path}/${m.id}.wav',
-      ));
-      _results[m.id] = result;
-      _status[m.id] = 'Done';
-    } on Object catch (e) {
-      _status[m.id] = 'Failed: $e';
-    }
-    if (mounted) setState(() => _busy = false);
+    setState(() => _run = run);
+    await run.start(_store!.dirOf(m));
   }
 
-  Future<void> _runAll() async {
-    for (final m in models) {
-      if (_store!.has(m)) await _run(m);
-    }
+  Future<void> _stop() async {
+    final run = _run;
+    if (run == null) return;
+    await run.stop();
+    _keep(run);
   }
 
-  Future<void> _play(ModelSpec m) async {
-    final r = _results[m.id];
-    if (r == null) return;
-    if (_playing == m.id) {
-      await _player.stop();
-      setState(() => _playing = null);
-      return;
-    }
-    setState(() => _playing = m.id);
-    _player.onPlayerComplete.first.then((_) {
-      if (mounted) setState(() => _playing = null);
-    });
-    await _player.play(DeviceFileSource(r.wavPath));
+  void _keep(LiveRun run) {
+    if (run.audioSec == 0) return;
+    final text = run.describe();
+    if (_past.isEmpty || _past.first != text) setState(() => _past.insert(0, text));
   }
-
-  String get _report => [
-        'TTS benchmark: Emperor\'s Domination chapter 1, ${_chosen.length} paragraphs',
-        for (final m in models)
-          if (_results[m.id] != null) '\n${_results[m.id]!.describe(m)}',
-      ].join('\n');
 
   @override
   void dispose() {
-    _player.dispose();
+    _run?.stop();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final store = _store;
+    final run = _run;
+    if (run != null && run.finished && run.error == null && !run.stopped) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _keep(run));
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('TTS benchmark')),
       body: store == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(padding: const EdgeInsets.all(16), children: [
               Text('Emperor\'s Domination, chapter 1: ${_paragraphs.length} paragraphs, ${_paragraphs.fold<int>(0, (n, p) => n + p.length)} characters.'),
-              const SizedBox(height: 12),
-              Row(children: [
-                const Text('Threads '),
+              const SizedBox(height: 8),
+              Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, children: [
+                const Text('Threads'),
                 DropdownButton<int>(
                   value: _threads,
                   items: [for (final t in [1, 2, 4]) DropdownMenuItem(value: t, child: Text('$t'))],
-                  onChanged: _busy ? null : (v) => setState(() => _threads = v!),
+                  onChanged: _speaking ? null : (v) => setState(() => _threads = v!),
                 ),
-                const SizedBox(width: 24),
-                const Text('Text '),
+                const Text('Text'),
                 DropdownButton<int>(
                   value: _chars,
                   items: const [
+                    DropdownMenuItem(value: 400, child: Text('first 400 chars')),
                     DropdownMenuItem(value: 1500, child: Text('first 1,500 chars')),
                     DropdownMenuItem(value: 5000, child: Text('first 5,000')),
                     DropdownMenuItem(value: 0, child: Text('whole chapter')),
                   ],
-                  onChanged: _busy ? null : (v) => setState(() => _chars = v!),
+                  onChanged: _speaking ? null : (v) => setState(() => _chars = v!),
                 ),
               ]),
-              Row(children: [
-                FilledButton(onPressed: _busy ? null : _runAll, child: const Text('Run all downloaded')),
-                const SizedBox(width: 12),
-                OutlinedButton(
-                  onPressed: _results.isEmpty ? null : () => Clipboard.setData(ClipboardData(text: _report)),
-                  child: const Text('Copy results'),
-                ),
-              ]),
-              const SizedBox(height: 8),
+              const Text('Speak plays the chapter as it is made, like a real reader would, and the numbers below count what that cost.'),
+              if (_speaking) _live(run!),
               for (final m in models) _card(m, store),
+              if (_past.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                Row(children: [
+                  Expanded(child: Text('Finished runs', style: Theme.of(context).textTheme.titleLarge)),
+                  OutlinedButton(onPressed: () => Clipboard.setData(ClipboardData(text: _past.join('\n\n'))), child: const Text('Copy all')),
+                ]),
+                for (final t in _past)
+                  Card(
+                    margin: const EdgeInsets.only(top: 12),
+                    child: Padding(padding: const EdgeInsets.all(12), child: SelectableText(t, style: const TextStyle(fontFamily: 'monospace', fontSize: 12))),
+                  ),
+              ],
             ]),
     );
   }
 
+  Widget _live(LiveRun run) => Card(
+        margin: const EdgeInsets.only(top: 12),
+        color: Theme.of(context).colorScheme.primaryContainer,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(run.firstSoundSec == 0 ? 'Loading ${run.spec.title}…' : 'Speaking: ${run.spec.title}, voice ${run.sid}', style: Theme.of(context).textTheme.titleMedium),
+            if (run.firstSoundSec > 0)
+              Text('${run.audioSec.toStringAsFixed(0)} s made in ${run.synthSec.toStringAsFixed(0)} s of work · CPU ${run.cpuSec.toStringAsFixed(0)} s · '
+                  'paragraph ${run.paragraphsDone} of ${run.paragraphs.length} · gaps heard: ${run.gaps}'),
+            const SizedBox(height: 8),
+            FilledButton(onPressed: _stop, child: const Text('Stop')),
+            if (run.error != null) Text('Error: ${run.error}', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ]),
+        ),
+      );
+
   Widget _card(ModelSpec m, ModelStore store) {
-    final r = _results[m.id];
     final installed = store.has(m);
+    final thisOne = _speaking && _run!.spec.id == m.id;
     return Card(
       margin: const EdgeInsets.only(top: 12),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(m.title, style: Theme.of(context).textTheme.titleMedium),
-          Text('${m.mb} MB download · ${m.license} · ${m.voice}', style: Theme.of(context).textTheme.bodySmall),
+          Text('${m.mb} MB download · ${m.license}', style: Theme.of(context).textTheme.bodySmall),
           if (_status[m.id] != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(_status[m.id]!)),
           if (_progress.containsKey(m.id)) LinearProgressIndicator(value: _progress[m.id]),
           const SizedBox(height: 8),
-          Wrap(spacing: 8, children: [
-            if (!installed) FilledButton(onPressed: _busy ? null : () => _install(m), child: const Text('Download')),
-            if (installed) FilledButton(onPressed: _busy ? null : () => _run(m), child: const Text('Run')),
-            if (r != null) OutlinedButton(onPressed: () => _play(m), child: Text(_playing == m.id ? 'Stop' : 'Play sample')),
-            if (installed) TextButton(onPressed: _busy ? null : () async { await store.remove(m); setState(() { _results.remove(m.id); _status.remove(m.id); }); }, child: const Text('Delete')),
+          Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            if (!installed) FilledButton(onPressed: _installing || _speaking ? null : () => _install(m), child: const Text('Download')),
+            if (installed) FilledButton(onPressed: _speaking || _installing ? null : () => _speak(m), child: Text(thisOne ? 'Speaking…' : 'Speak')),
+            if (installed && m.maxVoice > 0) ...[
+              const Text('Voice'),
+              DropdownButton<int>(
+                value: _voice[m.id],
+                items: [for (var v = 0; v <= m.maxVoice; v++) DropdownMenuItem(value: v, child: Text('$v'))],
+                onChanged: _speaking ? null : (v) => setState(() => _voice[m.id] = v!),
+              ),
+            ],
+            if (installed)
+              TextButton(
+                onPressed: _speaking || _installing
+                    ? null
+                    : () async {
+                        await store.remove(m);
+                        setState(() => _status.remove(m.id));
+                      },
+                child: const Text('Delete'),
+              ),
           ]),
-          if (r != null) Padding(padding: const EdgeInsets.only(top: 8), child: SelectableText(r.describe(m), style: const TextStyle(fontFamily: 'monospace', fontSize: 12))),
         ]),
       ),
     );
