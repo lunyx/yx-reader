@@ -27,3 +27,19 @@ The benchmark app is in [`spikes/tts`](../../spikes/tts). It speaks the same tex
 
   Kokoro costs about 15 times Piper's CPU per minute of speech, so even where it keeps up it keeps several cores busy, which is a battery and heat cost. The next step is the same run on the user's phone (arm64, big and little cores), plus listening to the samples to judge quality.
 - Licences: Kokoro and Kitten weights Apache-2.0; Piper's engine is GPL-3.0 and each voice has its own terms (lessac: the Blizzard 2013 licence).
+
+## Phone measurements (user's phone, Nov 17 2026)
+
+Live playback of chapter 1, 2 threads, each run stopped early after 25 to 39 s of audio (so no long-run heating shows yet).
+
+| Model | Work per second of audio | CPU-seconds per minute of speech | First sound | Gaps heard | Memory after load (highest) |
+|---|---|---|---|---|---|
+| Piper lessac | 0.09 | 13 | 0.7 s | none | 528 MB (750) |
+| Kitten nano v0.8 | 0.22 | 21 | 1.2 s | none | 253 MB (434) |
+| Kokoro v0.19 | 0.84 | 75 | 2.7 s | 2, 13.7 s | 961 MB (1,256) |
+| Kokoro v1.0 | 0.99 | 92 | 2.6 s | 2, 17.3 s | 1,481 MB (1,750) |
+
+- The phone is as fast as the test computer or faster, so speed is not the problem; cost is. Kokoro averages about 1.5 cores while speaking (an hour of audio is 75 to 92 CPU-minutes against Piper's 13) and holds 1 to 1.5 GB.
+- Kokoro's gaps come from paragraph-sized chunks at a speed near 1.0 (a short first paragraph, then a long one). Sentence chunks and a few seconds of buffering before starting would help but leave almost no margin if the phone heats up.
+- Memory figures are an upper bound: models share one app process, so later runs include memory left by earlier ones.
+- Leaning (not decided): Piper as the neural default, system voices as the fallback, Kokoro only as an optional high-quality download with a warning. Voice quality is still to be judged by ear.
