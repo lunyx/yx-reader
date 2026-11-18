@@ -15,6 +15,7 @@ Ask the user before committing to any open item, and record the outcome under **
 - **Reader renders natively in Flutter from cleaned content** (chapter HTML reduced to a block list; the user's typography and colors applied), not a WebView (user, Nov 9 2026). See [reader](architecture/reader.md#rendering-native-flutter-from-cleaned-content).
 - **Background downloads on Android: our own foreground service** (`DownloadService.kt`, a method channel and a `BackgroundKeepAlive` interface), running whenever the download queue has work, rather than the `flutter_foreground_task` package (user, Nov 9 2026). See [sync: offline](architecture/sync.md#offline-for-long-periods).
 - **No bundled plugin repository** (user, Nov 10 2026). The app ships no repository URL and adds none on first start. Users add the repositories they want (Browse > Repositories). Adding one checks that the address serves a plugin list, and the dialog notes that plugins run code from the repository. Existing installs keep what they have. This keeps the app itself free of any particular content source.
+- **Logged-in sources: session mirroring** (user, Nov 18 2026), not per-plugin fixes. The in-app browser records the auth header a site's own code sends, and plugin requests to that site replay it. A login that has run out is renewed in a hidden browser as part of library updates. See [priority plugins](priority-plugins.md#proposal-session-mirroring).
 
 ## Open
 
@@ -25,7 +26,6 @@ Ask the user before committing to any open item, and record the outcome under **
 - Sync backend: Supabase vs Auth0 + custom API, or something else (see [sync](architecture/sync.md)).
 - Sync conflict rules and scope.
 - HTTP client for plugin requests. **Recommendation:** Dart's own `HttpClient` behind our interface, since it passed the Cloudflare test on Android; switch per platform to native stacks (`cronet_http`, `cupertino_http`) only if a site rejects it.
-- Logged-in sources: session mirroring (see [priority plugins](priority-plugins.md#proposal-session-mirroring)) vs per-plugin fixes.
 
 ### Scope
 

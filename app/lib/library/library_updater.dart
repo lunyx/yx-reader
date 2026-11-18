@@ -47,6 +47,7 @@ class LibraryUpdater extends ChangeNotifier {
     required NovelRefresher refresh,
     required AppLog log,
     this.maxConsecutiveFailures = 3,
+    this.prepareSource,
     bool Function()? isOnline,
     DateTime Function()? now,
   })  : _isOnline = isOnline ?? (() => true),
@@ -55,6 +56,9 @@ class LibraryUpdater extends ChangeNotifier {
         _now = now ?? DateTime.now;
 
   final AppDatabase db;
+
+  /// Called once per source, before its novels are checked (e.g. to renew its login). Failures don't stop the check.
+  final Future<void> Function(String pluginId)? prepareSource;
   final bool Function() _isOnline;
   final NovelRefresher _refresh;
   final AppLog _log;
@@ -186,6 +190,15 @@ class LibraryUpdater extends ChangeNotifier {
   }
 
   Future<void> _runSource(List<NovelRow> novels) async {
+    final prepare = prepareSource;
+    if (prepare != null && novels.isNotEmpty && !_cancelled) {
+      final pluginId = novels.first.pluginId;
+      try {
+        await prepare(pluginId);
+      } on Object catch (e) {
+        _log.warn(LogSource.app, 'Getting $pluginId ready for the check failed', details: e);
+      }
+    }
     var streak = 0;
     for (var i = 0; i < novels.length; i++) {
       if (_cancelled || _disposed) return;

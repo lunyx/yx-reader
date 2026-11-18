@@ -8,6 +8,7 @@ import 'package:plugin_services/plugin_services.dart';
 import 'package:storage/storage.dart';
 
 import '../library/library_updater.dart';
+import '../webview/session_renewer.dart';
 import '../novel/download_queue.dart';
 import '../novel/novel_service.dart';
 import 'activity_notification.dart';
@@ -103,6 +104,7 @@ class AppServices {
     BackgroundKeepAlive? keepAlive,
     NetworkStatus? network,
     FolderAccess? folderAccess,
+    HiddenBrowser? hiddenBrowser,
   }) async {
     final appLog = log ?? AppLog();
     final challenges = StreamController<CloudflareChallenge>.broadcast();
@@ -162,7 +164,21 @@ class AppServices {
     final downloads = DownloadQueue(
         download: novels.downloadChapter, log: appLog, isOnline: () => networkStatus.online, onlineChanges: networkStatus.changes);
     final alive = keepAlive ?? BackgroundKeepAlive.forPlatform();
-    final updater = LibraryUpdater(db: db, refresh: novels.refreshAndCount, log: appLog, isOnline: () => networkStatus.online);
+    // A saved login that has run out is renewed before its source's novels are checked.
+    final renewer = SessionRenewer(
+      sessions: sessions,
+      siteOf: (id) async => (await db.sourcesDao.watchInstalledPlugins().first).where((p) => p.pluginId == id).firstOrNull?.site,
+      userAgent: defaultUserAgent,
+      log: appLog,
+      browser: hiddenBrowser,
+    );
+    final updater = LibraryUpdater(
+      db: db,
+      refresh: novels.refreshAndCount,
+      log: appLog,
+      isOnline: () => networkStatus.online,
+      prepareSource: (id) async => renewer.renewIfNeeded(id),
+    );
     // Automatic download follows "new chapters found", whoever found them: a
     // library update, a manual refresh or a refresh on open. Novels you've
     // started only.

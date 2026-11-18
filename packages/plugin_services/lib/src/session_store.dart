@@ -58,6 +58,16 @@ class SessionStore {
     };
   }
 
+  /// Whether the plugin has a saved login whose token has expired, or will within
+  /// [within] (a token with no readable expiry can't be judged, so it never does).
+  /// A site renews its own token only when it is about to run out, so a margin
+  /// larger than that would only make it load the site for nothing.
+  Future<bool> needsRenewal(String pluginId, {Duration within = const Duration(minutes: 10)}) async {
+    final rows = _cache[pluginId] ??= await _dao.sessionsOf(pluginId);
+    final limit = _now().add(within);
+    return rows.any((r) => r.expiresAt != null && r.expiresAt!.isBefore(limit));
+  }
+
   Future<void> clear(String pluginId) async {
     await _dao.clearSessions(pluginId);
     _cache.remove(pluginId);

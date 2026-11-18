@@ -7,32 +7,7 @@ import 'package:webview_all/webview_all.dart';
 
 import '../core/app_log.dart';
 import '../core/services.dart';
-
-/// Injected before page scripts: reports auth headers the site's own code sends
-/// (session mirroring). Validated on device with a test app (see docs/evaluations/webview.md).
-const _captureScript = r'''
-(function () {
-  if (window.__yxCapture) return; window.__yxCapture = true;
-  var AUTH = /^(authorization|x-csrf-token|x-xsrf-token|x-auth-token|x-access-token)$/i;
-  function send(url, name, value) {
-    try { YxCapture.postMessage(JSON.stringify({ url: new URL(String(url), location.href).href, name: name, value: String(value) })); } catch (e) {}
-  }
-  function scan(url, h) {
-    if (!h) return;
-    if (typeof Headers !== 'undefined' && h instanceof Headers) h.forEach(function (v, k) { if (AUTH.test(k)) send(url, k, v); });
-    else if (Array.isArray(h)) h.forEach(function (p) { if (AUTH.test(p[0])) send(url, p[0], p[1]); });
-    else Object.keys(h).forEach(function (k) { if (AUTH.test(k)) send(url, k, h[k]); });
-  }
-  var origFetch = window.fetch;
-  if (origFetch) window.fetch = function (input, init) {
-    try { scan(typeof input === 'string' ? input : (input && input.url) || String(input), (init && init.headers) || (input && input.headers)); } catch (e) {}
-    return origFetch.apply(this, arguments);
-  };
-  var open = XMLHttpRequest.prototype.open, setHeader = XMLHttpRequest.prototype.setRequestHeader;
-  XMLHttpRequest.prototype.open = function (m, u) { this.__yxUrl = u; return open.apply(this, arguments); };
-  XMLHttpRequest.prototype.setRequestHeader = function (k, v) { if (AUTH.test(k)) send(this.__yxUrl, k, v); return setHeader.apply(this, arguments); };
-})();
-''';
+import 'capture_script.dart';
 
 /// In-app browser for a source's site: Cloudflare checks, logins (captured for
 /// session mirroring) and web storage (for plugins that use it). Cookies are
@@ -67,7 +42,7 @@ class _WebViewScreenState extends ConsumerState<WebViewScreen> {
     await _controller.addJavaScriptChannel('YxCapture', onMessageReceived: _onCapture);
     if (await _controller.isUserScriptInjectionSupported(WebViewUserScriptInjectionTime.documentStart)) {
       await _controller.addUserScript(const WebViewUserScript(
-          source: _captureScript, injectionTime: WebViewUserScriptInjectionTime.documentStart, forMainFrameOnly: false));
+          source: captureScript, injectionTime: WebViewUserScriptInjectionTime.documentStart, forMainFrameOnly: false));
     }
     await _controller.setNavigationDelegate(NavigationDelegate(
       onProgress: (p) => mounted ? setState(() => _progress = p) : null,
@@ -85,17 +60,10 @@ class _WebViewScreenState extends ConsumerState<WebViewScreen> {
     final id = widget.pluginId;
     final site = _meta?.site;
     if (id == null || site == null) return;
-    final j = jsonDecode(m.message) as Map<String, dynamic>;
-    final ok = await ref.read(servicesProvider).sessions.capture(
-          pluginId: id,
-          siteUrl: site,
-          requestUrl: Uri.parse(j['url'] as String),
-          header: j['name'] as String,
-          value: j['value'] as String,
-        );
-    ref.read(servicesProvider).log.info(LogSource.browser,
-        '${ok ? 'Captured' : 'Ignored (outside the plugin site)'} ${j['name']} for ${Uri.tryParse(j['url'] as String)?.host}: ${j['value']}');
-    if (ok && mounted) setState(() => _captured++);
+    final services = ref.read(servicesProvider);
+    final host = await recordCapture(services.sessions, pluginId: id, siteUrl: site, message: m.message);
+    services.log.info(LogSource.browser, host == null ? 'Ignored a header from outside the plugin site' : 'Captured a sign-in header for $host');
+    if (host != null && mounted) setState(() => _captured++);
   }
 
   /// For plugins with webStorageUtilized: keep the site's local/session storage.

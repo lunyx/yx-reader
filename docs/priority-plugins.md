@@ -43,8 +43,14 @@ Make plugin requests carry the same credentials the site's own page would send, 
 2. **Auth headers.** While the user is on a site in the in-app WebView, an injected script wraps `fetch` and `XMLHttpRequest` and reports the auth headers the site's own code sends (`Authorization`, CSRF/XSRF token headers), along with the host each was sent to. The host stores them per plugin.
 3. **Replay.** When a plugin request goes to a host with a recorded header, and the plugin didn't set that header itself, the host's fetch layer adds it. This happens in Dart, below the JS layer, so plugin code never sees the token.
 4. **Scope.** Only replay to hosts under the plugin's own site domain (`api2.wuxiaworld.com` is under `wuxiaworld.com`). Never send credentials to any other domain.
-5. **Renewal.** If the token is a JWT, read its expiry. Before it expires, or after a 401/403, load the site in a hidden WebView so its own code renews the session (Wuxia World's does this silently using its refresh token), then capture the new header. If that fails, mark the source as logged out.
+5. **Renewal.** If the token is a JWT, read its expiry. When it has run out (or is about to), load the site in a hidden WebView so its own code renews the session (Wuxia World's does this silently using its refresh token), then capture the new header. If that fails, the source is logged out. A site renews its own token only when it is about to run out, so renewing earlier would only load the site for nothing.
 6. **UI.** Show per source: logged in as X / session expired / not logged in, with a button to log in through the WebView.
+
+### Status (Nov 18 2026)
+
+- **Built:** cookies shared with the WebView; capture of auth headers (`captureScript`, `recordCapture`); storage per plugin (`SessionStore`) and replay to the exact host it came from, never over a header the plugin set, never after expiry; **renewal during library updates** (`SessionRenewer`: before a source's novels are checked, if its saved token has run out or runs out within 10 minutes, the site is loaded in a hidden browser for up to 30 s and the new token is saved; a failure is logged and the check goes on).
+- **Not built:** renewal while reading (a locked chapter opened after the token ran out waits for the next library update, or for logging in again); the login status below.
+- **Proposed login status** (user asked where it would go): on each installed source's row in Browse (Sources): "Logged in, until <date>" / "Login expired" / nothing for a source with no login, with a Log in button that opens the in-app browser on its site. On the novel screen, a source whose login has expired shows a line above the locked chapters ("Log in to <source> to read these") with the same button. A failed renewal is the moment to tell the user, by notification.
 
 Why this is broad rather than a Wuxia World hack: it captures whatever the site actually does, whether cookies, a bearer token or a CSRF header, without knowing which login library the site uses.
 

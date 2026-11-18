@@ -43,6 +43,24 @@ void main() {
       expect(await sessions.headersFor('ww', Uri.parse('https://api2.wuxiaworld.com/Chapters')), isEmpty);
     });
 
+    test('a login needs renewing once its token has run out or is about to; no login, a fresh one or an unreadable one do not', () async {
+      const site = 'https://www.wuxiaworld.com/';
+      final api = Uri.parse('https://api2.wuxiaworld.com/x');
+      expect(await sessions.needsRenewal('ww'), isFalse, reason: 'never logged in');
+      Future<void> save(DateTime exp) =>
+          sessions.capture(pluginId: 'ww', siteUrl: site, requestUrl: api, header: 'Authorization', value: jwt(exp.millisecondsSinceEpoch ~/ 1000));
+      await save(now.add(const Duration(days: 5)));
+      expect(await sessions.needsRenewal('ww'), isFalse, reason: 'five days left: the site would not renew it yet');
+      await save(now.add(const Duration(minutes: 5)));
+      expect(await sessions.needsRenewal('ww'), isTrue, reason: 'about to run out');
+      await save(now.subtract(const Duration(days: 1)));
+      expect(await sessions.needsRenewal('ww'), isTrue, reason: 'already out');
+      await save(now.add(const Duration(days: 30)));
+      expect(await sessions.needsRenewal('ww'), isFalse, reason: 'a new token replaces the old one');
+      await sessions.capture(pluginId: 'opaque', siteUrl: site, requestUrl: api, header: 'X-Csrf-Token', value: 'not-a-jwt');
+      expect(await sessions.needsRenewal('opaque'), isFalse, reason: 'no expiry to judge');
+    });
+
     test('JWT expiry parsing', () {
       expect(SessionStore.jwtExpiry(jwt(1800000000)), DateTime.fromMillisecondsSinceEpoch(1800000000000, isUtc: true));
       expect(SessionStore.jwtExpiry('Bearer opaque-token'), isNull);
