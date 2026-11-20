@@ -5,12 +5,15 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:plugin_host/plugin_host.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/app.dart';
 import 'package:yx_reader/core/services.dart';
 import 'package:yx_reader/settings/app_settings.dart';
 
 void main() {
+  // Widget tests answer every HTTP request with 400; these two talk to a real local server.
+  setUpAll(() => HttpOverrides.global = null);
   late AppServices services;
   late Directory dir;
   late String novelId;
@@ -79,6 +82,52 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
     await settle(tester);
     expect(find.textContaining('Novel A: downloads cancelled'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('a Cloudflare prompt names the source as well as the address, which is often not its name', (tester) async {
+    await start(tester);
+    await tester.runAsync(() => services.db.sourcesDao.savePlugin(pluginId: 'anf', name: 'AllNovelFull', version: '1', code: '', site: 'https://novgo.net/'));
+    final server = (await tester.runAsync(() async {
+      final s = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      s.listen((r) {
+        r.response.statusCode = 403;
+        r.response.headers.set('cf-mitigated', 'challenge');
+        r.response.write('<title>Just a moment...</title>');
+        r.response.close();
+      });
+      return s;
+    }))!;
+    addTearDown(() => server.close(force: true));
+    await tester.runAsync(() => services.http.send(BridgeRequest(url: 'http://127.0.0.1:${server.port}/x', method: 'GET', headers: const {}), pluginId: 'anf'));
+    await settle(tester);
+    expect(find.text('AllNovelFull (127.0.0.1) wants a Cloudflare check'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('an error response leaves its details in the log at debug level only', (tester) async {
+    await start(tester);
+    final server = (await tester.runAsync(() async {
+      final s = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      s.listen((r) {
+        r.response.statusCode = 403;
+        r.response.headers.set('server', 'cloudflare');
+        r.response.write('<title>Access denied</title>');
+        r.response.close();
+      });
+      return s;
+    }))!;
+    addTearDown(() => server.close(force: true));
+    Future<void> hit() => services.http.send(BridgeRequest(url: 'http://127.0.0.1:${server.port}/x', method: 'GET', headers: const {}), pluginId: 'anf');
+    await tester.runAsync(hit);
+    expect(services.log.entries.where((e) => e.details != null), isEmpty, reason: 'debug logging is off: the one-line warning only');
+    expect(services.log.entries.where((e) => e.message.contains('→ 403')), isNotEmpty);
+
+    services.log.debugEnabled = true;
+    await tester.runAsync(hit);
+    final detail = services.log.entries.where((e) => e.details != null).single;
+    expect(detail.details, contains('title "Access denied"'));
+    expect(detail.details, contains('behind Cloudflare but not treated as a challenge'));
     await finish(tester);
   });
 }

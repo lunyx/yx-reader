@@ -141,6 +141,7 @@ class AppServices {
           final cookies = e.cookieNames.isEmpty ? '' : ', cookies sent: ${e.cookieNames.join(', ')}';
           final note = e.note == null ? '' : ' (${e.note})';
           appLog.add(level, LogSource.network, '$who${e.method} ${e.url} → ${e.status} in $ms ms, ${e.bytes} bytes$cookies$note');
+          if (e.details != null) appLog.debug(LogSource.network, '$who${e.method} ${e.url} → ${e.status}: details', details: e.details);
         }
       },
     );

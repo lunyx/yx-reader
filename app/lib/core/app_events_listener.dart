@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../router.dart';
 import 'widgets.dart' show describeError;
 import '../settings/app_settings.dart';
+import 'login.dart';
 import 'services.dart';
 
 /// Reacts to what happens around the app, for the whole app:
@@ -88,13 +89,17 @@ class _AppEventsListenerState extends ConsumerState<AppEventsListener> {
     _networkSub = ref.read(servicesProvider).network.changes.listen((online) {
       if (online) _scheduleAutoUpdate(const Duration(seconds: 5));
     });
-    _sub = ref.read(servicesProvider).challenges.listen((c) {
+    _sub = ref.read(servicesProvider).challenges.listen((c) async {
       // While you read, a check that can't pass just fails; the prompt isn't worth interrupting the page.
       if (ref.read(routerProvider).state.uri.path.startsWith('/reader/')) return;
       if (DateTime.now().difference(_lastShown) < const Duration(seconds: 10)) return;
       _lastShown = DateTime.now();
+      // Name the source: its site's address often isn't its name.
+      final id = c.pluginId;
+      final name = id == null ? null : (await ref.read(sourceSiteProvider(id).future))?.name;
+      if (!mounted) return;
       scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
-        content: Text('${c.url.host} wants a Cloudflare check'),
+        content: Text(name == null ? '${c.url.host} wants a Cloudflare check' : '$name (${c.url.host}) wants a Cloudflare check'),
         duration: const Duration(seconds: 8),
         action: SnackBarAction(
           label: 'Open',

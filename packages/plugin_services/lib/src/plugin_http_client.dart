@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -30,6 +31,7 @@ class HttpLogEntry {
     this.error,
     this.cookieNames = const [],
     this.note,
+    this.details,
   });
   final String? pluginId;
   final String method;
@@ -44,6 +46,11 @@ class HttpLogEntry {
 
   /// Extra context: a Cloudflare challenge with its headers, or that a solver answered.
   final String? note;
+
+  /// For an error response (status 400 and up): what was sent (header names, never
+  /// values) and what came back (some headers, the start of the page), for the
+  /// debug log.
+  final String? details;
 }
 
 /// The connection died before a response arrived (retryable for safe requests).
@@ -185,9 +192,10 @@ class PluginHttpClient {
       final hopUrl = url, hopMethod = method;
       final sw = Stopwatch()..start();
       final sent = <String>[];
+      final sentHeaders = <String>[];
       BridgeResponse response;
       try {
-        response = await _hop(pluginId, url, method, hopHeaders, body, extraHeadersFor, sent: sent);
+        response = await _hop(pluginId, url, method, hopHeaders, body, extraHeadersFor, sent: sent, sentHeaders: sentHeaders);
       } on _ConnectionLost catch (e) {
         // A reused connection had died (common on mobile networks). Safe
         // requests are retried once on a fresh connection, as browsers do.
@@ -199,7 +207,7 @@ class PluginHttpClient {
           ..reset()
           ..start();
         try {
-          response = await _hop(pluginId, url, method, hopHeaders, body, extraHeadersFor, fresh: true, sent: sent);
+          response = await _hop(pluginId, url, method, hopHeaders, body, extraHeadersFor, fresh: true, sent: sent, sentHeaders: sentHeaders);
         } catch (e) {
           onLog?.call(HttpLogEntry(pluginId: pluginId, method: hopMethod, url: hopUrl, duration: sw.elapsed, error: '$e'));
           throw e is _ConnectionLost ? NetworkFailure(e.message) : e;
@@ -222,6 +230,7 @@ class PluginHttpClient {
         note: challenged
             ? 'Cloudflare challenge (cf-mitigated: ${response.headers['cf-mitigated'] ?? '-'}, server: ${response.headers['server'] ?? '-'})'
             : null,
+        details: response.status >= 400 ? _errorDetails(response, sentHeaders, challenged) : null,
       ));
       if (!isRedirect || !request.followRedirects) {
         if (challenged) {
@@ -266,11 +275,11 @@ class PluginHttpClient {
   /// One request, retried after [notSentRetryDelays] while it fails before
   /// anything was sent.
   Future<BridgeResponse> _hop(String? pluginId, Uri url, String method, Map<String, String> headers, Uint8List? body,
-      Future<Map<String, String>> Function(Uri url)? extraHeadersFor, {bool fresh = false, List<String>? sent}) async {
+      Future<Map<String, String>> Function(Uri url)? extraHeadersFor, {bool fresh = false, List<String>? sent, List<String>? sentHeaders}) async {
     for (var attempt = 0;; attempt++) {
       final sw = Stopwatch()..start();
       try {
-        return await _once(url, method, headers, body, extraHeadersFor, fresh: fresh, sent: sent);
+        return await _once(url, method, headers, body, extraHeadersFor, fresh: fresh, sent: sent, sentHeaders: sentHeaders);
       } on _NotSent catch (e) {
         if (attempt >= notSentRetryDelays.length) throw NetworkFailure(e.message);
         final wait = notSentRetryDelays[attempt];
@@ -282,7 +291,7 @@ class PluginHttpClient {
   }
 
   Future<BridgeResponse> _once(Uri url, String method, Map<String, String> pluginHeaders, Uint8List? body,
-      Future<Map<String, String>> Function(Uri url)? extraHeadersFor, {bool fresh = false, List<String>? sent}) async {
+      Future<Map<String, String>> Function(Uri url)? extraHeadersFor, {bool fresh = false, List<String>? sent, List<String>? sentHeaders}) async {
     try {
       final HttpClientRequest req;
       try {
@@ -316,6 +325,9 @@ class PluginHttpClient {
       ]);
       headers.forEach(req.headers.set);
       req.headers.set(HttpHeaders.acceptEncodingHeader, 'gzip, deflate');
+      sentHeaders
+        ?..addAll(headers.keys)
+        ..add(HttpHeaders.acceptEncodingHeader);
       if (body != null && body.isNotEmpty) {
         req.contentLength = body.length;
         req.add(body);
@@ -416,9 +428,59 @@ class PluginHttpClient {
     }
   }
 
+  static const _interestingHeaders = [
+    'server',
+    'cf-ray',
+    'cf-mitigated',
+    'cf-cache-status',
+    'content-type',
+    'content-length',
+    'location',
+    'retry-after',
+    'www-authenticate',
+  ];
+
+  /// For the debug log of an error response: what was sent and what came back,
+  /// enough to tell a Cloudflare challenge from a block, a rate limit or a plain
+  /// refusal. Header names only for the request; never values.
+  static String _errorDetails(BridgeResponse r, List<String> sentHeaders, bool challenged) {
+    final server = r.headers['server']?.toLowerCase() ?? '';
+    final lines = <String>[
+      'request headers sent: ${sentHeaders.isEmpty ? '-' : sentHeaders.join(', ')}',
+      'response headers: ${[for (final k in _interestingHeaders) if (r.headers[k] != null) '$k: ${r.headers[k]}'].join('; ')}',
+      if (challenged)
+        'treated as a Cloudflare challenge'
+      else if ((r.status == 403 || r.status == 503) && server.contains('cloudflare'))
+        'behind Cloudflare but not treated as a challenge: no cf-mitigated header and no challenge text (it may be a block by address or by the app\'s connection)',
+      'page starts: ${_excerpt(r)}',
+    ];
+    return lines.join('\n');
+  }
+
+  /// The title and the first words of the text of the response (tags dropped), or its size if it isn't text.
+  static String _excerpt(BridgeResponse r) {
+    final type = (r.headers['content-type'] ?? '').toLowerCase();
+    if (r.body.isEmpty) return '(empty)';
+    if (type.isNotEmpty && !RegExp(r'text|json|xml|html|javascript').hasMatch(type)) return '(${r.body.length} bytes of $type)';
+    final raw = utf8.decode(r.body.take(16384).toList(), allowMalformed: true);
+    final title = RegExp(r'<title[^>]*>([\s\S]*?)</title>', caseSensitive: false).firstMatch(raw)?.group(1)?.trim();
+    final text = raw
+        .replaceAll(RegExp(r'<(script|style)[^>]*>[\s\S]*?</\1>', caseSensitive: false), ' ')
+        .replaceAll(RegExp(r'<[^>]*>'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final head = text.length > 300 ? '${text.substring(0, 300)}…' : text;
+    return '${title == null || title.isEmpty ? '' : 'title "$title"; '}"$head"';
+  }
+
+  /// The text of a real challenge page ("Just a moment…", or the settings its
+  /// script reads). The `challenge-platform` script alone is not one: Cloudflare
+  /// puts it on ordinary pages of the sites it serves (bot detection), so a plain
+  /// 403 or 503 from the site itself carries it too. Pages that are challenges
+  /// without either text still have the `cf-mitigated` header.
   static bool _looksLikeChallenge(Uint8List body) {
-    final head = String.fromCharCodes(body.take(4096));
-    return head.contains('Just a moment') || head.contains('challenge-platform');
+    final head = String.fromCharCodes(body.take(16384));
+    return head.contains('Just a moment') || head.contains('_cf_chl_opt');
   }
 
   void close() => _client.close(force: true);

@@ -142,6 +142,112 @@ void main() {
     await expectLater(client.send(get('http://127.0.0.1:$port/')), throwsA(isA<NetworkFailure>()));
   });
 
+  test('a plain 403 or 503 from a site behind Cloudflare is not a challenge, even though its page carries the bot-detection script', () async {
+    // Ordinary pages of Cloudflare sites include this script, so it says nothing about a challenge.
+    const ordinary = '<html><body>Forbidden<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script></body></html>';
+    for (final status in [403, 503]) {
+      server.routes['/plain$status'] = (r) async {
+        r.response.statusCode = status;
+        r.response.headers.set('server', 'cloudflare');
+        r.response.write(ordinary);
+      };
+      final asked = <Uri>[];
+      final logs = <HttpLogEntry>[];
+      final c = PluginHttpClient(
+        cookies: MemoryCookieStore(),
+        userAgent: () => 'UA',
+        onChallenge: challenges.add,
+        onLog: logs.add,
+        solver: (url) async {
+          asked.add(url);
+          return null;
+        },
+      );
+      addTearDown(c.close);
+      final res = await c.send(get(server.url('/plain$status')), pluginId: 'p');
+      expect(res.status, status, reason: 'the plugin gets the response as it is');
+      expect(challenges, isEmpty, reason: 'nothing to log in to or solve: no prompt');
+      expect(asked, isEmpty, reason: 'and the solver is not asked');
+      expect(logs.single.note, isNull);
+    }
+  });
+
+  group('error responses get debug details', () {
+    late List<HttpLogEntry> logs;
+    late PluginHttpClient c;
+    setUp(() {
+      logs = [];
+      c = PluginHttpClient(cookies: MemoryCookieStore(), userAgent: () => 'UA-STRING', onChallenge: challenges.add, onLog: logs.add);
+      addTearDown(c.close);
+    });
+
+    test('a 403 behind Cloudflare that is not a challenge says so, with what was sent (names only) and the start of the page', () async {
+      server.routes['/blocked'] = (r) async {
+        r.response.statusCode = 403;
+        r.response.headers.set('server', 'cloudflare');
+        r.response.headers.set('cf-ray', 'abc123-IAD');
+        r.response.headers.set('content-type', 'text/html');
+        r.response.write('<html><head><title>Access denied</title><style>p{}</style></head><body><p>You are   not allowed to <b>see</b> this.</p><script>secret()</script></body></html>');
+      };
+      await c.send(BridgeRequest(url: server.url('/blocked'), method: 'GET', headers: const {'Authorization': 'Bearer sekrit-token'}), pluginId: 'p');
+      final d = logs.single.details!;
+      expect(d, contains('server: cloudflare'));
+      expect(d, contains('cf-ray: abc123-IAD'));
+      expect(d, contains('behind Cloudflare but not treated as a challenge'));
+      expect(d, contains('title "Access denied"'));
+      expect(d, contains('You are not allowed to see this.'));
+      expect(d, isNot(contains('secret()')), reason: 'scripts and styles are dropped');
+      expect(d, contains('authorization'), reason: 'the header name was sent');
+      expect(d, contains('user-agent'));
+      expect(d, isNot(contains('sekrit-token')), reason: 'never values');
+      expect(d, isNot(contains('UA-STRING')));
+    });
+
+    test('a challenge is labelled as one; other errors (404 JSON, 429) are described too; a success has no details', () async {
+      server.routes['/cf'] = (r) async {
+        r.response.statusCode = 403;
+        r.response.headers.set('cf-mitigated', 'challenge');
+        r.response.write('<title>Just a moment...</title>');
+      };
+      server.routes['/gone'] = (r) async {
+        r.response.statusCode = 404;
+        r.response.headers.set('content-type', 'application/json');
+        r.response.write('{"error":"no such novel"}');
+      };
+      server.routes['/slow'] = (r) async {
+        r.response.statusCode = 429;
+        r.response.headers.set('retry-after', '30');
+      };
+      server.routes['/ok'] = (r) async => r.response.write('fine');
+      for (final path in ['/cf', '/gone', '/slow', '/ok']) {
+        await c.send(get(server.url(path)), pluginId: 'p');
+      }
+      expect(logs[0].details, contains('treated as a Cloudflare challenge'));
+      expect(logs[0].details, contains('cf-mitigated: challenge'));
+      expect(logs[1].details, contains('no such novel'));
+      expect(logs[1].details, contains('content-type: application/json'));
+      expect(logs[2].details, contains('retry-after: 30'));
+      expect(logs[2].details, contains('(empty)'));
+      expect(logs[3].details, isNull);
+    });
+  });
+
+  test('a challenge page without the cf-mitigated header is still recognised by its text', () async {
+    server.routes['/a'] = (r) async {
+      r.response.statusCode = 403;
+      r.response.headers.set('server', 'cloudflare');
+      r.response.write('<!DOCTYPE html><title>Just a moment...</title>');
+    };
+    server.routes['/b'] = (r) async {
+      r.response.statusCode = 503;
+      r.response.headers.set('server', 'cloudflare');
+      r.response.write('<html><head>${' ' * 6000}<script>window._cf_chl_opt = {cvId: "3"};</script></head></html>');
+    };
+    await client.send(get(server.url('/a')), pluginId: 'p');
+    await client.send(get(server.url('/b')), pluginId: 'p');
+    expect(challenges, hasLength(2));
+  });
+
   group('Cloudflare solver', () {
     void blocked() => server.routes['/cf'] = (r) async {
           r.response.statusCode = 403;
