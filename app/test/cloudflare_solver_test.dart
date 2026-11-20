@@ -180,4 +180,43 @@ void main() {
     expect(CloudflareSolver.normalize(''), isNull);
     expect(CloudflareSolver.normalize(null), isNull);
   });
+
+  test('an address that answers with a web page instead of Byparr says which address, the status and the page, not a parse error', () async {
+    final proxy = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => proxy.close(force: true));
+    proxy.listen((r) async {
+      r.response
+        ..statusCode = 502
+        ..headers.contentType = ContentType.html
+        ..write('<html>\n<head><title>502 Bad Gateway</title></head><body><center>nginx</center></body></html>');
+      await r.response.close();
+    });
+    final s = CloudflareSolver(baseUrl: () async => 'http://127.0.0.1:${proxy.port}');
+    await expectLater(
+      s.solve(Uri.parse('https://example.com/')),
+      throwsA(isA<StateError>().having((e) => e.message, 'message', allOf(contains('127.0.0.1:${proxy.port}'), contains('HTTP 502'), contains('text/html'), contains('titled "502 Bad Gateway"'), contains('not Byparr')))),
+    );
+    expect(await s.setButUnreachable, isFalse, reason: 'it answered: that is a wrong address, not an unreachable one');
+  });
+
+  test('the Test button says the same when the address answers with a web page', () async {
+    final proxy = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => proxy.close(force: true));
+    proxy.listen((r) async {
+      r.response
+        ..headers.contentType = ContentType.html
+        ..write('<html><head><title>Sign in</title></head><body>Please sign in</body></html>');
+      await r.response.close();
+    });
+    await expectLater(
+      CloudflareSolver.check('http://127.0.0.1:${proxy.port}'),
+      throwsA(isA<StateError>().having((e) => e.message, 'message', allOf(contains('HTTP 200'), contains('titled "Sign in"'), contains('not Byparr')))),
+    );
+  });
+
+  test('the wording for a page without a title, and for an empty answer', () {
+    final base = Uri.parse('http://10.0.0.5:8191');
+    expect(describeNotByparr(base, 200, 'text/html', '<body>Please sign in</body>'), contains('starting "Please sign in"'));
+    expect(describeNotByparr(base, 404, null, ''), allOf(contains('empty'), contains('no content type'), contains('10.0.0.5:8191')));
+  });
 }

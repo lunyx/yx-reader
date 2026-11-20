@@ -50,6 +50,17 @@ String unwrapBrowserText(String page, {String? contentType}) {
       .replaceAll('&amp;', '&');
 }
 
+/// What to say when the server at [base] answered with something that isn't
+/// Byparr's JSON: which address, the status, and the title or first words of the
+/// page, so a wrong address or port, a proxy error or a login page is obvious.
+String describeNotByparr(Uri base, int status, String? contentType, String body) {
+  final title = RegExp(r'<title[^>]*>([\s\S]*?)</title>', caseSensitive: false).firstMatch(body)?.group(1)?.trim();
+  final text = body.replaceAll(RegExp(r'<(script|style)[^>]*>[\s\S]*?</\1>', caseSensitive: false), ' ').replaceAll(RegExp(r'<[^>]*>'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  final what = title != null && title.isNotEmpty ? 'titled "$title"' : (text.isEmpty ? 'empty' : 'starting "${text.length > 120 ? '${text.substring(0, 120)}…' : text}"');
+  return 'Solver: ${base.host}${base.hasPort ? ':${base.port}' : ''} answered HTTP $status (${contentType ?? 'no content type'}) with a page $what, not Byparr\'s JSON. '
+      'Is the address and port right, and is Byparr behind a proxy that is returning an error or a login page?';
+}
+
 /// Fetches pages that Cloudflare blocks through a Byparr (FlareSolverr-style)
 /// server, which runs a real browser. Its clearance is tied to the server's IP
 /// and browser, so the page it returns is used, not its cookies. GET only:
@@ -123,12 +134,15 @@ class CloudflareSolver {
       final req = await client.getUrl(Uri.parse('$base/health')).timeout(timeout);
       final res = await req.close().timeout(timeout);
       final body = await res.transform(utf8.decoder).join().timeout(timeout);
+      Object? json;
+      try {
+        json = jsonDecode(body);
+      } on FormatException {
+        throw StateError(describeNotByparr(Uri.parse(base), res.statusCode, res.headers.contentType?.mimeType, body));
+      }
       if (res.statusCode != 200) throw StateError('The server answered ${res.statusCode}');
-      final json = jsonDecode(body);
       final version = json is Map ? json['version'] : null;
       return version == null ? 'Solver reachable' : 'Byparr $version';
-    } on FormatException {
-      throw StateError('That address is not a Byparr server');
     } on SocketException catch (e) {
       throw StateError('Could not connect: ${e.message}');
     } on TimeoutException {
@@ -146,7 +160,13 @@ class CloudflareSolver {
       req.add(utf8.encode(jsonEncode(payload)));
       final res = await req.close().timeout(requestTimeout);
       final body = await res.transform(utf8.decoder).join().timeout(requestTimeout);
-      final json = jsonDecode(body);
+      Object? json;
+      try {
+        json = jsonDecode(body);
+      } on FormatException {
+        // Not Byparr: a web page from whatever answers at this address (a reverse proxy's error page, a login page, another service).
+        throw StateError(describeNotByparr(Uri.parse(base), res.statusCode, res.headers.contentType?.mimeType, body));
+      }
       if (json is! Map<String, dynamic>) throw StateError('Solver: unexpected answer');
       return json;
     } on IOException catch (e) {
