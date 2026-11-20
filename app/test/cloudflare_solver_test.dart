@@ -214,6 +214,103 @@ void main() {
     );
   });
 
+  /// A server that answers [handle] for every request, to stand in for a proxy in front of Byparr.
+  Future<HttpServer> proxy(Future<void> Function(HttpRequest r) handle) async {
+    final s = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => s.close(force: true));
+    s.listen((r) async {
+      await handle(r);
+      await r.response.close();
+    });
+    return s;
+  }
+
+  group('a proxy that redirects (http to https, 301 to 308)', () {
+    test('a solve follows the redirect with the same POST, and remembers where it went', () async {
+      var hits = 0;
+      final front = await proxy((r) async {
+        hits++;
+        r.response
+          ..statusCode = 308
+          ..headers.set('location', '${byparr.url}${r.uri.path}')
+          ..headers.contentType = ContentType.html
+          ..write('<html><head><title>308 Permanent Redirect</title></head></html>');
+      });
+      final s = solver(url: 'http://127.0.0.1:${front.port}');
+      final first = await s.solve(Uri.parse('https://example.com/a'));
+      expect(first!.status, 200);
+      expect(byparr.calls, 1);
+      expect(hits, 1);
+      await s.solve(Uri.parse('https://example.com/b'));
+      expect(byparr.calls, 2);
+      expect(hits, 1, reason: 'the second solve went straight to where the redirect pointed');
+    });
+
+    test('301 and 302 are followed with the POST too (the API has no GET), and a redirect to another host is not followed', () async {
+      for (final code in [301, 302, 303]) {
+        final front = await proxy((r) async {
+          r.response
+            ..statusCode = code
+            ..headers.set('location', '${byparr.url}/v1');
+        });
+        expect((await solver(url: 'http://127.0.0.1:${front.port}').solve(Uri.parse('https://example.com/')))!.status, 200, reason: '$code');
+      }
+      final elsewhere = await proxy((r) async {
+        r.response
+          ..statusCode = 308
+          ..headers.set('location', 'http://localhost:${byparr.url.split(':').last}/v1');
+      });
+      await expectLater(
+        solver(url: 'http://127.0.0.1:${elsewhere.port}').solve(Uri.parse('https://example.com/')),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', allOf(contains('redirects to localhost'), contains('Use that address')))),
+      );
+    });
+
+    test('a redirect loop gives up', () async {
+      late HttpServer loop;
+      loop = await proxy((r) async {
+        r.response
+          ..statusCode = 308
+          ..headers.set('location', 'http://127.0.0.1:${loop.port}/v1');
+      });
+      await expectLater(
+        solver(url: 'http://127.0.0.1:${loop.port}').solve(Uri.parse('https://example.com/')),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', contains('too many times'))),
+      );
+    });
+  });
+
+  group('the test button tries the real request too', () {
+    test('a GET that works but a POST that does not (the redirect case) is caught, with what answered', () async {
+      final front = await proxy((r) async {
+        if (r.method == 'GET') {
+          r.response
+            ..headers.contentType = ContentType.json
+            ..write('{"msg":"Byparr is working!","version":"3.0.4"}');
+        } else {
+          r.response
+            ..statusCode = 404
+            ..headers.contentType = ContentType.html
+            ..write('<html><head><title>404 Not Found</title></head></html>');
+        }
+      });
+      await expectLater(
+        CloudflareSolver.check('http://127.0.0.1:${front.port}'),
+        throwsA(isA<StateError>().having((e) => e.message, 'message', allOf(contains('HTTP 404'), contains('titled "404 Not Found"')))),
+      );
+    });
+
+    test('through a redirect it passes and says which address to use', () async {
+      final front = await proxy((r) async {
+        r.response
+          ..statusCode = 308
+          ..headers.set('location', '${byparr.url}${r.uri.path}');
+      });
+      final result = await CloudflareSolver.check('http://127.0.0.1:${front.port}');
+      expect(result, allOf(startsWith('Byparr 3.0.4'), contains('redirects to ${byparr.url}'), contains('use that address')));
+    });
+  });
+
   test('the wording for a page without a title, and for an empty answer', () {
     final base = Uri.parse('http://10.0.0.5:8191');
     expect(describeNotByparr(base, 200, 'text/html', '<body>Please sign in</body>'), contains('starting "Please sign in"'));

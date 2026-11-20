@@ -82,6 +82,9 @@ class CloudflareSolver {
 
   DateTime? _unreachableUntil;
 
+  /// Addresses that redirected (a proxy sending http to https): the address to use instead, so each solve doesn't start with the redirect.
+  final _redirected = <String, String>{};
+
   static String? normalize(String? url) {
     var u = url?.trim() ?? '';
     if (u.isEmpty) return null;
@@ -102,8 +105,9 @@ class CloudflareSolver {
   /// The page at [url] as the solver's browser saw it, or null when no solver
   /// is set or it was unreachable a moment ago. Throws when it was asked and failed.
   Future<BridgeResponse?> solve(Uri url) async {
-    final base = normalize(await _baseUrl());
-    if (base == null) return null;
+    final typed = normalize(await _baseUrl());
+    if (typed == null) return null;
+    final base = _redirected[typed] ?? typed;
     final until = _unreachableUntil;
     if (until != null && _now().isBefore(until)) return null;
     final reply = await _post(base, {'cmd': 'request.get', 'url': url.toString(), 'maxTimeout': 60000});
@@ -142,7 +146,13 @@ class CloudflareSolver {
       }
       if (res.statusCode != 200) throw StateError('The server answered ${res.statusCode}');
       final version = json is Map ? json['version'] : null;
-      return version == null ? 'Solver reachable' : 'Byparr $version';
+      final answered = version == null ? 'Solver reachable' : 'Byparr $version';
+      // Solving is a POST to /v1, a different request from this GET: a redirect or a proxy rule can let one
+      // through and not the other. Any JSON answer to a harmless command shows the POST gets through.
+      final probe = CloudflareSolver(baseUrl: () async => base, connectTimeout: timeout, requestTimeout: timeout);
+      await probe._post(base, {'cmd': 'sessions.list'});
+      final moved = probe._redirected[base] ?? (res.redirects.isEmpty ? null : res.redirects.last.location.toString());
+      return moved == null ? answered : '$answered. The address redirects to ${Uri.parse(moved).scheme}://${Uri.parse(moved).authority}: use that address to save a round trip.';
     } on SocketException catch (e) {
       throw StateError('Could not connect: ${e.message}');
     } on TimeoutException {
@@ -155,10 +165,26 @@ class CloudflareSolver {
   Future<Map<String, dynamic>> _post(String base, Map<String, Object?> payload) async {
     final client = HttpClient()..connectionTimeout = connectTimeout;
     try {
-      final req = await client.postUrl(Uri.parse('$base/v1')).timeout(connectTimeout);
-      req.headers.contentType = ContentType.json;
-      req.add(utf8.encode(jsonEncode(payload)));
-      final res = await req.close().timeout(requestTimeout);
+      // The API is POST only, so a redirect (a proxy sending http to https, 301 to 308) is followed with the
+      // same POST, which Dart's client doesn't do by itself. Only to the same host: this is your own server.
+      var url = Uri.parse('$base/v1');
+      late HttpClientResponse res;
+      for (var hops = 0;; hops++) {
+        final req = await client.postUrl(url).timeout(connectTimeout);
+        req.followRedirects = false;
+        req.headers.contentType = ContentType.json;
+        req.add(utf8.encode(jsonEncode(payload)));
+        res = await req.close().timeout(requestTimeout);
+        final location = res.headers.value('location');
+        if (!const {301, 302, 303, 307, 308}.contains(res.statusCode) || location == null) break;
+        await res.drain<void>();
+        final next = url.resolve(location);
+        if (next.host != url.host) throw StateError('Solver: ${url.host} redirects to ${next.host}. Use that address in the settings.');
+        if (hops >= 4) throw StateError('Solver: ${url.host} redirects too many times');
+        url = next;
+      }
+      final moved = url.toString();
+      if (moved != '$base/v1' && moved.endsWith('/v1')) _redirected[base] = moved.substring(0, moved.length - 3);
       final body = await res.transform(utf8.decoder).join().timeout(requestTimeout);
       Object? json;
       try {
