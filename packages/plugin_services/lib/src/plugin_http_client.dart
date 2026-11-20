@@ -403,7 +403,17 @@ class PluginHttpClient {
   static bool _looksBinary(Uri url) => RegExp(r'\.(jpe?g|png|gif|webp|avif|bmp|ico|svg|woff2?|ttf|otf|mp3|mp4|webm|pdf|zip)$', caseSensitive: false)
       .hasMatch(url.path);
 
-  Future<BridgeResponse?> _solve(String? pluginId, Uri url, {bool remembered = false}) async {
+  final _solving = <String, Future<BridgeResponse?>>{};
+
+  /// One solve per page at a time: a retry while the first is still under way (the plugin call timed out,
+  /// the screen was opened again) shares it, instead of putting a second browser tab on the solver.
+  Future<BridgeResponse?> _solve(String? pluginId, Uri url, {bool remembered = false}) {
+    return _solving[url.toString()] ??= _solveOnce(pluginId, url, remembered: remembered).whenComplete(() {
+      _solving.remove(url.toString()); // block body: returning the removed future would make it await itself
+    });
+  }
+
+  Future<BridgeResponse?> _solveOnce(String? pluginId, Uri url, {bool remembered = false}) async {
     final sw = Stopwatch()..start();
     try {
       final r = await solver!(url);

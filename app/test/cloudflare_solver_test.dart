@@ -311,6 +311,52 @@ void main() {
     });
   });
 
+  group('when a solve does not come back', () {
+    test("Byparr's own reason is shown, whichever field it puts it in", () async {
+      byparr.answer = (_) => {'status': 'error', 'message': 'Cloudflare was not solved in time'};
+      await expectLater(solver().solve(Uri.parse('https://example.com/')), throwsA(isA<StateError>().having((e) => e.message, 'message', allOf(contains('status "error"'), contains('Cloudflare was not solved in time')))));
+      byparr.answer = (_) => {'detail': 'Internal Server Error: browser crashed'};
+      await expectLater(solver().solve(Uri.parse('https://example.com/')), throwsA(isA<StateError>().having((e) => e.message, 'message', contains('detail: Internal Server Error: browser crashed'))));
+      byparr.answer = (_) => {'unexpected': true};
+      await expectLater(solver().solve(Uri.parse('https://example.com/')), throwsA(isA<StateError>().having((e) => e.message, 'message', contains('{"unexpected":true}'))));
+    });
+
+    test('the solver is asked to stop before the 60 s a plugin call is allowed', () async {
+      Object? asked;
+      byparr.answer = (r) {
+        asked = r['maxTimeout'];
+        return {'status': 'ok', 'solution': {'url': r['url'], 'status': 200, 'headers': {}, 'response': 'x'}};
+      };
+      await solver().solve(Uri.parse('https://example.com/'));
+      expect(asked, 45000);
+    });
+
+    test('a connection lost after a long wait is the solve failing, not the solver being out of reach: the prompt stays possible', () async {
+      final slowDrop = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(slowDrop.close);
+      slowDrop.listen((socket) => Future<void>.delayed(const Duration(milliseconds: 300), socket.destroy));
+      final s = CloudflareSolver(baseUrl: () async => 'http://127.0.0.1:${slowDrop.port}', longWait: const Duration(milliseconds: 100));
+      await expectLater(s.solve(Uri.parse('https://x/')), throwsA(isA<StateError>().having((e) => e.message, 'message', allOf(startsWith('Solver gave up after'), contains('proxy')))));
+      expect(await s.setButUnreachable, isFalse);
+    });
+
+    test('no answer within the time allowed, after a long wait, is not "unreachable" either; a quick failure still is', () async {
+      final silent = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(silent.close);
+      silent.listen((_) {}); // accepts, never answers
+      final slow = CloudflareSolver(baseUrl: () async => 'http://127.0.0.1:${silent.port}', requestTimeout: const Duration(milliseconds: 300), longWait: const Duration(milliseconds: 100));
+      await expectLater(slow.solve(Uri.parse('https://x/')), throwsA(isA<StateError>().having((e) => e.message, 'message', contains('did not answer within'))));
+      expect(await slow.setButUnreachable, isFalse);
+
+      final closed = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final port = closed.port;
+      await closed.close();
+      final quick = solver(url: 'http://127.0.0.1:$port');
+      await expectLater(quick.solve(Uri.parse('https://x/')), throwsA(isA<StateError>().having((e) => e.message, 'message', contains('unreachable'))));
+      expect(await quick.setButUnreachable, isTrue);
+    });
+  });
+
   test('the wording for a page without a title, and for an empty answer', () {
     final base = Uri.parse('http://10.0.0.5:8191');
     expect(describeNotByparr(base, 200, 'text/html', '<body>Please sign in</body>'), contains('starting "Please sign in"'));

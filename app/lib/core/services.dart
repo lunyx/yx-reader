@@ -9,6 +9,7 @@ import 'package:storage/storage.dart';
 
 import '../library/library_updater.dart';
 import '../webview/session_renewer.dart';
+import 'chrome_version.dart';
 import 'login.dart';
 import '../novel/download_queue.dart';
 import '../novel/novel_service.dart';
@@ -111,6 +112,7 @@ class AppServices {
     HiddenBrowser? hiddenBrowser,
   }) async {
     final appLog = log ?? AppLog();
+    await ChromeVersion.load(db); // the user agent's Chrome version, as the WebView last said
     final challenges = StreamController<CloudflareChallenge>.broadcast();
     final blockedNotes = BlockedNotes();
     final networkStatus = network ?? PlatformNetworkStatus();
@@ -220,6 +222,7 @@ class AppServices {
       });
     }
     appLog.info(LogSource.app, 'Started');
+    unawaited(ChromeVersion.refresh(db, log: appLog)); // at most weekly; the next requests use it
     return AppServices._(db, host, sources, local, localSource, images, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, updater, activity, alive, storage, blockedNotes, networkStatus, renewer);
   }
 

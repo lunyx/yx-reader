@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -274,6 +275,29 @@ void main() {
       expect(challenges, isEmpty, reason: 'solved, nothing for the user to do');
       expect(logs.any((l) => l.note == 'answered by the Cloudflare solver'), isTrue);
       expect(logs.first.note, contains('Cloudflare challenge'), reason: 'the challenge itself is logged with its headers');
+    });
+
+    test('a retry while a solve of the same page is under way shares it: one solve, both get the answer', () async {
+      blocked();
+      final gate = Completer<void>();
+      var asked = 0;
+      final c = withSolver((url) async {
+        asked++;
+        await gate.future;
+        return BridgeResponse(status: 200, url: url.toString(), body: Uint8List.fromList(utf8.encode('real page')));
+      }, <HttpLogEntry>[]);
+      addTearDown(c.close);
+      final first = c.send(get(server.url('/cf')), pluginId: 'p');
+      final second = c.send(get(server.url('/cf')), pluginId: 'p');
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      gate.complete();
+      expect(utf8.decode((await first).body), 'real page');
+      expect(utf8.decode((await second).body), 'real page');
+      expect(asked, 1, reason: 'one browser tab on the solver, not two');
+      // And once it is over, a later ask solves again.
+      server.routes['/cf2'] = server.routes['/cf']!;
+      await c.send(get(server.url('/cf2')), pluginId: 'p');
+      expect(asked, 2);
     });
 
     test('POST is never sent to the solver; a solver that cannot answer or fails leaves the original response and the challenge', () async {

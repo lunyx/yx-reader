@@ -50,6 +50,17 @@ String unwrapBrowserText(String page, {String? contentType}) {
       .replaceAll('&amp;', '&');
 }
 
+/// What Byparr said when it did not solve: its status, and its message or the
+/// detail of its error (a server error has no `message`), cut short.
+String describeReply(Map<String, dynamic> reply) {
+  final parts = [
+    if (reply['status'] != null) 'status "${reply['status']}"',
+    for (final k in const ['message', 'detail', 'error']) if (reply[k] != null) '$k: ${reply[k]}',
+  ];
+  final text = parts.isEmpty ? jsonEncode(reply) : parts.join(', ');
+  return text.length > 300 ? '${text.substring(0, 300)}…' : text;
+}
+
 /// What to say when the server at [base] answered with something that isn't
 /// Byparr's JSON: which address, the status, and the title or first words of the
 /// page, so a wrong address or port, a proxy error or a login page is obvious.
@@ -69,7 +80,9 @@ class CloudflareSolver {
   CloudflareSolver({
     required Future<String?> Function() baseUrl,
     this.connectTimeout = const Duration(milliseconds: 1500),
-    this.requestTimeout = const Duration(seconds: 80),
+    this.requestTimeout = const Duration(seconds: 55),
+    this.solveTimeout = const Duration(seconds: 45),
+    this.longWait = const Duration(seconds: 15),
     this.unreachableBackoff = const Duration(seconds: 60),
     DateTime Function()? now,
   })  : _baseUrl = baseUrl,
@@ -78,6 +91,14 @@ class CloudflareSolver {
   final Future<String?> Function() _baseUrl;
 
   final Duration connectTimeout, requestTimeout, unreachableBackoff;
+
+  /// How long the solver's browser may spend on a page. Under the plugin call limit (60 s), so a
+  /// failed solve is reported by the solver instead of the call timing out first with nothing said.
+  final Duration solveTimeout;
+
+  /// A failure after waiting this long (a proxy cutting a long solve, the server giving up) is the
+  /// solver failing, not the solver being out of reach: it must not hide the web view prompt.
+  final Duration longWait;
   final DateTime Function() _now;
 
   DateTime? _unreachableUntil;
@@ -110,8 +131,8 @@ class CloudflareSolver {
     final base = _redirected[typed] ?? typed;
     final until = _unreachableUntil;
     if (until != null && _now().isBefore(until)) return null;
-    final reply = await _post(base, {'cmd': 'request.get', 'url': url.toString(), 'maxTimeout': 60000});
-    if (reply['status'] != 'ok') throw StateError('Solver: ${reply['message'] ?? 'no answer'}');
+    final reply = await _post(base, {'cmd': 'request.get', 'url': url.toString(), 'maxTimeout': solveTimeout.inMilliseconds});
+    if (reply['status'] != 'ok') throw StateError('Solver: ${describeReply(reply)}');
     final solution = reply['solution'];
     if (solution is! Map) throw StateError('Solver: no solution in the answer');
     final headers = <String, String>{
@@ -164,6 +185,7 @@ class CloudflareSolver {
 
   Future<Map<String, dynamic>> _post(String base, Map<String, Object?> payload) async {
     final client = HttpClient()..connectionTimeout = connectTimeout;
+    final waited = Stopwatch()..start();
     try {
       // The API is POST only, so a redirect (a proxy sending http to https, 301 to 308) is followed with the
       // same POST, which Dart's client doesn't do by itself. Only to the same host: this is your own server.
@@ -196,11 +218,15 @@ class CloudflareSolver {
       if (json is! Map<String, dynamic>) throw StateError('Solver: unexpected answer');
       return json;
     } on IOException catch (e) {
-      // Any failure to talk to the server: no route (VPN off), server off, a connection
-      // dropped mid-solve (the network changed). Don't make every blocked request wait for this.
+      final why = e is SocketException ? e.message : '$e';
+      // After a long wait it is the solve that failed (a proxy cut it, the server gave up), not the way to the server.
+      if (waited.elapsed >= longWait) throw StateError('Solver gave up after ${waited.elapsed.inSeconds} s: $why. A proxy in front of it may be cutting long solves; the solver\'s own log says what it was doing.');
+      // Quickly: no route (VPN off), server off, a connection dropped (the network changed).
+      // Don't make every blocked request wait for this.
       _unreachableUntil = _now().add(unreachableBackoff);
-      throw StateError('Solver unreachable: ${e is SocketException ? e.message : e}');
+      throw StateError('Solver unreachable: $why');
     } on TimeoutException {
+      if (waited.elapsed >= longWait) throw StateError('Solver did not answer within ${waited.elapsed.inSeconds} s');
       _unreachableUntil = _now().add(unreachableBackoff);
       throw StateError('Solver did not answer in time');
     } finally {

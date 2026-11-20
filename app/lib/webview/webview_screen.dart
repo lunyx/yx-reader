@@ -39,6 +39,7 @@ class _WebViewScreenState extends ConsumerState<WebViewScreen> {
     if (widget.pluginId != null) _meta = services.host.metadata(widget.pluginId!);
     await _controller.setJavaScriptMode(JavaScriptMode.unrestricted);
     await _controller.setUserAgent(services.userAgent);
+    services.log.debug(LogSource.browser, 'In-app browser user agent: ${services.userAgent}');
     await _controller.addJavaScriptChannel('YxCapture', onMessageReceived: _onCapture);
     if (await _controller.isUserScriptInjectionSupported(WebViewUserScriptInjectionTime.documentStart)) {
       await _controller.addUserScript(const WebViewUserScript(
@@ -47,9 +48,9 @@ class _WebViewScreenState extends ConsumerState<WebViewScreen> {
     await _controller.setNavigationDelegate(NavigationDelegate(
       onProgress: (p) => mounted ? setState(() => _progress = p) : null,
       onPageFinished: (url) async {
-        ref.read(servicesProvider).log.debug(LogSource.browser, 'Loaded $url');
         final t = await _controller.getTitle();
         if (mounted) setState(() => _title = t ?? '');
+        await _logLoaded(url, t);
         await _captureWebStorage();
       },
     ));
@@ -64,6 +65,19 @@ class _WebViewScreenState extends ConsumerState<WebViewScreen> {
     final host = await recordCapture(services.sessions, pluginId: id, siteUrl: site, message: m.message);
     services.log.info(LogSource.browser, host == null ? 'Ignored a header from outside the plugin site' : 'Captured a sign-in header for $host');
     if (host != null && mounted) setState(() => _captured++);
+  }
+
+  /// What a page load left behind, for the debug log: the title (a challenge says "Just a moment…") and the
+  /// names of the cookies held for the site (never values), to see whether a clearance cookie was earned.
+  Future<void> _logLoaded(String url, String? title) async {
+    final log = ref.read(servicesProvider).log;
+    try {
+      final cookies = await WebViewCookieManager().getCookies(domain: Uri.parse(url));
+      log.debug(LogSource.browser,
+          'Loaded $url: title "${title ?? ''}", cookies held: ${cookies.isEmpty ? 'none' : cookies.map((c) => c.name).join(', ')}');
+    } on Object catch (e) {
+      log.debug(LogSource.browser, 'Loaded $url: title "${title ?? ''}" (cookies not readable)', details: e);
+    }
   }
 
   /// For plugins with webStorageUtilized: keep the site's local/session storage.
