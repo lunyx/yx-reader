@@ -331,6 +331,7 @@ void main() {
     var clock = DateTime(2026, 11, 10, 12);
     var asked = <String>[];
     var solverAnswers = true;
+    var solverStatus = 200;
     var quiet = false;
     late PluginHttpClient c;
 
@@ -339,6 +340,7 @@ void main() {
       clock = DateTime(2026, 11, 10, 12);
       asked = [];
       solverAnswers = true;
+      solverStatus = 200;
       quiet = false;
       server.routes['/cf'] = (r) async {
         r.response.statusCode = 403;
@@ -355,7 +357,7 @@ void main() {
         suppressPrompt: () async => quiet,
         solver: (url) async {
           asked.add(url.path);
-          return solverAnswers ? BridgeResponse(status: 200, url: url.toString(), body: Uint8List.fromList(utf8.encode('solved ${url.path}'))) : null;
+          return solverAnswers ? BridgeResponse(status: solverStatus, url: url.toString(), body: Uint8List.fromList(utf8.encode('solved ${url.path}'))) : null;
         },
       );
       addTearDown(c.close);
@@ -373,6 +375,14 @@ void main() {
       final later = await c.send(get(server.url('/page')));
       expect(utf8.decode(later.body), 'direct', reason: 'forgotten after a while: asked directly again');
       expect(server.requests.length, 2);
+    });
+
+    test('a solver that answered with an error page is not remembered: the next request is asked directly', () async {
+      solverStatus = 403;
+      await c.send(get(server.url('/cf')));
+      final next = await c.send(get(server.url('/page')));
+      expect(utf8.decode(next.body), 'direct', reason: 'an error from the solver is no reason to skip the direct request');
+      expect(logs.any((l) => '${l.note}'.contains('host remembered')), isFalse);
     });
 
     test('files the solver cannot carry (images) and POSTs are not sent to it', () async {
@@ -565,7 +575,30 @@ void main() {
       expect(server.requests.skip(3).map((r) => r.headers['user-agent']), [browser, plain], reason: 'forgotten: the browser agent is tried first again');
     });
 
-    test('a remembered host that challenges the plain agent too is forgotten, and the solver and prompt follow as before', () async {
+    test('a remembered host that now challenges the plain agent is retried once with the browser agent; if that works its answer is used, nothing is solved or prompted', () async {
+      challengesBrowsers('/list');
+      final c = make();
+      await c.send(get(server.url('/list')), pluginId: 'p');
+      // The site changed: now it is the honest agent that is challenged, and browsers are let through.
+      server.routes['/list'] = (r) async {
+        if (r.headers.value('user-agent') == plain) {
+          r.response.statusCode = 403;
+          r.response.headers.set('cf-mitigated', 'challenge');
+        } else {
+          r.response.write('browser page');
+        }
+      };
+      final res = await c.send(get(server.url('/list')), pluginId: 'p');
+      expect(utf8.decode(res.body), 'browser page');
+      expect(server.requests.skip(2).map((r) => r.headers['user-agent']), [plain, browser]);
+      expect(solved, isEmpty);
+      expect(challenges, isEmpty);
+      expect(logs.last.note, contains('retried with the browser\'s user agent'));
+      await c.send(get(server.url('/list')), pluginId: 'p');
+      expect(server.requests.skip(4).map((r) => r.headers['user-agent']), [browser], reason: 'the host was forgotten: browser agent first, and it works');
+    });
+
+    test('a remembered host that challenges both agents: both are tried, the solver and prompt follow, and the app\'s agent is left alone for a while', () async {
       challengesBrowsers('/list');
       final c = make();
       await c.send(get(server.url('/list')), pluginId: 'p');
@@ -575,14 +608,14 @@ void main() {
       };
       final res = await c.send(get(server.url('/list')), pluginId: 'p');
       expect(res.status, 403);
-      expect(server.requests.skip(2).map((r) => r.headers['user-agent']), [plain], reason: 'not retried a second way');
+      expect(server.requests.skip(2).map((r) => r.headers['user-agent']), [plain, browser]);
       expect(solved, hasLength(1));
       expect(challenges, hasLength(1));
       await c.send(get(server.url('/list')), pluginId: 'p');
-      expect(server.requests.skip(3).map((r) => r.headers['user-agent']), [browser, plain], reason: 'browser agent first again');
+      expect(server.requests.skip(4).map((r) => r.headers['user-agent']), [browser], reason: 'refused a moment ago: one request, not two');
     });
 
-    test('no retry when the plain agent is challenged too: the solver and prompt follow, host not remembered', () async {
+    test('no retry when the plain agent is challenged too: the solver and prompt follow, and it is not tried again for a while', () async {
       server.routes['/cf'] = (r) async {
         r.response.statusCode = 403;
         r.response.headers.set('cf-mitigated', 'challenge');
@@ -593,8 +626,28 @@ void main() {
       expect(server.requests.map((r) => r.headers['user-agent']), [browser, plain]);
       expect(solved, hasLength(1));
       expect(challenges, hasLength(1));
+
       await c.send(get(server.url('/cf')), pluginId: 'p');
-      expect(server.requests.skip(2).first.headers['user-agent'], browser);
+      expect(server.requests.skip(2).map((r) => r.headers['user-agent']), [browser], reason: 'the app\'s agent did not help here a moment ago: not a second request each time');
+
+      now = now.add(const Duration(minutes: 16));
+      await c.send(get(server.url('/cf')), pluginId: 'p');
+      expect(server.requests.skip(3).map((r) => r.headers['user-agent']), [browser, plain], reason: 'tried again once the memory ran out');
+    });
+
+    test('when it starts to work after having been refused, it is remembered as working', () async {
+      server.routes['/list'] = (r) async {
+        r.response.statusCode = 403;
+        r.response.headers.set('cf-mitigated', 'challenge');
+      };
+      final c = make();
+      await c.send(get(server.url('/list')), pluginId: 'p'); // both refused
+      challengesBrowsers('/list'); // now only the browser agent is
+      now = now.add(const Duration(minutes: 16));
+      final res = await c.send(get(server.url('/list')), pluginId: 'p');
+      expect(utf8.decode(res.body), 'real page');
+      await c.send(get(server.url('/list')), pluginId: 'p');
+      expect(server.requests.skip(2).map((r) => r.headers['user-agent']), [browser, plain, plain], reason: 'remembered: the app\'s agent goes first now');
     });
 
     test('no retry when the plugin set its own user agent, or a clearance cookie was sent', () async {

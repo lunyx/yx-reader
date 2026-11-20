@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:plugin_host/plugin_host.dart';
 
 import 'cookie_store.dart';
+import 'host_memory.dart';
 
 /// A request failed at the network level (DNS, connection, TLS, timeout).
 class NetworkFailure implements Exception {
@@ -68,6 +69,9 @@ class _ConnectionLost implements Exception {
   String toString() => message;
 }
 
+/// One request as sent and answered: the response, whether it is a Cloudflare challenge, and the names of the cookies sent.
+typedef _Attempt = ({BridgeResponse response, bool challenged, List<String> sent});
+
 /// A response that looks like a Cloudflare challenge page.
 class CloudflareChallenge {
   const CloudflareChallenge(this.pluginId, this.url);
@@ -100,6 +104,7 @@ class PluginHttpClient {
     this.solverMemory = const Duration(minutes: 15),
     this.plainUserAgent,
     this.plainAgentMemory = const Duration(hours: 24),
+    this.plainRefusedMemory = const Duration(minutes: 15),
     DateTime Function()? now,
   })  : _now = now ?? DateTime.now,
         _client = _configure(client ?? HttpClient(), connectTimeout);
@@ -133,9 +138,14 @@ class PluginHttpClient {
   /// clearance cookie was sent (that needs the browser's user agent). Null turns the retry off.
   final String Function()? plainUserAgent;
 
-  /// How long a host that let [plainUserAgent] through gets it straight away.
+  /// How long a host that let [plainUserAgent] through gets it first.
   final Duration plainAgentMemory;
-  final _plainAgentHosts = <String, DateTime>{};
+
+  /// How long a host that challenged [plainUserAgent] too is not tried with it again (so a host that is
+  /// challenged either way costs one request, not two).
+  final Duration plainRefusedMemory;
+  late final _plainAccepted = HostMemory(plainAgentMemory, _now);
+  late final _plainRefused = HostMemory(plainRefusedMemory, _now);
   final Duration connectTimeout;
 
   /// How long to wait for the response to start. A request sent on a
@@ -169,7 +179,7 @@ class PluginHttpClient {
   final bool Function()? isOnline;
 
   final DateTime Function() _now;
-  final _needsSolver = <String, DateTime>{};
+  late final _solverHosts = HostMemory(solverMemory, _now);
 
   /// Called for every request hop (including redirects and failures).
   final void Function(HttpLogEntry)? onLog;
@@ -195,31 +205,14 @@ class PluginHttpClient {
     var body = request.body;
     var redirected = false;
     var headers = request.headers;
-    if (solver != null && method == 'GET' && (body == null || body.isEmpty) && _isRemembered(url) && !_looksBinary(url) && !_usesPlainAgent(url.host)) {
+    if (solver != null && method == 'GET' && (body == null || body.isEmpty) && _solverHosts.has(url.host) && !_looksBinary(url) && !_plainAccepted.has(url.host)) {
       final solved = await _solve(pluginId, url, remembered: true);
       if (solved != null) return solved;
-      _needsSolver.remove(url.host); // not answering now: ask the site directly again
+      _solverHosts.remove(url.host); // not answering now: ask the site directly again
     }
     for (var hop = 0;; hop++) {
       final hopUrl = url, hopMethod = method;
-      final followRedirects = request.followRedirects;
-      final pluginSetAgent = headers.keys.any((k) => k.toLowerCase() == 'user-agent');
-      final plainAgent = plainUserAgent;
-      final remembered = plainAgent != null && !pluginSetAgent && _usesPlainAgent(hopUrl.host);
-      var attempt = await _attempt(pluginId, hopUrl, hopMethod, headers, body, extraHeadersFor, followRedirects,
-          userAgent: remembered ? plainAgent() : null, note: remembered ? 'sent with the app\'s own user agent (host remembered)' : null);
-      if (attempt.challenged && remembered) {
-        // Challenged now even without pretending: back to the browser's user agent next time.
-        _plainAgentHosts.remove(hopUrl.host);
-      } else if (attempt.challenged && plainAgent != null && !pluginSetAgent && !attempt.sent.contains('cf_clearance')) {
-        // Claiming to be Chrome while not connecting like it is a bot signal; try once without the claim.
-        final retry = await _attempt(pluginId, hopUrl, hopMethod, headers, body, extraHeadersFor, followRedirects,
-            userAgent: plainAgent(), note: 'retried with the app\'s own user agent after a Cloudflare challenge');
-        if (!retry.challenged) {
-          _plainAgentHosts[hopUrl.host] = _now();
-          attempt = retry;
-        }
-      }
+      final attempt = await _attemptWithAgents(pluginId, hopUrl, hopMethod, headers, body, extraHeadersFor, request.followRedirects);
       final response = attempt.response;
       final location = response.headers['location'];
       final isRedirect = const {301, 302, 303, 307, 308}.contains(response.status) && location != null;
@@ -262,18 +255,56 @@ class PluginHttpClient {
     }
   }
 
-  /// Whether [host] let [plainUserAgent] through a little while ago.
-  bool _usesPlainAgent(String host) {
-    final at = _plainAgentHosts[host];
-    if (at == null) return false;
-    if (_now().difference(at) < plainAgentMemory) return true;
-    _plainAgentHosts.remove(host);
-    return false;
+  /// One hop, going out with the user agent most likely to be let through.
+  ///
+  /// Cloudflare can challenge a client that claims to be Chrome without connecting like it, yet let it
+  /// through when it doesn't pretend ([plainUserAgent]). So, unless the plugin chose its own user agent:
+  /// a host that accepted the app's own agent gets it first, any other the browser's. A challenge is tried
+  /// once more with the other agent, except when a clearance cookie went along (it belongs to the
+  /// browser's agent) or the app's own agent was refused here a little while ago. What worked, and what
+  /// didn't, is remembered per host for a while.
+  Future<_Attempt> _attemptWithAgents(
+    String? pluginId,
+    Uri url,
+    String method,
+    Map<String, String> headers,
+    Uint8List? body,
+    Future<Map<String, String>> Function(Uri url)? extraHeadersFor,
+    bool followRedirects,
+  ) async {
+    Future<_Attempt> go({String? agent, String? note}) =>
+        _attempt(pluginId, url, method, headers, body, extraHeadersFor, followRedirects, userAgent: agent, note: note);
+
+    final plain = plainUserAgent;
+    final pluginChoseAgent = headers.keys.any((k) => k.toLowerCase() == 'user-agent');
+    if (plain == null || pluginChoseAgent) return go();
+
+    final host = url.host;
+    if (_plainAccepted.has(host)) {
+      final first = await go(agent: plain(), note: 'sent with the app\'s own user agent (host remembered)');
+      if (!first.challenged) return first;
+      // It no longer works here (the site changed, or a clearance was earned for the browser's agent): back to that, once.
+      _plainAccepted.remove(host);
+      final retry = await go(note: 'retried with the browser\'s user agent after the app\'s own was challenged');
+      if (retry.challenged) _plainRefused.add(host);
+      return retry;
+    }
+
+    final first = await go();
+    if (!first.challenged || first.sent.contains('cf_clearance') || _plainRefused.has(host)) return first;
+    final retry = await go(agent: plain(), note: 'retried with the app\'s own user agent after a Cloudflare challenge');
+    if (retry.challenged) {
+      _plainRefused.add(host);
+      return first;
+    }
+    _plainRefused.remove(host);
+    _plainAccepted.add(host);
+    return retry;
   }
 
   /// One hop: the request (retried once on a fresh connection if a reused one had died), logged,
   /// and whether it is a Cloudflare challenge. [userAgent] replaces the app's for this request.
-  Future<({BridgeResponse response, bool challenged, List<String> sent})> _attempt(
+  Future<_Attempt> _attempt(
     String? pluginId,
     Uri url,
     String method,
@@ -452,15 +483,6 @@ class PluginHttpClient {
     return mitigated || (server && _looksLikeChallenge(r.body));
   }
 
-  /// Asks the solver; any failure just means "not solved".
-  bool _isRemembered(Uri url) {
-    final at = _needsSolver[url.host];
-    if (at == null) return false;
-    if (_now().difference(at) < solverMemory) return true;
-    _needsSolver.remove(url.host);
-    return false;
-  }
-
   /// Images, fonts and other files the solver (which returns text) can't carry.
   static bool _looksBinary(Uri url) => RegExp(r'\.(jpe?g|png|gif|webp|avif|bmp|ico|svg|woff2?|ttf|otf|mp3|mp4|webm|pdf|zip)$', caseSensitive: false)
       .hasMatch(url.path);
@@ -475,6 +497,7 @@ class PluginHttpClient {
     });
   }
 
+  /// Asks the solver; any failure just means "not solved".
   Future<BridgeResponse?> _solveOnce(String? pluginId, Uri url, {bool remembered = false}) async {
     final sw = Stopwatch()..start();
     try {
@@ -492,7 +515,8 @@ class PluginHttpClient {
                 ? 'answered by the Cloudflare solver (host remembered, direct request skipped)'
                 : 'answered by the Cloudflare solver',
       ));
-      if (r != null) _needsSolver[url.host] = _now();
+      // Remember only a real answer: a solver that returned an error page is no reason to skip the direct request.
+      if (r != null && r.status < 400) _solverHosts.add(url.host);
       return r;
     } catch (e) {
       onLog?.call(HttpLogEntry(pluginId: pluginId, method: 'GET', url: url, duration: sw.elapsed, error: 'solver failed: $e'));
