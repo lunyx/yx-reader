@@ -25,7 +25,7 @@ Ask the user before committing to any open item, and record the outcome under **
 - Bundling cheerio/htmlparser2 into the JS runtime vs other HTML-parsing approaches.
 - Sync backend: Supabase vs Auth0 + custom API, or something else (see [sync](architecture/sync.md)).
 - Sync conflict rules and scope.
-- HTTP client for plugin requests. **Recommendation:** Dart's own `HttpClient` behind our interface, since it passed the Cloudflare test on Android; switch per platform to native stacks (`cronet_http`, `cupertino_http`) only if a site rejects it.
+- HTTP client for plugin requests. **Recommendation:** Dart's own `HttpClient` behind our interface, since it passed the Cloudflare test on Android; switch per platform to native stacks (`cronet_http`, `cupertino_http`) only if a site rejects it. Nov 20 2026: AllNovelFull challenged it from a home address only because it claimed to be Chrome; an honest user agent passes, so a challenged request now retries with one ([webview](architecture/webview.md#cloudflare-solver-byparr)) rather than needing another client.
 
 ### Scope
 

@@ -501,4 +501,116 @@ void main() {
     expect(utf8.decode((await client.send(get(server.url('/fast')))).body), 'fast');
     expect(utf8.decode((await inFlight).body), 'done');
   });
+
+  group('plain user agent after a challenge', () {
+    const browser = 'Mozilla/5.0 Chrome/159.0.0.0', plain = 'YxReader/9.9';
+    late List<HttpLogEntry> logs;
+    late List<Uri> solved;
+    late DateTime now;
+
+    // Like Cloudflare on AllNovelFull from a home address: a client claiming Chrome is challenged, an honest one isn't.
+    void challengesBrowsers(String path) => server.routes[path] = (r) async {
+          if (r.headers.value('user-agent') == browser) {
+            r.response.statusCode = 403;
+            r.response.headers.set('cf-mitigated', 'challenge');
+            r.response.write('<title>Just a moment...</title>');
+          } else {
+            r.response.write('real page');
+          }
+        };
+
+    PluginHttpClient make({CookieStore? cookies}) {
+      final c = PluginHttpClient(
+        cookies: cookies ?? MemoryCookieStore(),
+        userAgent: () => browser,
+        plainUserAgent: () => plain,
+        onChallenge: challenges.add,
+        onLog: logs.add,
+        solver: (url) async {
+          solved.add(url);
+          return null;
+        },
+        now: () => now,
+      );
+      addTearDown(c.close);
+      return c;
+    }
+
+    setUp(() {
+      logs = [];
+      solved = [];
+      now = DateTime(2026, 11, 20, 12);
+    });
+
+    test('a challenged request is retried with the plain agent; its answer is used, and nothing is prompted or solved', () async {
+      challengesBrowsers('/list');
+      final res = await make().send(get(server.url('/list')), pluginId: 'p');
+      expect(res.status, 200);
+      expect(utf8.decode(res.body), 'real page');
+      expect(server.requests.map((r) => r.headers['user-agent']), [browser, plain]);
+      expect(challenges, isEmpty);
+      expect(solved, isEmpty);
+      expect(logs.last.note, contains('retried with the app\'s own user agent'));
+    });
+
+    test('the host is remembered: later requests send the plain agent straight away, until the memory runs out', () async {
+      challengesBrowsers('/list');
+      final c = make();
+      await c.send(get(server.url('/list')), pluginId: 'p');
+      await c.send(get(server.url('/list')), pluginId: 'p');
+      expect(server.requests.map((r) => r.headers['user-agent']), [browser, plain, plain]);
+      expect(logs.last.note, contains('host remembered'));
+      now = now.add(const Duration(hours: 25));
+      await c.send(get(server.url('/list')), pluginId: 'p');
+      expect(server.requests.skip(3).map((r) => r.headers['user-agent']), [browser, plain], reason: 'forgotten: the browser agent is tried first again');
+    });
+
+    test('a remembered host that challenges the plain agent too is forgotten, and the solver and prompt follow as before', () async {
+      challengesBrowsers('/list');
+      final c = make();
+      await c.send(get(server.url('/list')), pluginId: 'p');
+      server.routes['/list'] = (r) async {
+        r.response.statusCode = 403;
+        r.response.headers.set('cf-mitigated', 'challenge');
+      };
+      final res = await c.send(get(server.url('/list')), pluginId: 'p');
+      expect(res.status, 403);
+      expect(server.requests.skip(2).map((r) => r.headers['user-agent']), [plain], reason: 'not retried a second way');
+      expect(solved, hasLength(1));
+      expect(challenges, hasLength(1));
+      await c.send(get(server.url('/list')), pluginId: 'p');
+      expect(server.requests.skip(3).map((r) => r.headers['user-agent']), [browser, plain], reason: 'browser agent first again');
+    });
+
+    test('no retry when the plain agent is challenged too: the solver and prompt follow, host not remembered', () async {
+      server.routes['/cf'] = (r) async {
+        r.response.statusCode = 403;
+        r.response.headers.set('cf-mitigated', 'challenge');
+      };
+      final c = make();
+      final res = await c.send(get(server.url('/cf')), pluginId: 'p');
+      expect(res.status, 403);
+      expect(server.requests.map((r) => r.headers['user-agent']), [browser, plain]);
+      expect(solved, hasLength(1));
+      expect(challenges, hasLength(1));
+      await c.send(get(server.url('/cf')), pluginId: 'p');
+      expect(server.requests.skip(2).first.headers['user-agent'], browser);
+    });
+
+    test('no retry when the plugin set its own user agent, or a clearance cookie was sent', () async {
+      challengesBrowsers('/list');
+      server.routes['/own'] = (r) async {
+        r.response.statusCode = 403;
+        r.response.headers.set('cf-mitigated', 'challenge');
+      };
+      final cookies = MemoryCookieStore();
+      final c = make(cookies: cookies);
+      await c.send(get(server.url('/own'), headers: {'User-Agent': 'PluginUA'}), pluginId: 'p');
+      expect(server.requests.single.headers['user-agent'], 'PluginUA');
+      await cookies.saveSetCookies(Uri.parse(server.url('/')), ['cf_clearance=x; Path=/']);
+      await c.send(get(server.url('/list')), pluginId: 'p');
+      expect(server.requests.skip(1).map((r) => r.headers['user-agent']), [browser], reason: 'clearance needs the agent that earned it');
+      expect(challenges, hasLength(2));
+    });
+  });
 }

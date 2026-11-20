@@ -125,6 +125,7 @@ class AppServices {
       suppressPrompt: () async => (await solver.setButUnreachable) && (await solverSettings()).quietWhenUnreachable,
       cookies: cookies,
       userAgent: defaultUserAgent,
+      plainUserAgent: plainUserAgent,
       onChallenge: (c) {
         appLog.warn(LogSource.network, 'Cloudflare challenge at ${c.url}${c.pluginId == null ? '' : ' (${c.pluginId})'}');
         challenges.add(c);

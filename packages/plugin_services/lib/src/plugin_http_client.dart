@@ -98,6 +98,8 @@ class PluginHttpClient {
     this.suppressPrompt,
     this.isOnline,
     this.solverMemory = const Duration(minutes: 15),
+    this.plainUserAgent,
+    this.plainAgentMemory = const Duration(hours: 24),
     DateTime Function()? now,
   })  : _now = now ?? DateTime.now,
         _client = _configure(client ?? HttpClient(), connectTimeout);
@@ -123,6 +125,17 @@ class PluginHttpClient {
 
   /// The app-wide user agent (also used by the WebView, which Cloudflare requires).
   final String Function() userAgent;
+
+  /// An honest user agent naming the app, not a browser. Cloudflare can challenge a client that
+  /// claims to be Chrome but doesn't connect like Chrome (Dart's own TLS and headers), while letting
+  /// the same client through when it doesn't pretend: AllNovelFull from a home address, Nov 20 2026.
+  /// A challenged request is retried once with this, unless the plugin set its own user agent or a
+  /// clearance cookie was sent (that needs the browser's user agent). Null turns the retry off.
+  final String Function()? plainUserAgent;
+
+  /// How long a host that let [plainUserAgent] through gets it straight away.
+  final Duration plainAgentMemory;
+  final _plainAgentHosts = <String, DateTime>{};
   final Duration connectTimeout;
 
   /// How long to wait for the response to start. A request sent on a
@@ -182,56 +195,35 @@ class PluginHttpClient {
     var body = request.body;
     var redirected = false;
     var headers = request.headers;
-    if (solver != null && method == 'GET' && (body == null || body.isEmpty) && _isRemembered(url) && !_looksBinary(url)) {
+    if (solver != null && method == 'GET' && (body == null || body.isEmpty) && _isRemembered(url) && !_looksBinary(url) && !_usesPlainAgent(url.host)) {
       final solved = await _solve(pluginId, url, remembered: true);
       if (solved != null) return solved;
       _needsSolver.remove(url.host); // not answering now: ask the site directly again
     }
     for (var hop = 0;; hop++) {
-      final hopHeaders = headers;
       final hopUrl = url, hopMethod = method;
-      final sw = Stopwatch()..start();
-      final sent = <String>[];
-      final sentHeaders = <String>[];
-      BridgeResponse response;
-      try {
-        response = await _hop(pluginId, url, method, hopHeaders, body, extraHeadersFor, sent: sent, sentHeaders: sentHeaders);
-      } on _ConnectionLost catch (e) {
-        // A reused connection had died (common on mobile networks). Safe
-        // requests are retried once on a fresh connection, as browsers do.
-        onLog?.call(HttpLogEntry(pluginId: pluginId, method: hopMethod, url: hopUrl, duration: sw.elapsed, error: '${e.message} (retrying)'));
-        if (!_idempotent.contains(hopMethod)) {
-          throw NetworkFailure(e.message);
+      final followRedirects = request.followRedirects;
+      final pluginSetAgent = headers.keys.any((k) => k.toLowerCase() == 'user-agent');
+      final plainAgent = plainUserAgent;
+      final remembered = plainAgent != null && !pluginSetAgent && _usesPlainAgent(hopUrl.host);
+      var attempt = await _attempt(pluginId, hopUrl, hopMethod, headers, body, extraHeadersFor, followRedirects,
+          userAgent: remembered ? plainAgent() : null, note: remembered ? 'sent with the app\'s own user agent (host remembered)' : null);
+      if (attempt.challenged && remembered) {
+        // Challenged now even without pretending: back to the browser's user agent next time.
+        _plainAgentHosts.remove(hopUrl.host);
+      } else if (attempt.challenged && plainAgent != null && !pluginSetAgent && !attempt.sent.contains('cf_clearance')) {
+        // Claiming to be Chrome while not connecting like it is a bot signal; try once without the claim.
+        final retry = await _attempt(pluginId, hopUrl, hopMethod, headers, body, extraHeadersFor, followRedirects,
+            userAgent: plainAgent(), note: 'retried with the app\'s own user agent after a Cloudflare challenge');
+        if (!retry.challenged) {
+          _plainAgentHosts[hopUrl.host] = _now();
+          attempt = retry;
         }
-        sw
-          ..reset()
-          ..start();
-        try {
-          response = await _hop(pluginId, url, method, hopHeaders, body, extraHeadersFor, fresh: true, sent: sent, sentHeaders: sentHeaders);
-        } catch (e) {
-          onLog?.call(HttpLogEntry(pluginId: pluginId, method: hopMethod, url: hopUrl, duration: sw.elapsed, error: '$e'));
-          throw e is _ConnectionLost ? NetworkFailure(e.message) : e;
-        }
-      } catch (e) {
-        onLog?.call(HttpLogEntry(pluginId: pluginId, method: hopMethod, url: hopUrl, duration: sw.elapsed, error: '$e'));
-        rethrow;
       }
+      final response = attempt.response;
       final location = response.headers['location'];
       final isRedirect = const {301, 302, 303, 307, 308}.contains(response.status) && location != null;
-      final challenged = (!isRedirect || !request.followRedirects) && _isChallenge(response);
-      onLog?.call(HttpLogEntry(
-        pluginId: pluginId,
-        method: hopMethod,
-        url: hopUrl,
-        duration: sw.elapsed,
-        status: response.status,
-        bytes: response.body.length,
-        cookieNames: sent,
-        note: challenged
-            ? 'Cloudflare challenge (cf-mitigated: ${response.headers['cf-mitigated'] ?? '-'}, server: ${response.headers['server'] ?? '-'})'
-            : null,
-        details: response.status >= 400 ? _errorDetails(response, sentHeaders, challenged) : null,
-      ));
+      final challenged = attempt.challenged;
       if (!isRedirect || !request.followRedirects) {
         if (challenged) {
           final solved = hopMethod == 'GET' && solver != null ? await _solve(pluginId, hopUrl) : null;
@@ -270,16 +262,86 @@ class PluginHttpClient {
     }
   }
 
+  /// Whether [host] let [plainUserAgent] through a little while ago.
+  bool _usesPlainAgent(String host) {
+    final at = _plainAgentHosts[host];
+    if (at == null) return false;
+    if (_now().difference(at) < plainAgentMemory) return true;
+    _plainAgentHosts.remove(host);
+    return false;
+  }
+
+  /// One hop: the request (retried once on a fresh connection if a reused one had died), logged,
+  /// and whether it is a Cloudflare challenge. [userAgent] replaces the app's for this request.
+  Future<({BridgeResponse response, bool challenged, List<String> sent})> _attempt(
+    String? pluginId,
+    Uri url,
+    String method,
+    Map<String, String> headers,
+    Uint8List? body,
+    Future<Map<String, String>> Function(Uri url)? extraHeadersFor,
+    bool followRedirects, {
+    String? userAgent,
+    String? note,
+  }) async {
+    final sw = Stopwatch()..start();
+    final sent = <String>[];
+    final sentHeaders = <String>[];
+    BridgeResponse response;
+    try {
+      response = await _hop(pluginId, url, method, headers, body, extraHeadersFor, sent: sent, sentHeaders: sentHeaders, userAgent: userAgent);
+    } on _ConnectionLost catch (e) {
+      // A reused connection had died (common on mobile networks). Safe
+      // requests are retried once on a fresh connection, as browsers do.
+      onLog?.call(HttpLogEntry(pluginId: pluginId, method: method, url: url, duration: sw.elapsed, error: '${e.message} (retrying)'));
+      if (!_idempotent.contains(method)) {
+        throw NetworkFailure(e.message);
+      }
+      sw
+        ..reset()
+        ..start();
+      sent.clear();
+      sentHeaders.clear();
+      try {
+        response = await _hop(pluginId, url, method, headers, body, extraHeadersFor, fresh: true, sent: sent, sentHeaders: sentHeaders, userAgent: userAgent);
+      } catch (e) {
+        onLog?.call(HttpLogEntry(pluginId: pluginId, method: method, url: url, duration: sw.elapsed, error: '$e'));
+        throw e is _ConnectionLost ? NetworkFailure(e.message) : e;
+      }
+    } catch (e) {
+      onLog?.call(HttpLogEntry(pluginId: pluginId, method: method, url: url, duration: sw.elapsed, error: '$e'));
+      rethrow;
+    }
+    final isRedirect = const {301, 302, 303, 307, 308}.contains(response.status) && response.headers['location'] != null;
+    final challenged = (!isRedirect || !followRedirects) && _isChallenge(response);
+    final notes = [
+      ?note,
+      if (challenged) 'Cloudflare challenge (cf-mitigated: ${response.headers['cf-mitigated'] ?? '-'}, server: ${response.headers['server'] ?? '-'})',
+    ];
+    onLog?.call(HttpLogEntry(
+      pluginId: pluginId,
+      method: method,
+      url: url,
+      duration: sw.elapsed,
+      status: response.status,
+      bytes: response.body.length,
+      cookieNames: sent,
+      note: notes.isEmpty ? null : notes.join('; '),
+      details: response.status >= 400 ? _errorDetails(response, sentHeaders, challenged) : null,
+    ));
+    return (response: response, challenged: challenged, sent: sent);
+  }
+
   static const _idempotent = {'GET', 'HEAD', 'OPTIONS'};
 
   /// One request, retried after [notSentRetryDelays] while it fails before
   /// anything was sent.
   Future<BridgeResponse> _hop(String? pluginId, Uri url, String method, Map<String, String> headers, Uint8List? body,
-      Future<Map<String, String>> Function(Uri url)? extraHeadersFor, {bool fresh = false, List<String>? sent, List<String>? sentHeaders}) async {
+      Future<Map<String, String>> Function(Uri url)? extraHeadersFor, {bool fresh = false, List<String>? sent, List<String>? sentHeaders, String? userAgent}) async {
     for (var attempt = 0;; attempt++) {
       final sw = Stopwatch()..start();
       try {
-        return await _once(url, method, headers, body, extraHeadersFor, fresh: fresh, sent: sent, sentHeaders: sentHeaders);
+        return await _once(url, method, headers, body, extraHeadersFor, fresh: fresh, sent: sent, sentHeaders: sentHeaders, userAgent: userAgent);
       } on _NotSent catch (e) {
         if (attempt >= notSentRetryDelays.length) throw NetworkFailure(e.message);
         final wait = notSentRetryDelays[attempt];
@@ -291,7 +353,7 @@ class PluginHttpClient {
   }
 
   Future<BridgeResponse> _once(Uri url, String method, Map<String, String> pluginHeaders, Uint8List? body,
-      Future<Map<String, String>> Function(Uri url)? extraHeadersFor, {bool fresh = false, List<String>? sent, List<String>? sentHeaders}) async {
+      Future<Map<String, String>> Function(Uri url)? extraHeadersFor, {bool fresh = false, List<String>? sent, List<String>? sentHeaders, String? userAgent}) async {
     try {
       final HttpClientRequest req;
       try {
@@ -310,7 +372,7 @@ class PluginHttpClient {
         final key = k.toLowerCase();
         if (!_ownedHeaders.contains(key)) headers[key] = v;
       });
-      headers.putIfAbsent('user-agent', userAgent);
+      headers.putIfAbsent('user-agent', () => userAgent ?? this.userAgent());
       for (final e in (await extraHeadersFor?.call(url) ?? const <String, String>{}).entries) {
         headers.putIfAbsent(e.key.toLowerCase(), () => e.value);
       }
