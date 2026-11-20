@@ -62,9 +62,9 @@ void main() {
   group('SessionRenewer', () {
     test('a fresh login, or none, loads nothing', () async {
       final b = _FakeBrowser(null);
-      expect(await renewer(b).renewIfNeeded('ww'), isTrue, reason: 'never logged in');
+      expect(await renewer(b).renewIfNeeded('ww'), Renewal.notNeeded, reason: 'never logged in');
       await login(now.add(const Duration(days: 20)));
-      expect(await renewer(b).renewIfNeeded('ww'), isTrue);
+      expect(await renewer(b).renewIfNeeded('ww'), Renewal.notNeeded);
       expect(b.loads, 0);
     });
 
@@ -72,7 +72,7 @@ void main() {
       await login(now.subtract(const Duration(days: 1)));
       final fresh = jwt(now.add(const Duration(days: 30)));
       final b = _FakeBrowser((send) => send(report(api.toString(), fresh)));
-      expect(await renewer(b).renewIfNeeded('ww'), isTrue);
+      expect(await renewer(b).renewIfNeeded('ww'), Renewal.renewed);
       expect(b.lastUrl.toString(), site);
       expect(await sessions.headersFor('ww', api), {'authorization': fresh});
     });
@@ -85,7 +85,7 @@ void main() {
         send(report('https://tracker.example/x', jwt(now.add(const Duration(days: 30)))));
         send('not json');
       });
-      expect(await renewer(b, timeout: const Duration(milliseconds: 200)).renewIfNeeded('ww'), isFalse);
+      expect(await renewer(b, timeout: const Duration(milliseconds: 200)).renewIfNeeded('ww'), Renewal.failed);
       expect(await sessions.headersFor('ww', api), isEmpty);
     });
 
@@ -93,14 +93,54 @@ void main() {
       await login(now.subtract(const Duration(days: 1)));
       final b = _FakeBrowser(null);
       final started = DateTime.now();
-      expect(await renewer(b, timeout: const Duration(milliseconds: 150)).renewIfNeeded('ww'), isFalse);
+      expect(await renewer(b, timeout: const Duration(milliseconds: 150)).renewIfNeeded('ww'), Renewal.failed);
       expect(DateTime.now().difference(started), lessThan(const Duration(seconds: 2)));
     });
 
     test('a browser that cannot start (no offscreen support) is reported as not renewed, not thrown', () async {
       await login(now.subtract(const Duration(days: 1)));
       final b = _FakeBrowser(null)..failWith = UnsupportedError('no offscreen webview');
-      expect(await renewer(b).renewIfNeeded('ww'), isFalse);
+      expect(await renewer(b).renewIfNeeded('ww'), Renewal.failed);
+    });
+
+    test('after a failed try it does not load the site again until the wait is over; then it tries again', () async {
+      await login(now.subtract(const Duration(days: 1)));
+      var later = DateTime.now();
+      final b = _FakeBrowser(null);
+      final r = SessionRenewer(
+          sessions: sessions, siteOf: (_) async => site, userAgent: () => 'UA', log: AppLog(), browser: b, timeout: const Duration(milliseconds: 50), now: () => later);
+      expect(await r.renewIfNeeded('ww'), Renewal.failed);
+      expect(await r.renewIfNeeded('ww'), Renewal.failed);
+      expect(await r.renewIfNeeded('ww'), Renewal.failed);
+      expect(b.loads, 1, reason: 'opening chapter after chapter does not make each one wait');
+      later = later.add(const Duration(minutes: 11));
+      expect(await r.renewIfNeeded('ww'), Renewal.failed);
+      expect(b.loads, 2);
+    });
+
+    test('a login saved in the meantime (you logged in again) ends the wait', () async {
+      await login(now.subtract(const Duration(days: 1)));
+      final b = _FakeBrowser(null);
+      final r = renewer(b, timeout: const Duration(milliseconds: 50));
+      expect(await r.renewIfNeeded('ww'), Renewal.failed);
+      await login(now.add(const Duration(days: 30)));
+      expect(await r.renewIfNeeded('ww'), Renewal.notNeeded);
+      await login(now.subtract(const Duration(days: 1)));
+      expect(await r.renewIfNeeded('ww'), Renewal.failed, reason: 'a new expiry is held off by the earlier failure, not loaded again');
+      expect(b.loads, 1);
+    });
+
+    test('a caller can ask for less patience, and listeners hear that a renewal is under way', () async {
+      await login(now.subtract(const Duration(days: 1)));
+      final b = _FakeBrowser(null);
+      final r = renewer(b, timeout: const Duration(seconds: 30));
+      final states = <bool>[];
+      r.addListener(() => states.add(r.isRenewing('ww')));
+      final started = DateTime.now();
+      expect(await r.renewIfNeeded('ww', timeout: const Duration(milliseconds: 100)), Renewal.failed);
+      expect(DateTime.now().difference(started), lessThan(const Duration(seconds: 5)));
+      expect(states, containsAllInOrder([true, false]));
+      expect(r.isRenewing('ww'), isFalse);
     });
 
     test('two asks at once share one load', () async {
@@ -109,7 +149,7 @@ void main() {
       final b = _FakeBrowser((send) => send(report(api.toString(), fresh)));
       final r = renewer(b);
       final both = await Future.wait([r.renewIfNeeded('ww'), r.renewIfNeeded('ww')]);
-      expect(both, [true, true]);
+      expect(both, [Renewal.renewed, Renewal.renewed]);
       expect(b.loads, 1);
     });
   });

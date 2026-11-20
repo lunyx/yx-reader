@@ -46,11 +46,18 @@ Make plugin requests carry the same credentials the site's own page would send, 
 5. **Renewal.** If the token is a JWT, read its expiry. When it has run out (or is about to), load the site in a hidden WebView so its own code renews the session (Wuxia World's does this silently using its refresh token), then capture the new header. If that fails, the source is logged out. A site renews its own token only when it is about to run out, so renewing earlier would only load the site for nothing.
 6. **UI.** Show per source: logged in as X / session expired / not logged in, with a button to log in through the WebView.
 
-### Status (Nov 18 2026)
+### Status (Nov 20 2026)
 
-- **Built:** cookies shared with the WebView; capture of auth headers (`captureScript`, `recordCapture`); storage per plugin (`SessionStore`) and replay to the exact host it came from, never over a header the plugin set, never after expiry; **renewal during library updates** (`SessionRenewer`: before a source's novels are checked, if its saved token has run out or runs out within 10 minutes, the site is loaded in a hidden browser for up to 30 s and the new token is saved; a failure is logged and the check goes on).
-- **Not built:** renewal while reading (a locked chapter opened after the token ran out waits for the next library update, or for logging in again); the login status below.
-- **Proposed login status** (user asked where it would go): on each installed source's row in Browse (Sources): "Logged in, until <date>" / "Login expired" / nothing for a source with no login, with a Log in button that opens the in-app browser on its site. On the novel screen, a source whose login has expired shows a line above the locked chapters ("Log in to <source> to read these") with the same button. A failed renewal is the moment to tell the user, by notification.
+- **Capture and replay:** cookies shared with the WebView; capture of auth headers (`captureScript`, `recordCapture`); storage per plugin (`SessionStore`) and replay to the exact host it came from, never over a header the plugin set, never after expiry.
+- **Renewal** (`SessionRenewer`): when a source's saved token has run out (or runs out within 10 minutes), its site is loaded in a hidden browser and the site renews itself; the new token is captured and saved.
+  - *Library updates* renew before a source's novels are checked (up to 30 s). *Reading* does too: opening a chapter, or refreshing a novel by hand, renews first (up to 12 s, "Renewing your login…" in the reader); if it worked and the chapter was marked locked, the novel's chapter list is refreshed first so the chapter opens in full.
+  - After a failed try it does not load the site again for 10 minutes, so opening chapter after chapter doesn't make each wait. Logging in again ends the wait.
+- **Telling you** (user, Nov 20 2026), by who started the work, as for other results:
+  - A library update that can't renew a login sends **one notification per source per expiry** ("Wuxia World: login expired. Locked chapters can't be opened. Tap to log in."), which opens the site in the in-app browser. Never a snackbar over the reader.
+  - A novel with locked chapters whose source's login has expired shows **one banner above its chapters** (not one per chapter) with a Log in button; chapters keep their lock icon, and a locked chapter's long-press menu says to log in again.
+  - The reader shows **"Preview only: your login has expired" with a Log in button under a locked chapter's title**. When you log in again with the preview on screen, the novel is refreshed and the preview becomes the chapter.
+  - Browse > Sources shows **"Logged in, until <date>" or "Login expired" with a Log in button** under each source that has a saved login, and nothing for one without.
+- The login state comes from the saved tokens' expiry (`SessionStore.statusOf`): none, good until a date, or run out. A token without a readable expiry counts as good and is never renewed.
 
 Why this is broad rather than a Wuxia World hack: it captures whatever the site actually does, whether cookies, a bearer token or a CSRF header, without knowing which login library the site uses.
 

@@ -1,6 +1,35 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:storage/storage.dart';
+
+/// Whether a source has a saved login.
+enum LoginState {
+  /// None saved (never logged in, or the source needs none).
+  none,
+
+  /// A saved login that is still good.
+  active,
+
+  /// A saved login whose token has run out.
+  expired,
+}
+
+/// A source's login as far as the app can tell: [until] is the earliest expiry
+/// among the saved tokens (null if none has a readable expiry).
+class LoginStatus {
+  const LoginStatus(this.state, [this.until]);
+  final LoginState state;
+  final DateTime? until;
+
+  bool get expired => state == LoginState.expired;
+
+  @override
+  bool operator ==(Object other) => other is LoginStatus && other.state == state && other.until == until;
+
+  @override
+  int get hashCode => Object.hash(state, until);
+}
 
 /// Session mirroring: auth headers captured from a site's own requests in the
 /// WebView, replayed on that plugin's requests to the same host.
@@ -16,6 +45,10 @@ class SessionStore {
   final PluginDataDao _dao;
   final DateTime Function() _now;
   final _cache = <String, List<SiteSessionRow>>{};
+  final _changes = StreamController<String>.broadcast();
+
+  /// The plugin id whenever its saved logins change (captured, renewed, cleared).
+  Stream<String> get changes => _changes.stream;
 
   /// Whether [host] is the plugin's site host or a subdomain of it
   /// (`api2.wuxiaworld.com` for `https://www.wuxiaworld.com/`).
@@ -44,6 +77,7 @@ class SessionStore {
       expiresAt: jwtExpiry(value),
     );
     _cache.remove(pluginId);
+    _changes.add(pluginId);
     return true;
   }
 
@@ -56,6 +90,15 @@ class SessionStore {
       for (final r in rows)
         if (r.host == host && (r.expiresAt == null || r.expiresAt!.isAfter(now))) r.header: r.value,
     };
+  }
+
+  /// The plugin's login: none, good (until when), or run out.
+  Future<LoginStatus> statusOf(String pluginId) async {
+    final rows = _cache[pluginId] ??= await _dao.sessionsOf(pluginId);
+    if (rows.isEmpty) return const LoginStatus(LoginState.none);
+    final dates = [for (final r in rows) if (r.expiresAt != null) r.expiresAt!]..sort();
+    if (dates.isEmpty) return const LoginStatus(LoginState.active);
+    return LoginStatus(dates.first.isBefore(_now()) ? LoginState.expired : LoginState.active, dates.first);
   }
 
   /// Whether the plugin has a saved login whose token has expired, or will within
@@ -71,6 +114,7 @@ class SessionStore {
   Future<void> clear(String pluginId) async {
     await _dao.clearSessions(pluginId);
     _cache.remove(pluginId);
+    _changes.add(pluginId);
   }
 
   /// Expiry of a `Bearer <JWT>` (or bare JWT) value, or null.

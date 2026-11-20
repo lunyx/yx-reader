@@ -22,6 +22,10 @@ class NovelService {
   NovelService({required this.db, required this.plugins, required this.sources, this.local, required this.images, required this.downloadsDir});
 
   final AppDatabase db;
+
+  /// Renews the source's saved login if it ran out, before it is fetched from; true if it was renewed just now.
+  /// Set by the app (it needs a browser); null does nothing.
+  Future<bool> Function(String pluginId)? prepareSource;
   final PluginManager plugins;
 
   /// Where chapter lists and text come from: plugins, or the Local source.
@@ -71,7 +75,18 @@ class NovelService {
 
   final _refreshing = <String, Future<({String id, int newChapters, List<String> newPaths})>>{};
 
+  /// Renews the source's login first if it ran out (by hand or on open; a library update did so already).
+  Future<bool> _renewLogin(String pluginId) async {
+    if (pluginId == localPluginId) return false;
+    try {
+      return await prepareSource?.call(pluginId) ?? false;
+    } on Object {
+      return false; // fetching goes on without it: locked chapters stay locked
+    }
+  }
+
   Future<({String id, int newChapters, List<String> newPaths})> _refreshAndCount(String pluginId, String path) async {
+    await _renewLogin(pluginId);
     final meta = await plugins.ensureLoaded(pluginId);
     final n = await _host.parseNovel(pluginId, path);
     var chapters = n.chapters;
@@ -245,6 +260,10 @@ class NovelService {
       if (await file.exists()) return utf8.decode(gzip.decode(await file.readAsBytes()));
       await db.downloadsDao.removeDownloads(novel.id, [chapterPath]);
       await images.sweep();
+    }
+    if (await _renewLogin(novel.pluginId) && await _locked(novel.id, chapterPath)) {
+      // The login was just renewed but the chapter list still says locked: update it first.
+      await refreshAndCount(novel.pluginId, novel.path);
     }
     await plugins.ensureLoaded(novel.pluginId);
     final html = await _host.parseChapter(novel.pluginId, chapterPath);

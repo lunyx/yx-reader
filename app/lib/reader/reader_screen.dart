@@ -11,11 +11,13 @@ import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:storage/storage.dart';
 
 import '../core/app_log.dart';
+import '../core/login.dart';
 import '../core/services.dart';
 import '../core/volume_keys.dart';
 import '../core/widgets.dart';
 import '../settings/app_settings.dart';
 import '../novel/novel_screen.dart' show findChapter;
+import '../novel/novel_service.dart' show isLockedChapter;
 import '../local/local_source.dart' show localPluginId;
 import '../novel/sections.dart';
 import '../router.dart';
@@ -84,6 +86,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   // Page turns from the keyboard, mouse and volume buttons (see _navActive).
   final _focus = FocusNode(debugLabel: 'reader');
   StreamSubscription<VolumeKey>? _volumeSub;
+  StreamSubscription<String>? _loginSub;
+
+  /// The source's saved login has run out: a locked chapter is only a preview, and says why.
+  var _loginExpired = false;
   var _volumeTaken = false;
   DateTime _lastWheel = DateTime(0);
 
@@ -101,6 +107,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     _volumeSub = VolumeKeys.instance.presses.listen((k) {
       if (_navActive && _settings.shortcuts) _page(k == VolumeKey.up ? -1 : 1);
     });
+    _loginSub = _services.sessions.changes.listen((_) => _refreshLogin());
     _open();
   }
 
@@ -113,6 +120,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     _searchField.dispose();
     _scroll.dispose();
     _volumeSub?.cancel();
+    _loginSub?.cancel();
     unawaited(VolumeKeys.instance.setActive(false));
     _focus.dispose();
     super.dispose();
@@ -244,6 +252,32 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     return _grouped && _chapters[n].chapter.section != _chapters[index].chapter.section ? -1 : n;
   }
 
+  /// Whether the source's login has run out. When it comes back (you logged in
+  /// again) while a locked chapter is on screen, the preview becomes the chapter.
+  Future<void> _refreshLogin() async {
+    final novel = _novel;
+    if (novel == null || novel.pluginId == localPluginId) return;
+    final expired = (await _services.sessions.statusOf(novel.pluginId)).expired;
+    if (!mounted || expired == _loginExpired) return;
+    final recovered = _loginExpired && !expired;
+    setState(() => _loginExpired = expired);
+    if (recovered && _current < _chapters.length && isLockedChapter(_chapters[_current].chapter.name)) {
+      try {
+        await _services.novels.refreshAndCount(novel.pluginId, novel.path);
+      } on Object catch (e) {
+        _services.log.warn(LogSource.reader, 'Refreshing after logging in again failed', details: e);
+      }
+      if (mounted) setState(() => _retry(_current));
+    }
+  }
+
+  Future<void> _logIn() async {
+    final id = _novel?.pluginId;
+    if (id == null) return;
+    final source = await ref.read(sourceSiteProvider(id).future);
+    if (source?.site != null && mounted) context.push(webViewLocation(source!.site!, pluginId: id));
+  }
+
   Future<void> _ensure(int index) async {
     if (!mounted || index < 0 || index >= _chapters.length || _loaded.containsKey(index)) return;
     final slot = _loaded[index] = _Loaded();
@@ -259,6 +293,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       _services.log.error(LogSource.reader, 'Loading ${_chapters[index].chapter.path} failed', error: e, stack: st);
     }
     if (mounted) setState(() {});
+    unawaited(_refreshLogin());
     if (mounted && _query != null && _query!.trim().isNotEmpty && slot.content != null) _runSearch(_query!, keepCurrent: true);
   }
 
@@ -1154,14 +1189,27 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
           height: 240,
           child: slot.error != null
               ? ErrorRetry(error: slot.error!, hint: _services.blockedNotes.hintFor(_novel?.pluginId), onRetry: () => setState(() => _retry(index)))
-              : _LoadingPlaceholder(
-                  key: ValueKey(slot),
-                  color: style.color!,
-                  onRetry: () {
-                    _services.log.warn(LogSource.reader, 'Retrying ${_chapters[index].chapter.path} after a slow load');
-                    setState(() => _retry(index));
-                  },
-                ),
+              : Stack(children: [
+                  _LoadingPlaceholder(
+                    key: ValueKey(slot),
+                    color: style.color!,
+                    onRetry: () {
+                      _services.log.warn(LogSource.reader, 'Retrying ${_chapters[index].chapter.path} after a slow load');
+                      setState(() => _retry(index));
+                    },
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 24,
+                    child: ListenableBuilder(
+                      listenable: _services.renewer,
+                      builder: (_, _) => _novel != null && _services.renewer.isRenewing(_novel!.pluginId)
+                          ? Text('Renewing your login…', textAlign: TextAlign.center, style: TextStyle(color: style.color!.withValues(alpha: 0.7)))
+                          : const SizedBox.shrink(),
+                    ),
+                  ),
+                ]),
         )),
       );
     }
@@ -1173,7 +1221,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       itemBuilder: (_, itemIndex) {
         final i = reversed ? count - 1 - itemIndex : itemIndex;
         if (withHeader && i == 0) {
-          return column(_ChapterHeader(title: name, color: style.color!, padding: settings.horizontalPadding));
+          final header = _ChapterHeader(title: name, color: style.color!, padding: settings.horizontalPadding);
+          if (!_loginExpired || !isLockedChapter(name)) return column(header);
+          return column(Column(children: [
+            header,
+            _LoginCard(color: style.color!, padding: settings.horizontalPadding, onLogIn: _logIn),
+          ]));
         }
         final b = fromBlock + i - (withHeader ? 1 : 0);
         return column(_BlockView(
@@ -1447,6 +1500,23 @@ class _BlockViewState extends State<_BlockView> {
         ),
     };
   }
+}
+
+/// Under a locked chapter's title when the source's login has run out.
+class _LoginCard extends StatelessWidget {
+  const _LoginCard({required this.color, required this.padding, required this.onLogIn});
+  final Color color;
+  final double padding;
+  final VoidCallback onLogIn;
+  @override
+  Widget build(BuildContext context) => Padding(
+        key: const ValueKey('login-card'),
+        padding: EdgeInsets.fromLTRB(padding, 0, padding, 24),
+        child: Column(children: [
+          Text('Preview only: your login has expired.', textAlign: TextAlign.center, style: TextStyle(color: color.withValues(alpha: 0.7))),
+          TextButton(onPressed: onLogIn, child: const Text('Log in')),
+        ]),
+      );
 }
 
 class _ChapterHeader extends StatelessWidget {

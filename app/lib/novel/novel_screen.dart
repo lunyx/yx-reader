@@ -17,6 +17,7 @@ import '../router.dart';
 import '../sources/uninstall_flow.dart';
 import 'novel_categories_line.dart';
 import 'download_queue.dart';
+import '../core/login.dart';
 import 'novel_service.dart' show isLockedChapter;
 import '../local/local_source.dart' show LocalSource, localPluginId;
 import 'sections.dart';
@@ -388,6 +389,9 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
               ),
             ),
           SliverToBoxAdapter(
+            child: ExpiredLoginBanner(pluginId: novel.pluginId, hasLockedChapters: chapters.any((c) => isLockedChapter(c.chapter.name))),
+          ),
+          SliverToBoxAdapter(
             child: ListTile(
               title: Text('${shown.length} chapters'),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -430,7 +434,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                   if (c.read) const Icon(Icons.check_circle_outline, size: 18),
                 ]),
                 onTap: () => context.push(readerLocation(id, c.chapter.path)),
-                onLongPress: () => _chapterMenu(context, id, c, local: novel.pluginId == localPluginId),
+                onLongPress: () => _chapterMenu(context, id, novel.pluginId, c, local: novel.pluginId == localPluginId),
               );
             },
           ),
@@ -441,7 +445,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     );
   }
 
-  Future<void> _chapterMenu(BuildContext context, String novelId, ChapterWithState c, {bool local = false}) async {
+  Future<void> _chapterMenu(BuildContext context, String novelId, String pluginId, ChapterWithState c, {bool local = false}) async {
     final lib = ref.read(servicesProvider).db.libraryDao;
     final action = await showModalBottomSheet<String>(
       context: context,
@@ -455,7 +459,9 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
               enabled: false,
               leading: const Icon(Icons.lock_outline),
               title: const Text('Locked'),
-              subtitle: const Text('Unlock it on the site, then refresh the chapter list'),
+              subtitle: Text(ref.read(loginStatusProvider(pluginId)).value?.expired ?? false
+                  ? 'Your login has expired: log in again to unlock it'
+                  : 'Unlock it on the site, then refresh the chapter list'),
             )
           else if (!c.downloaded)
             ListTile(leading: const Icon(Icons.download_outlined), title: const Text('Download'), onTap: () => Navigator.pop(c2, 'download'))

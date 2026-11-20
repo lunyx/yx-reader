@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:storage/storage.dart';
 
 import '../core/app_log.dart';
+import '../core/login.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
 import '../local/local_source.dart';
@@ -64,7 +65,10 @@ class _Installed extends ConsumerWidget {
                   leading: SizedBox.square(dimension: 40, child: Cover(url: p.iconUrl)),
                   title: Text(p.name),
                   // Local shows its folder; it is turned off in the Repositories tab, not uninstalled.
-                  subtitle: Text(p.pluginId == localPluginId ? (p.site ?? '') : '${p.lang ?? ''} · ${p.version}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(p.pluginId == localPluginId ? (p.site ?? '') : '${p.lang ?? ''} · ${p.version}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                    if (p.pluginId != localPluginId) SourceLoginLine(pluginId: p.pluginId),
+                  ]),
                   onTap: () => context.push('/source/${Uri.encodeComponent(p.pluginId)}'),
                   trailing: p.pluginId == localPluginId ? null : PopupMenuButton<String>(
                     onSelected: (_) async {

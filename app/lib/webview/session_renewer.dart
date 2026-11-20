@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:plugin_services/plugin_services.dart';
 import 'package:webview_all/webview_all.dart';
 
@@ -53,11 +54,27 @@ class WebViewHiddenBrowser implements HiddenBrowser {
   }
 }
 
+/// How a try at renewing a login went.
+enum Renewal {
+  /// The login was fine (or there is none): nothing was done.
+  notNeeded,
+
+  /// It had run out and the site renewed it.
+  renewed,
+
+  /// It had run out and could not be renewed (or a try failed a little while ago).
+  failed,
+}
+
 /// Renews a source's saved login when it has run out, by letting the site's own
 /// page do it in a hidden browser: its code uses the refresh token it keeps
 /// (Wuxia World's does this silently), then makes an authenticated request, which
 /// the capture script reports and the [SessionStore] saves.
-class SessionRenewer {
+///
+/// After a failed try it doesn't try again for [retryAfter], so opening chapter
+/// after chapter doesn't make each one wait. It is a [ChangeNotifier] so a screen
+/// can say "Renewing your login…" while one is under way.
+class SessionRenewer extends ChangeNotifier {
   SessionRenewer({
     required this.sessions,
     required this.siteOf,
@@ -65,7 +82,10 @@ class SessionRenewer {
     required this.log,
     HiddenBrowser? browser,
     this.timeout = const Duration(seconds: 30),
-  }) : browser = browser ?? WebViewHiddenBrowser();
+    this.retryAfter = const Duration(minutes: 10),
+    DateTime Function()? now,
+  })  : browser = browser ?? WebViewHiddenBrowser(),
+        _now = now ?? DateTime.now;
 
   final SessionStore sessions;
 
@@ -74,24 +94,36 @@ class SessionRenewer {
   final String Function() userAgent;
   final AppLog log;
   final HiddenBrowser browser;
+
+  /// How long one try may take, unless a caller asks for less.
   final Duration timeout;
+  final Duration retryAfter;
+  final DateTime Function() _now;
 
-  final _running = <String, Future<bool>>{};
+  final _running = <String, Future<Renewal>>{};
+  final _failedAt = <String, DateTime>{};
 
-  /// Renews the plugin's login if it has expired (or is about to). True if the
-  /// login is fine afterwards (including when it needed nothing), false if it
-  /// could not be renewed. Never throws. Asking twice at once shares one load.
-  Future<bool> renewIfNeeded(String pluginId) {
-    return _running[pluginId] ??= _renew(pluginId).whenComplete(() {
+  /// Whether a renewal for [pluginId] is under way right now.
+  bool isRenewing(String pluginId) => _running.containsKey(pluginId);
+
+  /// Renews the plugin's login if it has expired (or is about to). Never throws.
+  /// Asking twice at once shares one load.
+  Future<Renewal> renewIfNeeded(String pluginId, {Duration? timeout}) async {
+    if (!await sessions.needsRenewal(pluginId)) return Renewal.notNeeded;
+    final failed = _failedAt[pluginId];
+    if (failed != null && _now().difference(failed) < retryAfter) return Renewal.failed;
+    final running = _running[pluginId] ??= _renew(pluginId, timeout ?? this.timeout).whenComplete(() {
       _running.remove(pluginId); // block body: returning the removed future would make it await itself
+      notifyListeners();
     });
+    notifyListeners();
+    return running;
   }
 
-  Future<bool> _renew(String pluginId) async {
+  Future<Renewal> _renew(String pluginId, Duration timeout) async {
     try {
-      if (!await sessions.needsRenewal(pluginId)) return true;
       final site = await siteOf(pluginId);
-      if (site == null) return false;
+      if (site == null) return Renewal.failed;
       log.info(LogSource.browser, 'The login for $pluginId has expired: renewing it in a hidden browser');
       var renewed = false;
       final pending = <Future<void>>[];
@@ -108,14 +140,17 @@ class SessionRenewer {
       );
       await Future.wait(pending);
       if (renewed) {
+        _failedAt.remove(pluginId);
         log.info(LogSource.browser, 'The login for $pluginId was renewed');
-      } else {
-        log.warn(LogSource.browser, 'The login for $pluginId could not be renewed (its refresh token may have run out): log in again from its page in the in-app browser');
+        return Renewal.renewed;
       }
-      return renewed;
+      _failedAt[pluginId] = _now();
+      log.warn(LogSource.browser, 'The login for $pluginId could not be renewed (its refresh token may have run out): log in again from its page in the in-app browser');
+      return Renewal.failed;
     } on Object catch (e) {
+      _failedAt[pluginId] = _now();
       log.warn(LogSource.browser, 'Renewing the login for $pluginId failed', details: e);
-      return false;
+      return Renewal.failed;
     }
   }
 }

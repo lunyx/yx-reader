@@ -9,6 +9,7 @@ import 'package:storage/storage.dart';
 
 import '../library/library_updater.dart';
 import '../webview/session_renewer.dart';
+import 'login.dart';
 import '../novel/download_queue.dart';
 import '../novel/novel_service.dart';
 import 'activity_notification.dart';
@@ -31,7 +32,7 @@ export 'package:plugin_services/plugin_services.dart' show CookieStore, MemoryCo
 
 /// Everything long-lived, created once at startup.
 class AppServices {
-  AppServices._(this.db, this.host, this.sources, this.local, this.localSource, this.images, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this.updater, this._activity, this.keepAlive, this.storage, this.blockedNotes, this.network);
+  AppServices._(this.db, this.host, this.sources, this.local, this.localSource, this.images, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this.updater, this._activity, this.keepAlive, this.storage, this.blockedNotes, this.network, this.renewer);
 
   final AppDatabase db;
   final PluginHost host;
@@ -46,6 +47,9 @@ class AppServices {
   final LocalSource localSource;
   final AppHostServices hostServices;
   final SessionStore sessions;
+
+  /// Renews a saved login that has run out (see [SessionRenewer]).
+  final SessionRenewer renewer;
   final PluginManager plugins;
   final NovelService novels;
 
@@ -172,13 +176,19 @@ class AppServices {
       log: appLog,
       browser: hiddenBrowser,
     );
+    final loginNotifier = LoginNotifier(db: db, sessions: sessions, keepAlive: alive);
     final updater = LibraryUpdater(
       db: db,
       refresh: novels.refreshAndCount,
       log: appLog,
       isOnline: () => networkStatus.online,
-      prepareSource: (id) async => renewer.renewIfNeeded(id),
+      // The app's own check: a login that can't be renewed is a notification, once.
+      prepareSource: (id) async {
+        if (await renewer.renewIfNeeded(id) == Renewal.failed) await loginNotifier.expired(id);
+      },
     );
+    // Reading or refreshing a novel by hand: renew a login that ran out first (a bit less patiently), say nothing here.
+    novels.prepareSource = (id) async => await renewer.renewIfNeeded(id, timeout: const Duration(seconds: 12)) == Renewal.renewed;
     // Automatic download follows "new chapters found", whoever found them: a
     // library update, a manual refresh or a refresh on open. Novels you've
     // started only.
@@ -209,7 +219,7 @@ class AppServices {
       });
     }
     appLog.info(LogSource.app, 'Started');
-    return AppServices._(db, host, sources, local, localSource, images, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, updater, activity, alive, storage, blockedNotes, networkStatus);
+    return AppServices._(db, host, sources, local, localSource, images, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, updater, activity, alive, storage, blockedNotes, networkStatus, renewer);
   }
 
   Future<void> dispose() async {

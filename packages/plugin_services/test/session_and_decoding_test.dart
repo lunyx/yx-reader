@@ -61,6 +61,27 @@ void main() {
       expect(await sessions.needsRenewal('opaque'), isFalse, reason: 'no expiry to judge');
     });
 
+    test('the login status: none, good until a date, or run out; and the store says when it changes', () async {
+      const site = 'https://www.wuxiaworld.com/';
+      final api = Uri.parse('https://api2.wuxiaworld.com/x');
+      expect(await sessions.statusOf('ww'), const LoginStatus(LoginState.none));
+      final changed = <String>[];
+      sessions.changes.listen(changed.add);
+      final good = now.add(const Duration(days: 20));
+      await sessions.capture(pluginId: 'ww', siteUrl: site, requestUrl: api, header: 'Authorization', value: jwt(good.millisecondsSinceEpoch ~/ 1000));
+      final status = await sessions.statusOf('ww');
+      expect(status.state, LoginState.active);
+      expect(status.until, DateTime.fromMillisecondsSinceEpoch(good.millisecondsSinceEpoch ~/ 1000 * 1000, isUtc: true));
+      now = now.add(const Duration(days: 21));
+      expect((await sessions.statusOf('ww')).expired, isTrue);
+      await sessions.capture(pluginId: 'other', siteUrl: site, requestUrl: api, header: 'X-Csrf-Token', value: 'opaque');
+      expect(await sessions.statusOf('other'), const LoginStatus(LoginState.active), reason: 'no expiry to judge: counts as logged in');
+      await sessions.clear('ww');
+      expect((await sessions.statusOf('ww')).state, LoginState.none);
+      await Future<void>.delayed(Duration.zero);
+      expect(changed, ['ww', 'other', 'ww']);
+    });
+
     test('JWT expiry parsing', () {
       expect(SessionStore.jwtExpiry(jwt(1800000000)), DateTime.fromMillisecondsSinceEpoch(1800000000000, isUtc: true));
       expect(SessionStore.jwtExpiry('Bearer opaque-token'), isNull);
