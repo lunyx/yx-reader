@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A novel's categories in its header: a label icon and the names, at most two
 /// lines. When they don't all fit, it shows as many as fit and "+N" for the

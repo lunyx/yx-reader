@@ -19,6 +19,7 @@ Proposed; confirm with the user. Several of these depend on [open decisions](ope
 
 - Start with a plugin-host spike as a standalone package with its own tests before building UI.
 - Test or sample apps built to evaluate something (a spike) are temporary: the findings go in the docs, and the app is removed from the repository once the decision is made (user, Nov 17 2026). It stays in git history; say which commit has it.
+- UI code imports `package:material_ui/material_ui.dart`, not `package:flutter/material.dart` (deprecated from Flutter 3.50; go_router 18 and Riverpod already use `material_ui`, and go_router only animates pages when it finds `material_ui`'s `MaterialApp`). The app has **no page transitions**, on purpose and as it always behaved: `noPageTransitions` in `app/lib/core/page_transitions.dart`, set in the theme. Turning them on is a one-line change there, but screens then stay in the tree for 450 ms, so tests that wait for a screen to leave need longer waits (user, Nov 21 2026).
 - Only `JsfEngine` imports jsf; everything else uses the `JsEngine` interface (see [plugin host](architecture/plugin-host.md)).
 - If drift is chosen, all DB access goes through drift DAOs; no raw SQL in UI code.
 - Write integration tests for the plugin compatibility suite and unit tests for sync conflict resolution.

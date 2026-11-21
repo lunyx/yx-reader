@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/app_events_listener.dart';
+import 'core/page_transitions.dart';
 import 'router.dart';
 import 'settings/app_settings.dart';
 
@@ -14,8 +15,8 @@ class YxReaderApp extends ConsumerWidget {
     const seed = Colors.indigo;
     // Snack bars can always be closed (and time out even with an action button).
     const snackBars = SnackBarThemeData(showCloseIcon: true);
-    final light = ThemeData(colorSchemeSeed: seed, useMaterial3: true, snackBarTheme: snackBars);
-    final dark = ThemeData(colorSchemeSeed: seed, useMaterial3: true, brightness: Brightness.dark, snackBarTheme: snackBars);
+    final light = ThemeData(colorSchemeSeed: seed, useMaterial3: true, snackBarTheme: snackBars, pageTransitionsTheme: noPageTransitions);
+    final dark = ThemeData(colorSchemeSeed: seed, useMaterial3: true, brightness: Brightness.dark, snackBarTheme: snackBars, pageTransitionsTheme: noPageTransitions);
     final amoled = dark.copyWith(
       scaffoldBackgroundColor: Colors.black,
       colorScheme: dark.colorScheme.copyWith(surface: Colors.black),
