@@ -1,8 +1,20 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Release signing with the app's own key, which stays out of the repository (docs/guides/phone-testing.md).
+// From android/key.properties (gitignored) or YX_SIGNING_* environment variables (CI, cloud sessions).
+// Without either, release builds use this machine's debug key, and can't update an install signed with the app's key.
+val signingProps = Properties().apply {
+    val f = rootProject.file("key.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun signingValue(key: String, env: String): String? = signingProps.getProperty(key) ?: System.getenv(env)
+val releaseStoreFile = signingValue("storeFile", "YX_SIGNING_STORE_FILE")
 
 android {
     namespace = "net.lunyx.yxreader"
@@ -29,11 +41,25 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = signingValue("storePassword", "YX_SIGNING_STORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "YX_SIGNING_KEY_ALIAS")
+                keyPassword = signingValue("keyPassword", "YX_SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseStoreFile != null) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn("No release signing key (android/key.properties or YX_SIGNING_STORE_FILE): signing with this machine's debug key. The APK can't update an install signed with the app's key.")
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

@@ -27,7 +27,18 @@ The phone picks a new port each time Wireless debugging is turned on or the phon
 
 ## Signing: why an install can be refused
 
-Android only updates an app with an APK signed by the same key. Release builds are currently signed with the debug key (Flutter's template default), and every machine generates its own (`~/.android/debug.keystore`). So a build from one machine can't update the app installed from another: adb says `INSTALL_FAILED_UPDATE_INCOMPATIBLE: ... signatures do not match`, and the phone says "App not installed". The only way past it without the original key is uninstalling, which deletes the app's data (library, reading positions, logins). A shared, private release key is being considered; until then, build phone APKs on the machine whose key the installed app has.
+Android only updates an app with an APK signed by the same key. Otherwise adb says `INSTALL_FAILED_UPDATE_INCOMPATIBLE: ... signatures do not match` and the phone says "App not installed"; the only way past it without the key is uninstalling, which deletes the app's data (library, reading positions, logins).
+
+Release builds are signed with the app's own key when one is configured, and with the machine's debug key otherwise (Gradle prints a warning). Every machine generates its own debug key, so a build without the app's key can't update the installed app. To configure it, put the keystore outside the repository and create `app/android/key.properties` (gitignored):
+
+```properties
+storeFile=C:/Users/you/.android/yx-reader-release.keystore
+storePassword=...
+keyAlias=...
+keyPassword=...
+```
+
+Or set `YX_SIGNING_STORE_FILE`, `YX_SIGNING_STORE_PASSWORD`, `YX_SIGNING_KEY_ALIAS` and `YX_SIGNING_KEY_PASSWORD` (CI, cloud sessions). Never commit the keystore or its passwords: anyone holding it can sign an update that replaces the app and reads its data. Keep a backup; losing it means the next install needs an uninstall. Check which key an APK has with `apksigner verify --print-certs <apk>` (Android SDK build-tools).
 
 ## Troubleshooting
 

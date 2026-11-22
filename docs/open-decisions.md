@@ -17,6 +17,8 @@ Ask the user before committing to any open item, and record the outcome under **
 - **No bundled plugin repository** (user, Nov 10 2026). The app ships no repository URL and adds none on first start. Users add the repositories they want (Browse > Repositories). Adding one checks that the address serves a plugin list, and the dialog notes that plugins run code from the repository. Existing installs keep what they have. This keeps the app itself free of any particular content source.
 - **Logged-in sources: session mirroring** (user, Nov 18 2026), not per-plugin fixes. The in-app browser records the auth header a site's own code sends, and plugin requests to that site replay it. A login that has run out is renewed in a hidden browser as part of library updates. See [priority plugins](priority-plugins.md#proposal-session-mirroring).
 
+- **Release signing key: the key the installed app already has** (user, Nov 22 2026). The first builds came from a cloud session and were signed with its generated debug key; that key (certificate SHA-256 `21:5C:1A:B8:…:A9:1A:F6:29`) is now the app's release key, so installs update in place and keep their data. It stays private, outside the repository, with a backup kept by the user; builds read it from `android/key.properties` or `YX_SIGNING_*` variables and fall back to the debug key without it. See [phone testing](guides/phone-testing.md#signing-why-an-install-can-be-refused). Moving to a key with a non-default password can be done later with Android's key rotation (needs this key), not an uninstall.
+
 ## Open
 
 ### Technology
