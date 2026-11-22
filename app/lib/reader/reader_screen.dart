@@ -622,6 +622,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   Future<void> _page(int direction) async {
     final vp = _viewportRect();
     if (vp == null || !_scroll.hasClients) return;
+    // Nothing above the very start, or below the very end with nothing covered: the turn does
+    // nothing. (At the end with text covered, turning forward is what uncovers it.)
+    final position = _scroll.position;
+    if (direction < 0 ? position.pixels <= position.minScrollExtent + 0.5 : position.pixels >= position.maxScrollExtent - 0.5 && _pageEnd == null) return;
     double newTop;
     double? previousPageStart; // global, before scrolling (backward only)
     if (direction > 0) {

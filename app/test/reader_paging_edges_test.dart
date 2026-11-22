@@ -5,7 +5,9 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
@@ -180,6 +182,64 @@ void main() {
       await settle(tester, 6);
     }
     expect(problems, isEmpty);
+    await tearDown(tester);
+  });
+
+  testWidgets('turning back at the very start of the first chapter leaves the page as it is (tap, wheel, Page Up)', (tester) async {
+    await setUp(tester);
+    addTearDown(tester.view.reset);
+    await open(tester, '/c/0', const Size(1080, 1937));
+    // Where the first paragraph sits (the screen's top is the chapter title's margin, not a line).
+    double? firstParagraph() {
+      for (final p in tester.renderObjectList<RenderParagraph>(find.descendant(of: find.byType(CustomScrollView), matching: find.byType(RichText)))) {
+        if (p.attached && p.hasSize && p.text.toPlainText().startsWith('Ch1-p0 ')) return p.localToGlobal(Offset.zero).dy;
+      }
+      return null;
+    }
+
+    final start = firstParagraph();
+    expect(start, isNotNull);
+    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+    final cover = find.byKey(const ValueKey('page-end-cover'));
+    Future<void> check(String how) async {
+      expect(cover, findsNothing, reason: '$how at the start covered the page (nothing to go back to)');
+      expect(firstParagraph(), start, reason: '$how at the start moved the text');
+    }
+
+    await tap(tester, 0.1);
+    await check('a back tap');
+    await tester.sendEventToBinding(PointerScrollEvent(position: Offset(screen.width / 2, screen.height / 2), scrollDelta: const Offset(0, -120)));
+    await settle(tester, 8);
+    await check('the wheel');
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+    await settle(tester, 8);
+    await check('Page Up');
+    await tearDown(tester);
+  });
+
+  testWidgets('paging forward to the very end shows the last lines, and a further turn changes nothing', (tester) async {
+    await setUp(tester);
+    addTearDown(tester.view.reset);
+    await open(tester, '/c/5', const Size(1080, 1937));
+    final cover = find.byKey(const ValueKey('page-end-cover'));
+    // The last paragraph's bottom must end up above the cover (or the screen's bottom).
+    bool lastVisible() {
+      final vp = tester.getRect(find.byType(CustomScrollView));
+      final end = cover.evaluate().isEmpty ? vp.bottom : tester.getRect(cover).top;
+      for (final p in tester.renderObjectList<RenderParagraph>(find.descendant(of: find.byType(CustomScrollView), matching: find.byType(RichText)))) {
+        if (!p.attached || !p.hasSize || !p.text.toPlainText().startsWith('Ch6-p13 ')) continue;
+        final top = p.localToGlobal(Offset.zero).dy;
+        return top >= vp.top - 0.5 && top + p.size.height <= end + 0.5;
+      }
+      return false;
+    }
+
+    for (var i = 0; i < 12 && !lastVisible(); i++) {
+      await tap(tester, 0.9);
+    }
+    expect(lastVisible(), isTrue, reason: 'paging forward never uncovered the end of the last chapter');
+    await tap(tester, 0.9);
+    expect(lastVisible(), isTrue, reason: 'a turn past the end hid the last lines');
     await tearDown(tester);
   });
 }
