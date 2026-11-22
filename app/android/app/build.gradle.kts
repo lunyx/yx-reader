@@ -16,6 +16,10 @@ val signingProps = Properties().apply {
 fun signingValue(key: String, env: String): String? = signingProps.getProperty(key) ?: System.getenv(env)
 val releaseStoreFile = signingValue("storeFile", "YX_SIGNING_STORE_FILE")
 
+// A test build (YX_DEV_BUILD=1 at build time) installs next to the stable app instead of replacing it:
+// its own application ID, name and data. See docs/guides/phone-testing.md.
+val devBuild = System.getenv("YX_DEV_BUILD") == "1"
+
 android {
     namespace = "net.lunyx.yxreader"
     compileSdk = flutter.compileSdkVersion
@@ -39,6 +43,8 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        if (devBuild) applicationIdSuffix = ".dev"
+        manifestPlaceholders["appLabel"] = if (devBuild) "yx reader dev" else "yx reader"
     }
 
     signingConfigs {

@@ -25,6 +25,17 @@ Build the APK first as described in [working conventions](../conventions.md) (ar
 
 The phone picks a new port each time Wireless debugging is turned on or the phone restarts, which is why the tool looks it up instead of using a saved address. It asks the network for phones advertising wireless debugging (mDNS) and reads the port from the answer.
 
+## Test builds next to the stable app
+
+A build made with `YX_DEV_BUILD=1` in the environment installs **alongside** the stable app instead of replacing it: application ID `net.lunyx.yxreader.dev`, name "yx reader dev", its own data (add a repository and open a novel there once). Normal builds, CI and other machines are unaffected.
+
+```
+YX_DEV_BUILD=1 flutter build apk --release --split-per-abi --target-platform android-arm64
+dart run tool/phone.dart install
+```
+
+(PowerShell: `$env:YX_DEV_BUILD=1` first.) It is signed with the same key, so the signing rules below apply to it too.
+
 ## Signing: why an install can be refused
 
 Android only updates an app with an APK signed by the same key. Otherwise adb says `INSTALL_FAILED_UPDATE_INCOMPATIBLE: ... signatures do not match` and the phone says "App not installed"; the only way past it without the key is uninstalling, which deletes the app's data (library, reading positions, logins).
