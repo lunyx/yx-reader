@@ -75,7 +75,7 @@ class ReaderSettings {
   /// Images in chapters: shown, a tap-to-show link, or hidden. For every source, local books included.
   final ImageMode imageMode;
 
-  /// Keys, buttons and the mouse wheel turn pages (see [shortcutGroups]) while
+  /// Keys and buttons turn pages (see [shortcutGroups]) while
   /// reading without the controls shown. One switch for all of them.
   final bool shortcuts;
 

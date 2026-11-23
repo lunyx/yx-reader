@@ -105,7 +105,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   /// The source's saved login has run out: a locked chapter is only a preview, and says why.
   var _loginExpired = false;
   var _volumeTaken = false;
-  DateTime _lastWheel = DateTime(0);
 
   // Kept, not read through ref each time: preloads and saves can finish
   // after the screen is closed (e.g. "next chapter" replaces it), when ref
@@ -145,7 +144,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     super.dispose();
   }
 
-  /// Keys, mouse buttons, the wheel and the volume buttons turn pages only when
+  /// Keys, mouse buttons and the volume buttons turn pages only when
   /// the reader is fully focused: no controls, no search, nothing on top of it.
   bool get _navActive => mounted && _novel != null && !_chrome && _query == null && (ModalRoute.of(context)?.isCurrent ?? true);
 
@@ -188,19 +187,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     } else if ((e.buttons & kForwardMouseButton) != 0) {
       _page(1);
     }
-  }
-
-  /// A mouse wheel notch is a page turn. This listens from a transparent layer
-  /// over the text, which is hit before the scroll view, so it registers first and
-  /// the scroll view's own wheel scrolling is left out.
-  void _onWheel(PointerSignalEvent e) {
-    if (e is! PointerScrollEvent || e.kind != PointerDeviceKind.mouse || !_navActive || !_settings.shortcuts || e.scrollDelta.dy == 0) return;
-    GestureBinding.instance.pointerSignalResolver.register(e, (_) {
-      final now = DateTime.now();
-      if (_paging || now.difference(_lastWheel) < const Duration(milliseconds: 250)) return; // a spinning wheel is one turn
-      _lastWheel = now;
-      _page(e.scrollDelta.dy > 0 ? 1 : -1);
-    });
   }
 
   @override
@@ -913,6 +899,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       _onTts();
       return;
     }
+    _services.log.debug(LogSource.reader,
+        'TTS: reader opened at ${_chapters[_start].chapter.path}, block $_startBlock at $_startInBlock (TTS was in ${spot == null ? 'nothing yet' : _chapters[spot.chapter].chapter.path}); reading moves there');
     final tts = await loadTtsSettings(_services);
     final script = await _ttsScript(tts, chapter: _start, block: _startBlock, inBlock: _startInBlock);
     if (!mounted) return;
@@ -1367,8 +1355,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                       bottom: 0,
                       child: IgnorePointer(child: ColoredBox(color: theme.background)),
                     ),
-                  // Sees the mouse wheel before the scroll view does (see _onWheel); lets taps and drags through.
-                  Positioned.fill(child: Listener(behavior: HitTestBehavior.translucent, onPointerSignal: _onWheel)),
                   ]),
                 ),
               ),

@@ -163,30 +163,19 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('a mouse wheel notch turns one page (a spinning wheel one turn); with the controls showing it scrolls as usual', (tester) async {
+  testWidgets('the mouse wheel scrolls by lines, not pages', (tester) async {
     await open(tester);
     final mouse = TestPointer(1, PointerDeviceKind.mouse);
-    final spot = tester.getCenter(find.byType(CustomScrollView));
-    await tester.sendEventToBinding(mouse.hover(spot));
+    await tester.sendEventToBinding(mouse.hover(tester.getCenter(find.byType(CustomScrollView))));
     await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120)));
-    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120))); // the same spin
     await settle(tester, 4);
-    final page = offset(tester);
-    expect(page, greaterThan(500), reason: 'about a screen, not 120 pixels');
-    expect(page, lessThan(1000), reason: 'one page, not two');
-    expect(find.byKey(const ValueKey('page-end-cover')), findsOneWidget, reason: 'it is a page turn');
-
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300))); // a new notch, not the same spin
+    final down = offset(tester);
+    expect(down, greaterThan(0), reason: 'it scrolls');
+    expect(down, lessThan(300), reason: 'by the notch, not a page');
+    expect(find.byKey(const ValueKey('page-end-cover')), findsNothing, reason: 'not a page turn');
     await tester.sendEventToBinding(mouse.scroll(const Offset(0, -120)));
     await settle(tester, 4);
-    expect(offset(tester), lessThan(page - 300), reason: 'the other way back');
-
-    await toggleControls(tester);
-    final before = offset(tester);
-    await tester.sendEventToBinding(mouse.hover(spot));
-    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120)));
-    await settle(tester, 4);
-    expect(offset(tester) - before, lessThan(300), reason: 'plain scrolling with the controls showing');
+    expect(offset(tester), lessThan(down), reason: 'and back up');
     await close(tester);
   });
 
@@ -266,7 +255,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Mouse'), findsOneWidget);
     expect(find.text('Volume buttons'), findsNothing, reason: 'not relevant on a computer');
-    expect(find.textContaining('Wheel down'), findsOneWidget);
+    expect(find.text('Forward button'), findsOneWidget);
+    expect(find.textContaining('Wheel'), findsNothing, reason: 'the wheel scrolls; it is not a shortcut');
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
 

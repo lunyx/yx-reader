@@ -217,7 +217,7 @@ List<ShortcutGroup> shortcutGroups(TargetPlatform platform) {
       ],
     ),
     if (computer)
-      (input: 'Mouse', rows: [('Wheel down, forward button', 'Next page'), ('Wheel up, back button', 'Previous page')]),
+      (input: 'Mouse', rows: [('Forward button', 'Next page'), ('Back button', 'Previous page')]),
   ];
 }
 
