@@ -143,11 +143,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   /// the reader is fully focused: no controls, no search, nothing on top of it.
   bool get _navActive => mounted && _novel != null && !_chrome && _query == null && (ModalRoute.of(context)?.isCurrent ?? true);
 
-  /// Takes the volume buttons (or gives them back) and keeps the keyboard focus here.
+  /// Takes the volume buttons (or gives them back) and keeps the keyboard focus here. While TTS
+  /// reads this novel (paused too), they stay volume buttons: listening, volume matters more.
   void _syncNav(ReaderSettings settings) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final volume = _navActive && settings.shortcuts;
+      final volume = _navActive && settings.shortcuts && !_reading;
       if (volume != _volumeTaken) {
         _volumeTaken = volume;
         unawaited(VolumeKeys.instance.setActive(volume));

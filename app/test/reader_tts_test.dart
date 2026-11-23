@@ -12,6 +12,7 @@ import 'package:yx_reader/tts/pronunciations.dart';
 import 'dart:async';
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:yx_reader/tts/media_controls.dart';
 import 'package:yx_reader/tts/speech_engine.dart';
 import 'package:yx_reader/tts/tts_controller.dart';
@@ -224,6 +225,24 @@ void main() {
     expect(systemArtwork(r'C:\covers\c.jpg'), r'C:\covers\c.jpg');
     expect(systemArtwork('covers/c.jpg'), isNull);
     expect(systemArtwork(null), isNull);
+  });
+
+  testWidgets('while TTS reads, the volume buttons stay volume buttons; after it stops they turn pages again', (tester) async {
+    final taken = <bool>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('yx_reader/volume_keys'), (call) async {
+      if (call.method == 'setActive') taken.add(call.arguments as bool);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('yx_reader/volume_keys'), null));
+    final engine = await start(tester, continueChapters: false, hold: true);
+    expect(find.byTooltip('Stop TTS'), findsNothing, reason: 'controls hidden: the reader is focused');
+    expect(taken.lastOrNull, isNot(true), reason: 'not taken while TTS reads');
+    final tts = ProviderScope.containerOf(tester.element(find.byType(ReaderScreen))).read(ttsControllerProvider);
+    await tester.runAsync(tts.stop);
+    await settle(tester, 5);
+    expect(taken.last, isTrue, reason: 'page turns again once TTS is off');
+    engine.gate.complete();
+    await finish(tester);
   });
 
   testWidgets('scrolling by hand moves reading to the new top a moment after it stops, and TTS stays on', (tester) async {
