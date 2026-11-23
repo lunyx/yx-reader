@@ -156,12 +156,152 @@ class TtsTuning {
 }
 
 /// Fetched audio for a request: the file, when each of its sentences and words starts, and its size.
-typedef _Audio = ({File file, List<({TtsProgress at, Duration time})> marks, int bytes});
+typedef _Audio = ({File file, List<AudioMark> marks, int bytes});
+
+/// A sentence's or word's start in audio: where in the reading, and when.
+typedef AudioMark = ({TtsProgress at, Duration time});
+
+/// Audio kept from an earlier reading: which reading ([run]), what it says ([pieces], in that
+/// reading's paragraph numbers) and when each sentence and word starts in it.
+typedef KeptAudio = ({int run, List<ChunkPiece> pieces, List<AudioMark> marks});
+
+/// Kept audio to play in a new reading: [kept] (an index into the kept list) from [start], its
+/// pieces and marks in the new reading's terms ([pieces], [map]); and the paragraph from which
+/// the rest must be fetched ([next]).
+typedef ReusePlan = ({List<({int kept, Duration start, List<ChunkPiece> pieces, TtsProgress Function(TtsProgress) map})> parts, int next});
+
+bool _sameSentences(List<String> a, List<String> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
+/// Which [kept] audio can be played for a reading of [paragraph]s from [from], instead of
+/// fetching it again; null when none.
+///
+/// The reading's first sentence must be found in kept audio: the same sentence, or its end from
+/// a word on (resuming after a pause), followed by the same sentences. From there kept parts of
+/// that same earlier reading are followed while every sentence matches what this reading says
+/// (so another novel, another respelling or changed text never plays). The plan stops at a
+/// paragraph's end, where fetching takes over.
+Future<ReusePlan?> planReuse(List<KeptAudio> kept, Future<List<String>?> Function(int index) paragraph, int from) async {
+  final first = await paragraph(from);
+  if (first == null || first.isEmpty) return null;
+  for (var k = kept.length - 1; k >= 0; k--) {
+    final pieces = kept[k].pieces;
+    for (var pi = 0; pi < pieces.length; pi++) {
+      final piece = pieces[pi];
+      for (var s = 0; s < piece.sentences.length; s++) {
+        final said = piece.sentences[s];
+        if (!said.endsWith(first[0])) continue;
+        final rest = piece.sentences.sublist(s + 1);
+        if (rest.length > first.length - 1 || !_sameSentences(rest, first.sublist(1, 1 + rest.length))) continue;
+        final p0 = piece.paragraph, s0 = piece.firstSentence + s;
+        final w0 = wordsBefore(said, said.length - first[0].length);
+        TtsProgress map(TtsProgress old) => old.paragraph == p0
+            ? (paragraph: from, sentence: old.sentence - s0, word: old.sentence == s0 ? math.max(0, old.word - w0) : old.word)
+            : (paragraph: from + old.paragraph - p0, sentence: old.sentence, word: old.word);
+        // Start at the latest mark at or before the word reading starts at.
+        Duration? start;
+        for (final m in kept[k].marks) {
+          if (m.at.paragraph == p0 && m.at.sentence == s0 && m.at.word <= w0) start = m.time;
+        }
+        if (start == null) continue;
+        // The matched piece, in the new reading's terms (checked above).
+        final matched = first.sublist(0, rest.length + 1);
+        final firstMapped = (paragraph: from, firstSentence: 0, sentences: matched);
+        // A sentence's end can occur in other places too ("…one."): if this one doesn't lead
+        // anywhere usable, look further.
+        final plan = await _follow(kept, paragraph, k, pi, start, map, firstMapped, endsParagraph: matched.length == first.length);
+        if (plan != null) return plan;
+      }
+    }
+  }
+  return null;
+}
+
+/// From the matched piece ([fromPiece] of kept part [k], already checked: [firstMapped]), the
+/// kept parts that follow in the same earlier reading while every sentence matches.
+Future<ReusePlan?> _follow(List<KeptAudio> kept, Future<List<String>?> Function(int) paragraph, int k, int fromPiece, Duration start,
+    TtsProgress Function(TtsProgress) map, ChunkPiece firstMapped,
+    {required bool endsParagraph}) async {
+  final parts = <({int kept, Duration start, List<ChunkPiece> pieces, TtsProgress Function(TtsProgress) map})>[];
+  var usable = 0, next = -1; // parts that end at a paragraph's end, and where fetching resumes after them
+  var index = k, firstPiece = fromPiece, partStart = start;
+  var ends = endsParagraph;
+  while (true) {
+    final part = kept[index];
+    final mapped = <ChunkPiece>[];
+    var ok = true, lastNew = -1;
+    for (var i = firstPiece; i < part.pieces.length; i++) {
+      if (index == k && i == fromPiece) {
+        mapped.add(firstMapped);
+        lastNew = firstMapped.paragraph;
+        ends = endsParagraph;
+        continue;
+      }
+      final piece = part.pieces[i];
+      final at = map((paragraph: piece.paragraph, sentence: piece.firstSentence, word: 0));
+      final sentences = await paragraph(at.paragraph);
+      final end = at.sentence + piece.sentences.length;
+      if (sentences == null || at.sentence < 0 || end > sentences.length || !_sameSentences(piece.sentences, sentences.sublist(at.sentence, end))) {
+        ok = false;
+        break;
+      }
+      mapped.add((paragraph: at.paragraph, firstSentence: at.sentence, sentences: piece.sentences));
+      lastNew = at.paragraph;
+      ends = end == sentences.length;
+    }
+    if (!ok || mapped.isEmpty) break;
+    final endsParagraph0 = ends;
+    parts.add((kept: index, start: partStart, pieces: mapped, map: map));
+    if (endsParagraph0) {
+      usable = parts.length;
+      next = lastNew + 1;
+    }
+    // The part that came next in the same earlier reading.
+    final last = part.pieces.last;
+    final end = last.firstSentence + last.sentences.length;
+    final following = [
+      for (var j = 0; j < kept.length; j++)
+        if (kept[j].run == part.run && kept[j].pieces.isNotEmpty)
+          if ((kept[j].pieces.first.paragraph == last.paragraph && kept[j].pieces.first.firstSentence == end) ||
+              (endsParagraph0 && kept[j].pieces.first.paragraph == last.paragraph + 1 && kept[j].pieces.first.firstSentence == 0))
+            j,
+    ];
+    if (following.isEmpty) break;
+    index = following.first;
+    firstPiece = 0;
+    partStart = Duration.zero;
+  }
+  if (usable == 0) return null;
+  return (parts: parts.sublist(0, usable), next: next);
+}
+
+/// Audio kept after it played (for [TtsTuning.keepPlayed]) or left unplayed when reading moved
+/// elsewhere, so going back, skipping or resuming can play it again without a request.
+class _Kept {
+  _Kept(this.run, this.pieces, this.audio);
+  final int run;
+  final List<ChunkPiece> pieces;
+  final _Audio audio;
+
+  /// When it last finished playing; null if it hasn't been played.
+  DateTime? played;
+
+  KeptAudio get plan => (run: run, pieces: pieces, marks: audio.marks);
+}
 
 /// A request's worth of text ([ChunkPiece]s) and its audio once fetched.
 class _Part {
-  _Part(this.pieces);
+  _Part(this.pieces, {this.kept, this.start = Duration.zero});
   final List<ChunkPiece> pieces;
+
+  /// Kept audio this part plays again (no request), from [start].
+  final _Kept? kept;
+  final Duration start;
   int get first => pieces.first.paragraph;
   int get last => pieces.last.paragraph;
   String get text => chunkText(pieces);
@@ -241,7 +381,21 @@ class EdgeSpeechEngine implements SpeechEngine {
       return bytes / _bytesPerSecond;
     }
 
-    final chunker = RequestChunker(script.paragraph, max: tuning.maxRequestChars, from: from);
+    // Audio kept from earlier readings that says the same: played again, and fetching starts after it.
+    final plan = await planReuse([for (final k in _kept) k.plan], script.paragraph, from);
+    if (run != _run) return;
+    for (final p in plan?.parts ?? const <Never>[]) {
+      final kept = _kept[p.kept];
+      final marks = [
+        for (final m in kept.audio.marks)
+          if (m.time >= p.start) (at: p.map(m.at), time: m.time),
+      ].where((m) => m.at.paragraph >= from && m.at.sentence >= 0 && m.at.word >= 0).toList();
+      final part = _Part(p.pieces, kept: kept, start: p.start)..bytes = kept.audio.bytes;
+      part.ready.complete((file: kept.audio.file, marks: marks, bytes: kept.audio.bytes));
+      parts.add(part);
+    }
+    if (plan != null) log?.call(LogLevel.debug, 'TTS (Edge): playing ${plan.parts.length} kept part(s) again; fetching from paragraph ${plan.next + 1}');
+    final chunker = RequestChunker(script.paragraph, max: tuning.maxRequestChars, from: plan?.next ?? from);
 
     // The fetcher: one request at a time, staying bufferAhead ahead, retrying with a growing wait.
     unawaited(() async {
@@ -261,11 +415,13 @@ class EdgeSpeechEngine implements SpeechEngine {
             grew.add(null);
             return;
           }
-          parts.add(_Part(pieces));
+          final part = _Part(pieces);
+          _partRun[part] = run;
+          parts.add(part);
           grew.add(null);
         }
         final part = parts[index];
-        if (part.passed) {
+        if (part.passed || part.kept != null) {
           index++;
           continue;
         }
@@ -319,16 +475,18 @@ class EdgeSpeechEngine implements SpeechEngine {
           }
           continue;
         }
-        yield* _play(audio, run);
+        yield* _play(audio, run, start: part.start);
         part.bytes = 0;
-        unawaited(_delete(audio.file));
+        _keep(part, audio, played: true);
       }
     } finally {
       if (run == _run) _run++; // ends the fetcher
       await grew.close();
       // Audio fetched and not played (stopped, or the screen closed): nothing will use it.
+      // Audio fetched and not played (stopped, or reading moved): kept, in case reading comes back.
       for (var i = turn; i < parts.length; i++) {
-        if (parts[i].ready.isCompleted) unawaited(parts[i].ready.future.then((a) => _delete(a.file)));
+        final part = parts[i];
+        if (part.ready.isCompleted && part.kept == null && !part.passed) unawaited(part.ready.future.then((a) => _keep(part, a, played: false)));
       }
     }
   }
@@ -372,8 +530,40 @@ class EdgeSpeechEngine implements SpeechEngine {
     return head.runes.map((r) => r >= 0x20 && r < 0x7F ? String.fromCharCode(r) : '<U+${r.toRadixString(16).toUpperCase().padLeft(4, '0')}>').join();
   }
 
-  /// Plays [audio], giving each sentence and word as the player reaches it.
-  Stream<TtsProgress> _play(_Audio audio, int run) {
+  final _kept = <_Kept>[];
+
+  /// Keeps [part]'s audio for reuse (fetched in run [_run]'s reading), and drops what is beyond
+  /// the limits: played audio beyond [TtsTuning.keepPlayed], the oldest unplayed audio beyond
+  /// [TtsTuning.bufferAhead].
+  void _keep(_Part part, _Audio audio, {required bool played}) {
+    final kept = part.kept ?? _Kept(_partRun[part] ?? _run, part.pieces, audio);
+    if (part.kept == null) _kept.add(kept);
+    if (played) kept.played = DateTime.now();
+    var playedBytes = 0, unplayedBytes = 0;
+    final drop = <_Kept>[];
+    for (final k in [..._kept]..sort((a, b) => (b.played ?? DateTime(0)).compareTo(a.played ?? DateTime(0)))) {
+      if (k.played != null) {
+        playedBytes += k.audio.bytes;
+        if (playedBytes > tuning.keepPlayed.inSeconds * _bytesPerSecond) drop.add(k);
+      }
+    }
+    for (final k in _kept.reversed) {
+      if (k.played == null) {
+        unplayedBytes += k.audio.bytes;
+        if (unplayedBytes > tuning.bufferAhead.inSeconds * _bytesPerSecond) drop.add(k);
+      }
+    }
+    for (final k in drop) {
+      _kept.remove(k);
+      unawaited(_delete(k.audio.file));
+    }
+  }
+
+  /// Which reading each fetched part belongs to (kept audio is only followed within one reading).
+  final _partRun = Expando<int>();
+
+  /// Plays [audio] from [start], giving each sentence and word as the player reaches it.
+  Stream<TtsProgress> _play(_Audio audio, int run, {Duration start = Duration.zero}) {
     final out = StreamController<TtsProgress>();
     var next = 0;
     void reach(Duration position) {
@@ -390,10 +580,10 @@ class EdgeSpeechEngine implements SpeechEngine {
         if (!done.isCompleted) done.complete();
       }),
     ];
-    reach(Duration.zero);
+    reach(start);
     () async {
       try {
-        await _player.play(DeviceFileSource(audio.file.path));
+        await _player.play(DeviceFileSource(audio.file.path), position: start > Duration.zero ? start : null);
         await done.future;
       } finally {
         for (final s in subs) {
@@ -418,6 +608,10 @@ class EdgeSpeechEngine implements SpeechEngine {
   @override
   Future<void> dispose() async {
     await stop();
+    for (final k in _kept) {
+      unawaited(_delete(k.audio.file));
+    }
+    _kept.clear();
     await _player.dispose();
     await _edge.dispose();
   }

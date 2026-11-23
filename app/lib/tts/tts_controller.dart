@@ -189,7 +189,6 @@ class TtsController extends ChangeNotifier {
 
   SpeechEngine? _engine;
   NovelTtsScript? _script;
-  TtsSettings _settings = const TtsSettings();
   var _run = 0;
 
   /// The novel being read, while TTS is on.
@@ -213,7 +212,6 @@ class TtsController extends ChangeNotifier {
   /// Starts reading [script] at paragraph [from] (stopping anything already being read).
   Future<void> start(NovelTtsScript script, TtsSettings settings, {required int from}) async {
     await _stopReading();
-    _settings = settings;
     final previous = _script;
     _script = script;
     script.session.retain(); // before letting go of the previous one: a jump keeps the same session
@@ -298,11 +296,26 @@ class TtsController extends ChangeNotifier {
   /// Moves reading to where [script] starts (the reader was navigated: the first word on screen
   /// now), with the same settings. Returns whether TTS is still on.
   Future<bool> jumpTo(NovelTtsScript script) async {
-    if (_engine == null) return false;
+    final engine = _engine;
+    if (engine == null) return false;
     // Retire the current reading loop first: stopping the engine ends it, and a loop that ends
     // on its own means "nothing left to read", which would turn TTS off.
     _run++;
-    await start(script, _settings, from: 0);
+    // The same engine goes on: the audio it kept (played a moment ago, or fetched ahead) can be
+    // played again where the new reading says the same.
+    await engine.stop();
+    if (_engine != engine) return false; // stopped meanwhile
+    final previous = _script;
+    _script = script;
+    script.session.retain();
+    previous?.session.release();
+    spot = null;
+    _heard = null;
+    _paused = false;
+    notifyListeners();
+    _showChapter(script.startChapter);
+    unawaited(_controls.setPlaying(true));
+    _speak(0);
     return true;
   }
 
