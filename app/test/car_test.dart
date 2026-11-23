@@ -181,9 +181,11 @@ void main() {
     expect([for (final e in recent) (e.title, e.subtitle, e.playable)], [('N', 'Chapter 1', true)]);
 
     final novels = await library.children(CarItem.libraryId);
-    expect([for (final e in novels) (e.id, e.browsable, e.playable)], [(CarItem.novelId(novelId), true, true)]);
-    final groups = await library.children(novels.single.id);
-    expect([for (final e in groups) e.title], ['Chapters 1–100', 'Chapters 101–200', 'Chapters 201–250']);
+    expect([for (final e in novels) (e.browsable, e.playable)], [(true, false)], reason: 'a folder only: tapping it must open it, not play it');
+    final inNovel = await library.children(novels.single.id);
+    expect([for (final e in inNovel) e.title], ['Continue', 'Chapters 1–100', 'Chapters 101–200', 'Chapters 201–250']);
+    expect((inNovel.first.id, inNovel.first.subtitle, inNovel.first.playable), (CarItem.novelId(novelId), 'Chapter 1', true), reason: 'Continue plays the novel');
+    final groups = inNovel.skip(1).toList();
     expect(groups.every((g) => g.browsable && !g.playable), isTrue);
     final last = await library.children(groups.last.id);
     expect(last.length, 50);

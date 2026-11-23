@@ -14,6 +14,9 @@ sealed class CarItem {
   static const continueId = 'continue', libraryId = 'library';
 
   static String novelId(String novel) => _id(['novel', novel]);
+
+  /// A novel's folder in the Library tab (its Continue entry, sections and chapters).
+  static String novelFolderId(String novel) => _id(['novels', novel]);
   static String chapterId(String novel, String path) => _id(['chapter', novel, path]);
   static String sectionId(String novel, int section) => _id(['section', novel, '$section']);
 
@@ -28,6 +31,7 @@ sealed class CarItem {
     final p = id.split('/').map(Uri.decodeComponent).toList();
     return switch (p) {
       ['novel', final novel] => CarNovel(novel),
+      ['novels', final novel] => CarNovelFolder(novel),
       ['chapter', final novel, final path] => CarChapter(novel, path),
       ['section', final novel, final s] when int.tryParse(s) != null => CarSection(novel, int.parse(s)),
       ['range', final novel, final s, final start] when int.tryParse(start) != null => CarRange(novel, int.tryParse(s), int.parse(start)),
@@ -38,6 +42,11 @@ sealed class CarItem {
 
 class CarNovel extends CarItem {
   const CarNovel(this.novel);
+  final String novel;
+}
+
+class CarNovelFolder extends CarItem {
+  const CarNovelFolder(this.novel);
   final String novel;
 }
 
@@ -60,8 +69,10 @@ class CarRange extends CarItem {
 }
 
 /// The library Android Auto browses: two tabs, Continue (recently read novels; picking one resumes
-/// it) and Library (the library's novels, then their sections when the novel is grouped by
-/// section, then chapters, in groups of [groupSize] when there are more).
+/// it) and Library (the library's novels, each a folder: Continue first, then its sections when
+/// the novel is grouped by section, then chapters, in groups of [groupSize] when there are more).
+/// A novel there is a folder only: Android Auto plays an entry that is both when it's tapped, so
+/// its chapters couldn't be reached.
 class CarLibrary {
   CarLibrary(this.services);
   final AppServices services;
@@ -92,11 +103,11 @@ class CarLibrary {
       final novels = [for (final n in await _lib.watchLibrary().first) n.novel]
         ..sort((a, b) => _name(a).toLowerCase().compareTo(_name(b).toLowerCase()));
       return [
-        for (final n in novels) LibraryEntry(id: CarItem.novelId(n.id), title: _name(n), artworkUri: _cover(n), browsable: true),
+        for (final n in novels) LibraryEntry(id: CarItem.novelFolderId(n.id), title: _name(n), artworkUri: _cover(n), browsable: true, playable: false),
       ];
     }
     return switch (CarItem.parse(parentId)) {
-      CarNovel(:final novel) => _novel(novel),
+      CarNovelFolder(:final novel) => _novel(novel),
       CarSection(:final novel, :final section) => _section(novel, section),
       CarRange(:final novel, :final section, :final start) => _range(novel, section, start),
       _ => const [],
@@ -107,9 +118,14 @@ class CarLibrary {
     final novel = await _lib.novelById(novelId);
     if (novel == null) return const [];
     final chapters = await _lib.watchChapters(novelId).first;
+    // Where Continue resumes (the first unread chapter when it hasn't been opened).
+    final at = await _lib.continueChapter(novelId);
+    final resume = chapters.where((c) => c.chapter.path == at).firstOrNull ?? chapters.where((c) => !c.read).firstOrNull;
+    final continueEntry = LibraryEntry(id: CarItem.novelId(novelId), title: at == null ? 'Start reading' : 'Continue', subtitle: resume?.chapter.name);
     if (await ReadingSession.groupedBySection(services, novel, chapters)) {
       final sections = sectionsOf(chapters);
       return [
+        continueEntry,
         for (var i = 0; i < sections.length; i++)
           LibraryEntry(
             id: CarItem.sectionId(novelId, i),
@@ -120,7 +136,7 @@ class CarLibrary {
           ),
       ];
     }
-    return _chapters(novelId, null, chapters);
+    return [continueEntry, ..._chapters(novelId, null, chapters)];
   }
 
   Future<List<LibraryEntry>> _section(String novelId, int section) async {
