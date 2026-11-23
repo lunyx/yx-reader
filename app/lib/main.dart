@@ -7,11 +7,9 @@ import 'app.dart';
 import 'core/app_log.dart';
 import 'core/licenses.dart';
 import 'core/services.dart';
-import 'tts/media_controls.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await setWindowsAppId(); // before any window shows media controls
   registerBundledLicenses();
   final services = await AppServices.start();
   // Uncaught errors go to the app log (always kept, viewable and exportable).

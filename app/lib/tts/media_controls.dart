@@ -1,7 +1,4 @@
 import 'dart:async';
-import 'dart:io';
-
-import 'package:flutter/foundation.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_media_session/flutter_media_session.dart';
@@ -93,19 +90,6 @@ class SessionMediaControls implements MediaControls {
         _active = false;
         await _session.deactivate();
       });
-}
-
-/// Gives the app its ID on Windows, the same as the Android application ID (`.dev` for debug and
-/// profile builds, like the Android test build), so the media overlay can tell it apart. Only the
-/// ID: with a display name the plugin would also create a Start Menu shortcut, so the overlay
-/// shows no name until an installer registers one.
-Future<void> setWindowsAppId() async {
-  if (!Platform.isWindows) return;
-  try {
-    await FlutterMediaSession().setAppId(kReleaseMode ? 'net.lunyx.yxreader' : 'net.lunyx.yxreader.dev');
-  } on Object {
-    // Without an ID the overlay still works, as an unknown application.
-  }
 }
 
 /// The app's media controls. Tests can override it with a fake.

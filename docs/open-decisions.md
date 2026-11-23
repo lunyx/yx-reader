@@ -30,6 +30,7 @@ Ask the user before committing to any open item, and record the outcome under **
 - Sync backend: Supabase vs Auth0 + custom API, or something else (see [sync](architecture/sync.md)).
 - Sync conflict rules and scope.
 - HTTP client for plugin requests. **Recommendation:** Dart's own `HttpClient` behind our interface, since it passed the Cloudflare test on Android; switch per platform to native stacks (`cronet_http`, `cupertino_http`) only if a site rejects it. Nov 20 2026: AllNovelFull challenged it from a home address only because it claimed to be Chrome; an honest user agent passes, so a challenged request now retries with one ([webview](architecture/webview.md#cloudflare-solver-byparr)) rather than needing another client.
+- Windows packaging: MSIX or a traditional installer. It decides how the app gets its ID and name in the Windows media overlay (see [TTS](architecture/tts.md)); until then the overlay shows "Unknown Application" (user, Nov 23 2026).
 
 ### Scope
 
