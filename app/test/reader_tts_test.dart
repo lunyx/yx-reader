@@ -12,6 +12,7 @@ import 'package:yx_reader/tts/pronunciations.dart';
 import 'dart:async';
 
 import 'package:flutter/rendering.dart';
+import 'package:yx_reader/tts/media_controls.dart';
 import 'package:yx_reader/tts/speech_engine.dart';
 import 'package:yx_reader/tts/tts_controller.dart';
 import 'package:yx_reader/tts/tts_settings.dart';
@@ -63,8 +64,26 @@ class _FakeEngine implements SpeechEngine {
   Future<void> dispose() async {}
 }
 
+/// Records what the media controls were told, and sends presses.
+class _FakeControls implements MediaControls {
+  final calls = <String>[];
+  final presses = StreamController<MediaControlEvent>.broadcast();
+
+  @override
+  Stream<MediaControlEvent> get events => presses.stream;
+  @override
+  Future<void> show({required String title, required String novel, String? artworkUri}) async => calls.add('show $title / $novel');
+  @override
+  Future<void> setPlaying(bool playing) async => calls.add(playing ? 'playing' : 'paused');
+  @override
+  Future<void> hide() async => calls.add('hide');
+
+  void press(MediaCommand command) => presses.add((command: command, interruption: false));
+}
+
 void main() {
   late AppServices services;
+  late _FakeControls controls;
   late Directory dir;
   late String novelId;
 
@@ -90,6 +109,7 @@ void main() {
       await services.db.settingsDao.setNovelSetting(novelId, novelPronunciationsKey, Pronunciations.toJson([(written: 'Li Qi Ye', sayAs: 'Lee Chee Yeh')]));
     });
     final engine = _FakeEngine(hold: hold, heldAtWord: heldAtWord);
+    controls = _FakeControls();
     tester.view.physicalSize = const Size(1080, 2000);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
@@ -97,6 +117,7 @@ void main() {
       overrides: [
         servicesProvider.overrideWithValue(services),
         speechEngineFactoryProvider.overrideWithValue((s) => engine..settings = s),
+        mediaControlsProvider.overrideWithValue(controls),
       ],
       child: MaterialApp(home: ReaderScreen(novelId: novelId, chapterPath: '/c/0')),
     ));
@@ -171,6 +192,38 @@ void main() {
     engine.gate.complete();
     await settle(tester, 10);
     await finish(tester);
+  });
+
+  testWidgets('media controls: shown with the chapter and novel; pause, play, next and stop work', (tester) async {
+    final engine = await start(tester, continueChapters: false, hold: true, firstChapter: '<p>One.</p><p>Two.</p><p>Three.</p>');
+    expect(controls.calls, ['show Chapter 1 / N', 'playing']);
+    final tts = ProviderScope.containerOf(tester.element(find.byType(ReaderScreen))).read(ttsControllerProvider);
+    controls.press(MediaCommand.pause);
+    await settle(tester, 3);
+    expect(tts.paused, isTrue);
+    expect(controls.calls.last, 'paused');
+    controls.press(MediaCommand.play);
+    await settle(tester, 3);
+    expect(tts.paused, isFalse);
+    expect(controls.calls.last, 'playing');
+    final runs = engine.froms.length;
+    controls.press(MediaCommand.next);
+    await settle(tester, 3);
+    expect(engine.froms.length, runs + 1, reason: 'next starts reading again');
+    expect(engine.said.last, 'Two.', reason: 'one paragraph on');
+    controls.press(MediaCommand.stop);
+    await settle(tester, 3);
+    expect(tts.active, isFalse);
+    expect(controls.calls.last, 'hide');
+    await finish(tester);
+  });
+
+  test('a cover is given to the system only when it can load it', () {
+    expect(systemArtwork('https://example.com/c.jpg'), 'https://example.com/c.jpg');
+    expect(systemArtwork('/data/covers/c.jpg'), '/data/covers/c.jpg');
+    expect(systemArtwork(r'C:\covers\c.jpg'), r'C:\covers\c.jpg');
+    expect(systemArtwork('covers/c.jpg'), isNull);
+    expect(systemArtwork(null), isNull);
   });
 
   testWidgets('scrolling by hand moves reading to the new top a moment after it stops, and TTS stays on', (tester) async {

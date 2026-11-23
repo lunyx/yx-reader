@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import 'package:storage/storage.dart';
 import '../core/app_log.dart';
 import '../core/services.dart';
 import '../reader/content.dart';
+import 'media_controls.dart';
 import 'pronunciations.dart';
 import 'speech_engine.dart';
 import 'spoken_text.dart';
@@ -83,6 +85,9 @@ class NovelTtsScript implements SpeechScript {
     }
     return null;
   }
+
+  /// The chapter reading starts in.
+  int get startChapter => _first;
 
   /// The paragraph to start at for [chapter], [block] (the first at or after that block), loading
   /// chapters up to it; null when that chapter isn't part of this script.
@@ -168,10 +173,19 @@ class NovelTtsScript implements SpeechScript {
 /// what is being spoken ([spot]) and moves it ([jumpTo]). When no reader is attached for a
 /// moment, it stops.
 class TtsController extends ChangeNotifier {
-  TtsController(this._services, this._buildEngine);
+  TtsController(this._services, this._buildEngine, this._controls) {
+    _commands = _controls.events.listen(_onCommand);
+  }
 
   final AppServices _services;
   final SpeechEngine Function(TtsSettings) _buildEngine;
+
+  /// The system's media controls, shown while TTS is on.
+  final MediaControls _controls;
+  late final StreamSubscription<MediaControlEvent> _commands;
+
+  /// The chapter the media controls show.
+  int? _shownChapter;
 
   SpeechEngine? _engine;
   NovelTtsScript? _script;
@@ -194,14 +208,54 @@ class TtsController extends ChangeNotifier {
 
   /// Starts reading [script] at paragraph [from] (stopping anything already being read).
   Future<void> start(NovelTtsScript script, TtsSettings settings, {required int from}) async {
-    await stop();
+    await _stopReading();
     _settings = settings;
     _script = script;
     _engine = _buildEngine(settings);
     spot = null;
     _heard = null;
     notifyListeners();
+    _showChapter(script.startChapter);
+    unawaited(_controls.setPlaying(true));
     _speak(from);
+  }
+
+  /// Shows [chapter] of the novel being read in the media controls.
+  void _showChapter(int chapter) {
+    final script = _script;
+    if (script == null || chapter == _shownChapter || chapter >= script.chapters.length) return;
+    _shownChapter = chapter;
+    final novel = script.novel;
+    unawaited(_controls.show(title: script.chapters[chapter].chapter.name, novel: novel.name, artworkUri: systemArtwork(novel.customCover ?? novel.cover)));
+  }
+
+  void _onCommand(MediaControlEvent e) {
+    if (_engine == null) return;
+    switch (e.command) {
+      case MediaCommand.play:
+        unawaited(resume());
+      case MediaCommand.pause:
+        unawaited(pause());
+      case MediaCommand.next:
+        unawaited(skip(1));
+      case MediaCommand.previous:
+        unawaited(skip(-1));
+      case MediaCommand.stop:
+        unawaited(stop());
+    }
+  }
+
+  /// Moves reading [delta] paragraphs on or back (the media controls' next and previous). While
+  /// paused, it moves where [resume] continues.
+  Future<void> skip(int delta) async {
+    final engine = _engine;
+    if (engine == null) return;
+    final from = math.max(0, (_heard?.paragraph ?? 0) + delta);
+    _heard = (paragraph: from, sentence: 0, word: 0);
+    if (_paused) return;
+    _run++; // retire the reading loop, as for a jump
+    await engine.stop();
+    if (_engine == engine) _speak(from);
   }
 
   void _speak(int from) {
@@ -220,6 +274,7 @@ class TtsController extends ChangeNotifier {
             // Words come several times a second; listeners only care about the sentence.
             spot = next;
             notifyListeners();
+            _showChapter(where.chapter);
           }
         }
       } on Object catch (e, st) {
@@ -247,6 +302,7 @@ class TtsController extends ChangeNotifier {
     _paused = true;
     _run++; // retire the reading loop: its end means paused here, not "nothing left to read"
     notifyListeners();
+    unawaited(_controls.setPlaying(false));
     await engine.stop();
   }
 
@@ -258,10 +314,20 @@ class TtsController extends ChangeNotifier {
     final from = heard == null ? null : script.resumingAt(heard.paragraph, heard.sentence, heard.word);
     if (from != null) _script = from;
     notifyListeners();
+    unawaited(_controls.setPlaying(true));
     _speak(from != null ? 0 : (heard?.paragraph ?? 0));
   }
 
+  /// Turns TTS off, and the media controls with it.
   Future<void> stop() async {
+    final wasOn = _engine != null;
+    await _stopReading();
+    _shownChapter = null;
+    if (wasOn) await _controls.hide();
+  }
+
+  /// Stops the voice (TTS off, or about to start again elsewhere: the controls stay).
+  Future<void> _stopReading() async {
     _run++;
     final engine = _engine;
     _engine = null;
@@ -297,6 +363,7 @@ class TtsController extends ChangeNotifier {
 
   @override
   void dispose() {
+    unawaited(_commands.cancel());
     unawaited(stop());
     super.dispose();
   }
@@ -304,7 +371,7 @@ class TtsController extends ChangeNotifier {
 
 /// The app's TTS. Tests override [speechEngineFactoryProvider] for the engine.
 final ttsControllerProvider = Provider<TtsController>((ref) {
-  final c = TtsController(ref.read(servicesProvider), ref.read(speechEngineFactoryProvider));
+  final c = TtsController(ref.read(servicesProvider), ref.read(speechEngineFactoryProvider), ref.read(mediaControlsProvider));
   ref.onDispose(c.dispose);
   return c;
 });

@@ -467,6 +467,15 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  flutter_media_session:
+    dependency: transitive
+    description:
+      path: "."
+      ref: "v3.2.1-auto.1"
+      resolved-ref: "14b8e5f3487ddaac73b8a6e83fdea32669cd20b1"
+      url: "https://github.com/lunyx/flutter-media-session.git"
+    source: git
+    version: "3.2.1"
   flutter_riverpod:
     dependency: transitive
     description:

@@ -35,6 +35,11 @@ dependencies:
   flutter_tts: ^4.2.5
   flutter_edge_tts: 0.0.3
   audioplayers: ^6.8.1
+  # Fork with Android Auto support (wyrindev/flutter-media-session#65); back to pub.dev once released.
+  flutter_media_session:
+    git:
+      url: https://github.com/lunyx/flutter-media-session.git
+      ref: v3.2.1-auto.1
 
 dev_dependencies:
   archive: ^4.0.0 # builds EPUBs for tests
