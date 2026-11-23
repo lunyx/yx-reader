@@ -11,7 +11,7 @@ import 'package:yx_reader/core/services.dart';
 import 'package:yx_reader/reader/reader_screen.dart';
 
 const _plugin = r'''
-let inflight = 0, peak = 0;
+let inflight = 0, peak = 0, released = false;
 exports.default = {
   id: 'tp', name: 'TP', site: 'https://tp.example/', version: '1.0.0',
   popularNovels: async () => [], searchNovels: async () => [],
@@ -19,8 +19,10 @@ exports.default = {
   parseChapter: async (path) => {
     inflight++;
     peak = Math.max(peak, inflight);
+    // Once all three have overlapped, every one is released (in whatever order they came).
+    if (inflight >= 3) released = true;
     const deadline = Date.now() + 2000;
-    while (inflight < 3 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+    while (!released && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
     inflight--;
     return '<p>Text of ' + path + ' with ' + peak + ' requests at once.</p>';
   },

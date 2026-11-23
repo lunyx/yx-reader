@@ -136,6 +136,9 @@ void main() {
   }
 
   Future<void> finish(WidgetTester tester) async {
+    // TTS outlives the reader: stop it before the app's services go.
+    final reader = find.byType(ReaderScreen);
+    if (reader.evaluate().isNotEmpty) await tester.runAsync(ProviderScope.containerOf(tester.element(reader)).read(ttsControllerProvider).stop);
     await tester.pumpWidget(const SizedBox());
     await settle(tester, 5);
     await tester.runAsync(() async {
@@ -248,6 +251,34 @@ void main() {
     expect(taken.last, isTrue, reason: 'page turns again once TTS is off');
     engine.gate.complete();
     await finish(tester);
+  });
+
+  testWidgets('leaving the reader, TTS keeps reading; the media controls stop it', (tester) async {
+    final engine = await start(tester, continueChapters: true, hold: true);
+    final tts = ProviderScope.containerOf(tester.element(find.byType(ReaderScreen))).read(ttsControllerProvider);
+    // The reader closes: the same app (providers and all) with another screen.
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        servicesProvider.overrideWithValue(services),
+        speechEngineFactoryProvider.overrideWithValue((s) => engine..settings = s),
+        mediaControlsProvider.overrideWithValue(controls),
+      ],
+      child: const MaterialApp(home: SizedBox()),
+    ));
+    await settle(tester, 30); // well past the 2 s after which leaving used to stop it
+    expect(tts.active, isTrue, reason: 'still reading with no reader open');
+    engine.gate.complete();
+    await settle(tester, 10);
+    expect(engine.said, contains('Second chapter begins.'), reason: 'ran on into the next chapter without a screen');
+    controls.press(MediaCommand.stop);
+    await settle(tester, 3);
+    expect(tts.active, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    await settle(tester, 5);
+    await tester.runAsync(() async {
+      await services.dispose();
+      await dir.delete(recursive: true);
+    });
   });
 
   testWidgets('scrolling by hand moves reading to the new top a moment after it stops, and TTS stays on', (tester) async {

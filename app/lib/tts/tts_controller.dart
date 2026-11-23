@@ -8,6 +8,7 @@ import 'package:storage/storage.dart';
 import '../core/app_log.dart';
 import '../core/services.dart';
 import '../reader/content.dart';
+import '../reader/reading_session.dart';
 import 'media_controls.dart';
 import 'pronunciations.dart';
 import 'speech_engine.dart';
@@ -23,29 +24,25 @@ typedef TtsSpot = ({int chapter, int block, int start, int end});
 /// a chapter's text. Later chapters are only looked at when the engine gets to them.
 class NovelTtsScript implements SpeechScript {
   NovelTtsScript({
-    required this.services,
-    required this.novel,
-    required this.chapters,
-    required this.grouped,
+    required this.session,
     required this.continueChapters,
     required this.hideNotes,
     required this.pronunciations,
-    required Map<int, ChapterContent> loaded,
     required int chapter,
     this.block = 0,
     this.inBlock = 0,
-  })  : _loaded = loaded,
-        _first = chapter;
+  }) : _first = chapter;
 
   /// Where in the first chapter reading starts: the block, and the offset in its displayed text.
   final int block, inBlock;
 
-  final AppServices services;
-  final NovelRow novel;
-  final List<ChapterWithState> chapters;
+  /// The novel's chapters as they are loaded for reading. TTS reads what the session has
+  /// loaded; the session loads ahead as playback reaches each chapter.
+  final ReadingSession session;
 
-  /// Chapters are grouped by section, and a section's end ends the column.
-  final bool grouped;
+  AppServices get services => session.services;
+  NovelRow get novel => session.novel;
+  List<ChapterWithState> get chapters => session.chapters;
 
   /// Run on into the following chapters (the TTS setting); otherwise one chapter only.
   final bool continueChapters;
@@ -54,7 +51,6 @@ class NovelTtsScript implements SpeechScript {
   /// Respellings applied to what is said.
   final Pronunciations pronunciations;
 
-  final Map<int, ChapterContent> _loaded;
 
   /// The content of each chapter reached (to find a word again in its displayed text).
   final _contents = <int, ChapterContent>{};
@@ -126,27 +122,20 @@ class NovelTtsScript implements SpeechScript {
     );
   }
 
-  int _neighbour(int index) {
-    final n = index + 1;
-    if (n >= chapters.length) return -1;
-    return grouped && chapters[n].chapter.section != chapters[index].chapter.section ? -1 : n;
-  }
 
   Future<void> _addNext() async {
-    final next = _segments.isEmpty ? _first : (continueChapters ? _neighbour(_segments.last.chapter) : -1);
+    final next = _segments.isEmpty ? _first : (continueChapters ? session.neighbour(_segments.last.chapter, 1) : -1);
     if (next < 0) {
       _ended = true;
       return;
     }
-    var content = _loaded[next];
+    // TTS reads ahead of playback, so the next chapter may still be loading: the session loads it
+    // as playback reaches the chapter before.
+    final content = (await session.whenLoaded(next)).content;
     if (content == null) {
-      final html = await services.novels.storedChapterHtml(novel, chapters[next].chapter.path);
-      if (html == null) {
-        _ended = true;
-        services.log.debug(LogSource.reader, 'TTS: stops after ${chapters[_segments.last.chapter].chapter.path}: the next chapter is not on the device');
-        return;
-      }
-      content = cleanChapter(html);
+      _ended = true;
+      services.log.debug(LogSource.reader, 'TTS: stops before ${chapters[next].chapter.path}: it could not be loaded');
+      return;
     }
     _contents[next] = content;
     final first = _segments.isEmpty;
@@ -179,9 +168,10 @@ class _ResumedScript implements SpeechScript {
 }
 
 /// TTS for the whole app: one engine, one novel at a time. It lives outside the reader screen,
-/// so reading carries on when the reader is rebuilt (a chapter jump replaces it); a reader shows
-/// what is being spoken ([spot]) and moves it ([jumpTo]). When no reader is attached for a
-/// moment, it stops.
+/// so reading carries on when the reader is rebuilt (a chapter jump replaces it) or closed: it
+/// stops when asked to (the reader's button, the media controls) or at the end of what can be
+/// loaded. A reader showing the novel shows what is being spoken ([spot]) and moves it ([jumpTo]);
+/// the reading session keeps loading ahead as playback moves, with or without one.
 class TtsController extends ChangeNotifier {
   TtsController(this._services, this._buildEngine, this._controls) {
     _commands = _controls.events.listen(_onCommand);
@@ -204,6 +194,10 @@ class TtsController extends ChangeNotifier {
 
   /// The novel being read, while TTS is on.
   String? get novelId => _engine == null ? null : _script?.novel.id;
+
+  /// The reading session of the novel being read, while TTS is on (a reader opening that novel
+  /// shares it).
+  ReadingSession? get session => _engine == null ? null : _script?.session;
   bool get active => _engine != null;
 
   /// The sentence being spoken; null until speech starts.
@@ -220,7 +214,10 @@ class TtsController extends ChangeNotifier {
   Future<void> start(NovelTtsScript script, TtsSettings settings, {required int from}) async {
     await _stopReading();
     _settings = settings;
+    final previous = _script;
     _script = script;
+    script.session.retain(); // before letting go of the previous one: a jump keeps the same session
+    previous?.session.release();
     _engine = _buildEngine(settings);
     spot = null;
     _heard = null;
@@ -234,6 +231,8 @@ class TtsController extends ChangeNotifier {
   void _showChapter(int chapter) {
     final script = _script;
     if (script == null || chapter == _shownChapter || chapter >= script.chapters.length) return;
+    // Playback is in this chapter now: load around it, as reading it on screen would.
+    unawaited(script.session.loadAround(chapter));
     _shownChapter = chapter;
     final novel = script.novel;
     unawaited(_controls.show(title: script.chapters[chapter].chapter.name, novel: novel.name, artworkUri: systemArtwork(novel.customCover ?? novel.cover)));
@@ -338,6 +337,8 @@ class TtsController extends ChangeNotifier {
     final wasOn = _engine != null;
     await _stopReading();
     _shownChapter = null;
+    _script?.session.release();
+    _script = null;
     if (wasOn) await _controls.hide();
   }
 
@@ -349,31 +350,10 @@ class TtsController extends ChangeNotifier {
     spot = null;
     _heard = null;
     _paused = false;
-    _detachTimer?.cancel();
     if (engine != null) {
       notifyListeners();
       await engine.dispose();
     }
-  }
-
-  var _attached = 0;
-  Timer? _detachTimer;
-
-  /// A reader screen is showing (it shows and moves what is spoken).
-  void attach() {
-    _attached++;
-    _detachTimer?.cancel();
-  }
-
-  /// A reader screen closed. If none is back within a moment (a chapter jump replaces the
-  /// reader), TTS stops: leaving the reader ends it, for now (no background playback yet).
-  void detach() {
-    _attached--;
-    if (_attached > 0 || _engine == null) return;
-    _detachTimer?.cancel();
-    _detachTimer = Timer(const Duration(seconds: 2), () {
-      if (_attached == 0) unawaited(stop());
-    });
   }
 
   @override

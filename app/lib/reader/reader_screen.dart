@@ -27,6 +27,7 @@ import '../tts/tts_settings.dart';
 import 'content.dart';
 import 'reader_image.dart';
 import 'reader_settings_panel.dart';
+import 'reading_session.dart';
 
 /// One continuous column across chapters (see docs/architecture/reader.md):
 /// previous and next chapters preloaded, tap zones page by a screenful snapped
@@ -44,11 +45,6 @@ class ReaderScreen extends ConsumerStatefulWidget {
   ConsumerState<ReaderScreen> createState() => _ReaderScreenState();
 }
 
-class _Loaded {
-  ChapterContent? content;
-  Object? error;
-}
-
 /// A search match: chapter index, block index and [start, end) in the block's text.
 typedef _Hit = ({int chapter, int block, int start, int end});
 
@@ -59,7 +55,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   var _centerKey = GlobalKey(debugLabel: 'reader-center');
   final _viewportKey = GlobalKey(debugLabel: 'reader-viewport');
   final _blocks = <_BlockId, _BlockViewState>{};
-  final _loaded = <int, _Loaded>{};
+  /// The novel's chapters and their loading, shared with TTS when it reads this novel.
+  ReadingSession? _session;
+  StreamSubscription<int>? _sessionChanges;
+  Map<int, LoadedChapter> get _loaded => _session?.loaded ?? const {};
 
   NovelRow? _novel;
 
@@ -114,9 +113,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       if (_navActive && _settings.shortcuts) _page(k == VolumeKey.up ? -1 : 1);
     });
     _loginSub = _services.sessions.changes.listen((_) => _refreshLogin());
-    _tts
-      ..attach()
-      ..addListener(_onTts);
+    _tts.addListener(_onTts);
     _open();
   }
 
@@ -126,9 +123,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     _saveTimer?.cancel();
     _save();
     _navTimer?.cancel();
-    _tts
-      ..removeListener(_onTts)
-      ..detach();
+    unawaited(_sessionChanges?.cancel());
+    _session?.release();
+    _tts.removeListener(_onTts);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _searchField.dispose();
     _scroll.dispose();
@@ -217,22 +214,23 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   Future<void> _open() async {
     try {
       final lib = _services.db.libraryDao;
-      await _services.novels.orderStoredChapters(widget.novelId); // e.g. opened from History
-      final novel = await lib.novelById(widget.novelId);
-      _chapters = await lib.watchChapters(widget.novelId).first;
-      final mode = groupModeFromJson((await _services.db.settingsDao.novelSettings(widget.novelId))[groupModeKey]);
-      final defaultOn = ChapterListSettings.fromJson(await _services.db.settingsDao.getSetting(chapterListSettingsKey)).groupOnlineBySection;
-      _grouped = isGrouped(sectionCount: sectionsOf(_chapters).length, local: novel?.pluginId == localPluginId, mode: mode, defaultOn: defaultOn);
+      // TTS reading this novel has its session: share it, so nothing is loaded twice.
+      final reading = _tts.session;
+      final session = reading != null && reading.novel.id == widget.novelId ? reading : await ReadingSession.open(_services, widget.novelId);
+      if (session == null) throw StateError('Novel ${widget.novelId} not found');
+      _session = session..retain();
+      _sessionChanges = session.changes.listen(_onChapterLoaded);
+      _chapters = session.chapters;
+      _grouped = session.grouped;
       _start = math.max(0, _chapters.indexWhere((c) => c.chapter.path == widget.chapterPath));
       // Set last: build() reads _start as soon as _novel is non-null.
-      _novel = novel;
+      _novel = session.novel;
       final state = await lib.stateOf(widget.novelId, widget.chapterPath);
       _tapPaging = await _services.db.settingsDao.getSetting(tapPagingKey) == true;
       // The chapter and both neighbours are requested together: each is its own
       // request, and the neighbours are what makes turning the page instant.
-      unawaited(_ensure(_neighbour(_start, 1)));
-      unawaited(_ensure(_neighbour(_start, -1)));
-      await _ensure(_start);
+      unawaited(session.loadAround(_start));
+      await session.whenLoaded(_start);
       final content = _loaded[_start]?.content;
       final anchor = state == null || widget.fromStart ? null : TextAnchor.fromRow(state);
       if (content != null && anchor != null) {
@@ -261,11 +259,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
 
   /// The chapter [step] away from [index], or -1 when the column ends there:
   /// at the list's ends, and with sections at the section's ends.
-  int _neighbour(int index, int step) {
-    final n = index + step;
-    if (n < 0 || n >= _chapters.length) return -1;
-    return _grouped && _chapters[n].chapter.section != _chapters[index].chapter.section ? -1 : n;
-  }
+  int _neighbour(int index, int step) => _session!.neighbour(index, step);
 
   /// Whether the source's login has run out. When it comes back (you logged in
   /// again) while a locked chapter is on screen, the preview becomes the chapter.
@@ -293,29 +287,18 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     if (source?.site != null && mounted) context.push(webViewLocation(source!.site!, pluginId: id));
   }
 
-  Future<void> _ensure(int index) async {
-    if (!mounted || index < 0 || index >= _chapters.length || _loaded.containsKey(index)) return;
-    final slot = _loaded[index] = _Loaded();
-    try {
-      // Every fetched chapter (current or preloaded) is saved by the novel
-      // service when "Save chapters as you read" is on: one place.
-      final html = await _services.novels.chapterHtml(_novel!, _chapters[index].chapter.path, saveAsRead: _settings.savesChapter(inLibrary: _novel!.inLibrary));
-      slot.content = cleanChapter(html);
-      _services.log.debug(LogSource.reader,
-          'Loaded ${_chapters[index].chapter.path}: ${slot.content!.blocks.length} blocks, ${slot.content!.length} chars${_chapters[index].downloaded ? ' (downloaded)' : ''}');
-    } catch (e, st) {
-      slot.error = e;
-      _services.log.error(LogSource.reader, 'Loading ${_chapters[index].chapter.path} failed', error: e, stack: st);
-    }
-    if (mounted) setState(() {});
+  Future<void> _ensure(int index) => _session?.ensure(index) ?? Future.value();
+
+  /// A chapter finished loading (for this screen or for TTS): show it, check the login, and
+  /// search it too while a search is open.
+  void _onChapterLoaded(int index) {
+    if (!mounted) return;
+    setState(() {});
     unawaited(_refreshLogin());
-    if (mounted && _query != null && _query!.trim().isNotEmpty && slot.content != null) _runSearch(_query!, keepCurrent: true);
+    if (_query != null && _query!.trim().isNotEmpty && _loaded[index]?.content != null) _runSearch(_query!, keepCurrent: true);
   }
 
-  void _retry(int index) {
-    _loaded.remove(index);
-    _ensure(index);
-  }
+  void _retry(int index) => unawaited(_session?.retry(index));
 
   /// Offset for a saved anchor: as stored if the text still matches, else
   /// where its quote is found, else the same fraction of the way in.
@@ -466,7 +449,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     _save();
     unawaited(_updateResume());
     // Both neighbours at once (_ensure skips what's already loaded or loading).
-    await Future.wait([_ensure(_neighbour(index, 1)), _ensure(_neighbour(index, -1))]);
+    await _session!.loadAround(index);
   }
 
   void _markRead(List<int> indices) {
@@ -771,17 +754,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   /// TTS is on for this novel.
   bool get _reading => _tts.active && _tts.novelId == widget.novelId;
 
-  /// What TTS reads from [chapter], [block], [inBlock] (the first word on screen), as this reader
-  /// sees the novel now: its chapters, and those it has loaded.
+  /// What TTS reads from [chapter], [block], [inBlock] (the first word on screen): this reader's
+  /// session, which TTS keeps loading ahead as it plays.
   Future<NovelTtsScript> _ttsScript(TtsSettings tts, {required int chapter, required int block, required int inBlock}) async => NovelTtsScript(
-        services: _services,
-        novel: _novel!,
-        chapters: _chapters,
-        grouped: _grouped,
+        session: _session!,
         continueChapters: tts.continueChapters,
         hideNotes: _settings.hideNotes,
         pronunciations: await loadPronunciations(_services, widget.novelId),
-        loaded: {for (final e in _loaded.entries) if (e.value.content != null) e.key: e.value.content!},
         chapter: chapter,
         block: block,
         inBlock: inBlock,
