@@ -190,6 +190,11 @@ void main() {
     await tester.runAsync(tts.resume);
     await settle(tester, 5);
     expect(engine.said.last, 'woke up early today.', reason: 'word 3 of the respelled sentence is "woke" in the displayed one');
+    // The reading keeps its paragraphs after resuming: previous goes back to the paragraph's start,
+    // not to the word reading resumed at.
+    controls.press(MediaCommand.previous);
+    await settle(tester, 3);
+    expect(engine.said.last, 'Lee Chee Yeh woke up early today.');
     engine.gate.complete();
     await settle(tester, 10);
     await finish(tester);

@@ -108,32 +108,22 @@ class NovelTtsScript implements SpeechScript {
     }
   }
 
-  /// The same reading, starting at [chapter], [block], offset [inBlock] of its displayed text.
-  NovelTtsScript startingAt({required int chapter, required int block, required int inBlock}) => NovelTtsScript(
-        services: services,
-        novel: novel,
-        chapters: chapters,
-        grouped: grouped,
-        continueChapters: continueChapters,
-        hideNotes: hideNotes,
-        pronunciations: pronunciations,
-        loaded: {..._loaded, ..._contents},
-        chapter: chapter,
-        block: block,
-        inBlock: inBlock,
-      );
-
-  /// The same reading, continuing at word [word] of sentence [sentence] of paragraph [index]
-  /// (where it was interrupted): at that word's start, or the sentence's (see [wordStart]).
+  /// What is said of paragraph [index] when continuing at word [word] of its sentence [sentence]
+  /// (where it was interrupted): its sentences from that word's start, or from the sentence's
+  /// start (see [wordStart]); [word] is the word they start at (0 for the sentence's start).
   /// Null if that paragraph hasn't been reached.
-  NovelTtsScript? resumingAt(int index, int sentence, int word) {
+  ({List<String> sentences, int word})? resumedSentences(int index, int sentence, int word) {
     final where = at(index);
     final content = where == null ? null : _contents[where.chapter];
     if (where == null || content == null || sentence >= where.paragraph.sentences.length) return null;
     final block = content.blocks[where.paragraph.block];
+    if (block is! TextBlock) return null;
     final s = where.paragraph.sentences[sentence];
-    final inBlock = block is TextBlock ? wordStart(block.text, s, word) : s.start;
-    return startingAt(chapter: where.chapter, block: where.paragraph.block, inBlock: inBlock);
+    final from = wordStart(block.text, s, word);
+    return (
+      sentences: [for (final said in spokenSentences(block, pronunciations: pronunciations, from: from)) said.text],
+      word: from == s.start ? 0 : word,
+    );
   }
 
   int _neighbour(int index) {
@@ -166,6 +156,26 @@ class NovelTtsScript implements SpeechScript {
           fromBlock: first ? block : 0, fromOffset: first ? inBlock : 0, skip: hideNotes ? content.hideable : const {}, pronunciations: pronunciations),
     ));
   }
+}
+
+/// A script as the voice reads it after a pause: paragraph [index] from the interrupted word on
+/// ([first]), then [base]'s following paragraphs. Progress through it is turned back into
+/// [base]'s terms, so the reading keeps its paragraphs (previous, next, highlighting).
+class _ResumedScript implements SpeechScript {
+  _ResumedScript(this.base, this.at, this.first);
+  final SpeechScript base;
+
+  /// Where in [base] it starts (paragraph, sentence, and the word [first] starts at).
+  final TtsProgress at;
+  final List<String> first;
+
+  @override
+  Future<List<String>?> paragraph(int index) => index == 0 ? Future.value(first) : base.paragraph(at.paragraph + index);
+
+  /// [p], a position in this view, as a position in [base].
+  TtsProgress inBase(TtsProgress p) => p.paragraph > 0
+      ? (paragraph: at.paragraph + p.paragraph, sentence: p.sentence, word: p.word)
+      : (paragraph: at.paragraph, sentence: at.sentence + p.sentence, word: p.sentence == 0 ? at.word + p.word : p.word);
 }
 
 /// TTS for the whole app: one engine, one novel at a time. It lives outside the reader screen,
@@ -258,13 +268,15 @@ class TtsController extends ChangeNotifier {
     if (_engine == engine) _speak(from);
   }
 
-  void _speak(int from) {
+  /// Reads the script from paragraph [from], or [resumed]: a view of it continuing mid-paragraph.
+  void _speak(int from, {_ResumedScript? resumed}) {
     final run = ++_run;
     final engine = _engine!, script = _script!;
     () async {
       try {
-        await for (final p in engine.speak(script, from: from)) {
+        await for (final heard in engine.speak(resumed ?? script, from: resumed == null ? from : 0)) {
           if (run != _run) return;
+          final p = resumed == null ? heard : resumed.inBase(heard);
           final where = script.at(p.paragraph);
           if (where == null || p.sentence >= where.paragraph.sentences.length) continue;
           _heard = p;
@@ -311,11 +323,14 @@ class TtsController extends ChangeNotifier {
     final script = _script, heard = _heard;
     if (_engine == null || !_paused || script == null) return;
     _paused = false;
-    final from = heard == null ? null : script.resumingAt(heard.paragraph, heard.sentence, heard.word);
-    if (from != null) _script = from;
     notifyListeners();
     unawaited(_controls.setPlaying(true));
-    _speak(from != null ? 0 : (heard?.paragraph ?? 0));
+    final rest = heard == null ? null : script.resumedSentences(heard.paragraph, heard.sentence, heard.word);
+    if (heard == null || rest == null) {
+      _speak(heard?.paragraph ?? 0);
+      return;
+    }
+    _speak(heard.paragraph, resumed: _ResumedScript(script, (paragraph: heard.paragraph, sentence: heard.sentence, word: rest.word), rest.sentences));
   }
 
   /// Turns TTS off, and the media controls with it.
