@@ -8,6 +8,7 @@ import android.os.Build
 import android.view.KeyEvent
 import dev.wyrin.flutter_media_session.FlutterMediaSessionActivity
 import dev.wyrin.flutter_media_session.FlutterMediaSessionEngine
+import dev.wyrin.flutter_media_session.FlutterMediaSessionService
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
@@ -56,7 +57,7 @@ class MainActivity : FlutterMediaSessionActivity() {
         }
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yx_reader/keep_alive")
         this.channel = channel
-        val route = intent?.getStringExtra(DownloadService.EXTRA_ROUTE)
+        val route = intent?.let(::routeOf)
         // Dart asks for a launch route when it starts; an engine already running asked long ago.
         if (engineWasRunning && route != null) channel.invokeMethod("open", route) else pendingRoute = route
         DownloadService.onCancel = { runOnUiThread { channel.invokeMethod("cancel", null) } }
@@ -112,9 +113,17 @@ class MainActivity : FlutterMediaSessionActivity() {
     // Tapped a notification while the app was running.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val route = intent.getStringExtra(DownloadService.EXTRA_ROUTE) ?: return
+        val route = routeOf(intent) ?: return
         channel?.invokeMethod("open", route) ?: run { pendingRoute = route }
     }
+
+    /**
+     * Where [intent] asks the app to open: a download notification's route, or what TTS is reading
+     * for the media notification ("/tts", see ttsLocation in Dart).
+     */
+    private fun routeOf(intent: Intent): String? =
+        intent.getStringExtra(DownloadService.EXTRA_ROUTE)
+            ?: if (intent.getBooleanExtra(FlutterMediaSessionService.EXTRA_OPENED_FROM_SESSION, false)) "/tts" else null
 
     // Android 13+: without this the service still runs, but its notification is hidden.
     private fun askForNotifications() {

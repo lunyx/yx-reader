@@ -210,6 +210,9 @@ class TtsController extends ChangeNotifier {
   /// The sentence being spoken; null until speech starts.
   TtsSpot? spot;
 
+  /// The chapter being read while TTS is on: the spoken sentence's, or where reading starts.
+  int? get chapter => _engine == null ? null : spot?.chapter ?? _script?.startChapter;
+
   /// Where the voice is in the current script, to the word (for [resume]).
   TtsProgress? _heard;
 

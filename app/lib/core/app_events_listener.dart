@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../router.dart';
+import '../tts/tts_controller.dart';
 import 'widgets.dart' show describeError;
 import '../settings/app_settings.dart';
 import 'login.dart';
@@ -12,7 +13,8 @@ import 'services.dart';
 /// Reacts to what happens around the app, for the whole app:
 /// - a plugin request hits a Cloudflare check: offers the in-app browser (the one
 ///   thing here that is asked of you, so it is on screen);
-/// - a tapped notification: opens its screen;
+/// - a tapped notification: opens its screen (the media notification: the reader at what TTS
+///   is reading);
 /// - the app comes back to the front or the network returns: the automatic
 ///   library check, if due, and fresh connections.
 ///
@@ -138,6 +140,15 @@ class _AppEventsListenerState extends ConsumerState<AppEventsListener> {
   void _openRoute(String route) {
     if (!mounted) return;
     final router = ref.read(routerProvider);
+    if (route == ttsLocation) {
+      final tts = ref.read(ttsControllerProvider);
+      final session = tts.session, chapter = tts.chapter;
+      // TTS off: the app as it was.
+      if (session == null || chapter == null) return;
+      // A reader of that novel is already showing it, following TTS.
+      if (router.state.uri.path == '/reader/${session.novel.id}') return;
+      route = readerLocation(session.novel.id, session.chapters[chapter].chapter.path, atTts: true);
+    }
     // Already there (e.g. tapped while on that novel's page): leave it be.
     if (router.state.uri.toString() == route) return;
     // A tab (Updates) is shown as it is; other screens open over the Library.

@@ -125,6 +125,10 @@ String novelLocation(String pluginId, String path) =>
 /// The Updates tab.
 const updatesLocation = '/updates';
 
+/// Not a screen: "what TTS is reading" (the media notification tapped), opened as the reader at
+/// its sentence while TTS is on (see AppEventsListener).
+const ttsLocation = '/tts';
+
 /// The reader at [chapterPath]. [atTts]: going back to where you are (Continue, History,
 /// History): while TTS reads the novel, the reader opens at its sentence and leaves it alone.
 String readerLocation(String novelId, String chapterPath, {bool fromStart = false, bool atTts = false}) => Uri(
