@@ -38,6 +38,7 @@ Future<void> main(List<String> args) async {
 
 /// Finds the phone and connects; returns its adb serial (ip:port).
 Future<String> _connect(String adb) async {
+  await _dropDeadConnections(adb);
   final phones = await findPhones();
   if (phones.isEmpty) {
     stderr.writeln('No phone with Wireless debugging on was found on this network. '
@@ -55,6 +56,19 @@ Future<String> _connect(String adb) async {
     exit(1);
   }
   return address;
+}
+
+/// Disconnects wireless connections adb lists as offline. Wireless debugging picks a new port
+/// each time it's turned on, and while adb holds the old, dead connection the phone isn't found.
+Future<void> _dropDeadConnections(String adb) async {
+  final devices = await Process.run(adb, ['devices']);
+  for (final line in '${devices.stdout}'.split('\n')) {
+    final parts = line.trim().split(RegExp(r'\s+'));
+    if (parts.length >= 2 && parts[1] == 'offline' && parts[0].contains(':')) {
+      await Process.run(adb, ['disconnect', parts[0]]);
+      stdout.writeln('Dropped a dead connection to ${parts[0]}');
+    }
+  }
 }
 
 /// Phones advertising Android wireless debugging: instance name to `ip:port`.
