@@ -3,22 +3,28 @@ import 'package:material_ui/material_ui.dart';
 
 import '../settings/app_settings.dart';
 import '../settings/color_picker.dart';
+import '../tts/tts_settings_tab.dart';
 
-/// Reader settings in two tabs, Display and Behavior: the reader's quick panel.
+/// Reader settings in tabs, Display, Behavior and TTS: the reader's quick panel.
 class ReaderSettingsTabs extends StatelessWidget {
-  const ReaderSettingsTabs({super.key, required this.settings, required this.onChanged});
+  const ReaderSettingsTabs({super.key, required this.settings, required this.onChanged, this.novelId, this.novelName});
   final ReaderSettings settings;
   final ValueChanged<ReaderSettings> onChanged;
 
+  /// The novel open in the reader (for its TTS pronunciations).
+  final String? novelId;
+  final String? novelName;
+
   @override
   Widget build(BuildContext context) => DefaultTabController(
-        length: 2,
+        length: 3,
         child: Column(children: [
-          const TabBar(tabs: [Tab(text: 'Display'), Tab(text: 'Behavior')]),
+          const TabBar(tabs: [Tab(text: 'Display'), Tab(text: 'Behavior'), Tab(text: 'TTS')]),
           Expanded(
             child: TabBarView(children: [
               ListView(children: [ReaderDisplaySettings(settings: settings, onChanged: onChanged)]),
               ListView(children: [ReaderBehaviorSettings(settings: settings, onChanged: onChanged)]),
+              TtsSettingsTab(novelId: novelId, novelName: novelName),
             ]),
           ),
         ]),

@@ -1,17 +1,36 @@
-# Reading aloud (TTS)
+# Text to speech (TTS)
 
-**On hold** (user, Nov 17 2026). Proposal, not built; nothing here is decided.
+**Built** (Nov 22 2026, tested on Windows; Android build pending): reading in the reader with Microsoft's online voices, highlighting, following and navigation. Not built yet: background play and media controls, reusing fetched audio when navigating, a sleep timer. The voice decision is in [open decisions](../open-decisions.md#decided). Called "TTS" in the app (user, Nov 22 2026), not "read aloud".
 
-Why it was paused: after trying the benchmark on the phone, the voices still sounded awkward on names, and speaking a paragraph in separate pieces (to add pauses at punctuation) loses the sentence's context, so the intonation suffers. Piper was the best of the voices tried but not good enough yet. These findings stay for when it is picked up again (the benchmark app is in git history, see below). Things worth trying then: system voices (`flutter_tts`) first, since they cost no download and handle names with the phone's own engine; sentence-sized pieces with the pause added by the engine instead of ours; newer neural models.
+## How it works
 
-## Shape
+Code: `app/lib/tts/`.
 
-- **Speech engine behind our own interface** (like the JS engine): `speak(text)`, pause, stop, voice and rate, progress, completion. System voices (`flutter_tts`: Android, iOS, macOS, Windows, not Linux) are one adapter; on-device neural voices (`sherpa_onnx`) are another.
-- **What is spoken:** the text of each block of the chapter in order. Images are skipped, footnote markers ("[1]") are left out, trailing notes are optional, a scene break is a pause, the chapter title is announced, and at the end it continues into the next chapter.
-- **Follow-along:** the current paragraph is highlighted and scrolled into view; the saved position moves with it (forward-only, as always), so Continue and the read rule work. Word highlighting only where the engine reports word positions (system voices, some); neural voices give audio only, so sentence level.
-- **Background and controls (Android first):** `audio_service` + `audio_session` for the media notification, lock screen, headset buttons and audio focus. It doesn't support Windows or Linux, so desktop has in-app controls first. Needs a spike to see it coexist with our own `MainActivity` and download service; the fallback is our own media session.
-- **Page-turn shortcuts** (volume keys, keyboard) stand down while speaking.
-- Order: (1) engine and in-app controls, (2) background play and media controls, (3) sleep timer, shared text rules (junk lines), more voices.
+- **Engines behind our own interface** (`SpeechEngine`, like the JS engine): `speak(script, from)` gives progress as (paragraph, sentence), `stop`. Two adapters:
+  - `EdgeSpeechEngine`: Microsoft's online neural voices (the ones Edge reads with) through `flutter_edge_tts`. Unofficial: Microsoft offers the service for Edge, guards it with a token the package reproduces, and can change or block it. Free, same voice on every platform, needs a connection. Custom SSML (`<break>`) is refused by the service, so no pauses of our own.
+  - `SystemSpeechEngine`: the platform's own voice (`flutter_tts`), a sentence at a time. The fallback whenever Edge can't deliver, and the whole engine with **Use system voice only** (no data at all).
+- **What is spoken** (`spoken_text.dart`): each text block of the chapter from the first whole line on screen, split into sentences that keep their place in the displayed text (for highlighting) and say it without footnote markers, invisible or control characters (they make the SSML invalid), respelled by the pronunciations. Sentences with nothing to say ("…", "***") are left out: Edge returns no audio for them. Images and scene breaks are skipped; notes shown as popups are skipped, notes on the page are read.
+- **Continuing:** into the following chapters (setting, on by default) only if a chapter is already on the device, loaded by the reader or saved; at the first that isn't, it stops. TTS never fetches a chapter's text. Local EPUBs follow the same rule.
+- **Requests to Edge:** the first is one paragraph so speech starts at once, then about 250 and 500 characters (a long request takes 3 to 8 seconds to come back, so at the start smaller ones arrive in time), then short paragraphs merged up to the limit (1,000 characters by default). A paragraph over three times the limit is cut into sentence groups (the service refuses very long requests). One request at a time, at most one a second once 30 s of audio is in hand. Audio is 48 kbit/s MP3 (about 20 MB an hour), buffered ahead (5 minutes by default) so a dead zone shorter than that isn't heard.
+- **Failures:** a request that receives nothing for the stalled-request limit (10 s) is dropped and tried again; a failed request is retried after 15 s, then every 30 s, for as long as TTS runs, while the buffer plays. When the part due isn't ready after the wait (3 s), the system voice reads it and Edge takes over again as soon as a request works.
+- **Timing and highlighting:** Edge's word timings (offset and word, no position in the text) are matched in order through the request's text to find when each sentence starts (`sentenceMarks`), then followed with the player's position. The spoken sentence gets a translucent accent-coloured background (25%) over the displayed text.
+- **Following:** the page only moves when the spoken sentence starts in the bottom fifth of the screen or off it; then it scrolls smoothly so it sits a third of the way down. Starting never moves the page. The page cover of tap paging is off while TTS reads. The header and footer hide once speech starts.
+- **Navigating moves the voice:** scrolling, dragging, the wheel or a page turn while TTS is on; once the page has been still for a second (a fling's glide counts as movement), reading restarts at the first line whose letters are wholly on screen (a line cut at the top edge doesn't count; measured by its letters, not its line spacing). A chapter jump replaces the reader screen; TTS lives in an app-wide `TtsController`, so it carries on in the new chapter. Leaving the reader stops it after 2 seconds (until background play exists).
+- **Settings** (reader settings, TTS tab; read when TTS starts): voice (eight English Edge voices, Aria by default), speed (applied by the voice, so the buffer counts listening time), system voice only, continue into the next chapter, pronunciations for this novel and for all novels; advanced: buffer, stalled-request limit, wait before the system voice, retry waits, characters per request, keep played audio (not used yet).
+- **Pronunciations:** "written → say as" respellings, whole words, ignoring case, longest first; a novel's entry overrides a global one written the same way. Global ones are an app setting (`ttsDictionary`), a novel's a `novel_setting` row (`tts.dictionary`). Spoken text only; the page is unchanged.
+- **Audio files:** temporary files, deleted once played; stopping deletes what was fetched and not played; the folder is emptied the first time TTS runs after the app starts.
+- **Platform notes:** Android 11+ needs the `TTS_SERVICE` query in the manifest for the system voice. Windows builds need `nuget.exe` on PATH for `flutter_tts` (`winget install Microsoft.NuGet`). System voices differ by platform (Android: the phone's engine, usually Google's; Windows: Microsoft's older voices).
+
+## Voices tried (Nov 17 and 22 2026)
+
+Everything below was judged by ear before choosing Edge. Samples were made on Windows with the same engines (scripts in the session scratchpad, not kept).
+
+- **System voices** (`flutter_tts`): awful on Windows, and different on every platform, so no consistent voice (user).
+- **On-device models through `sherpa_onnx` 1.13.8**: Piper (11 voices), Supertonic 3, Kitten (mini, nano fp32), Pocket TTS: "all kind of bad" (user). Kokoro was ruled out earlier for cost (below).
+- **Chatterbox** on the PC's RTX 3080: better, but only 1.5 to 2 times faster than playback on a strong graphics card, and needs a connection to that PC.
+- **Edge's online voices**: chosen. The official equivalent is Azure Speech (the same voices, 500,000 characters free a month, then paid per use), the way out if Edge stops working.
+
+The older findings follow.
 
 ## Natural voices: findings so far
 

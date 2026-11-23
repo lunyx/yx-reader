@@ -19,6 +19,8 @@ Ask the user before committing to any open item, and record the outcome under **
 
 - **Release signing key: the key the installed app already has** (user, Nov 22 2026). The first builds came from a cloud session and were signed with its generated debug key; that key (certificate SHA-256 `21:5C:1A:B8:…:A9:1A:F6:29`) is now the app's release key, so installs update in place and keep their data. It stays private, outside the repository, with a backup kept by the user; builds read it from `android/key.properties` or `YX_SIGNING_*` variables and fall back to the debug key without it. See [phone testing](guides/phone-testing.md#signing-why-an-install-can-be-refused). Moving to a key with a non-default password can be done later with Android's key rotation (needs this key), not an uninstall.
 
+- **TTS voice: Microsoft's online voices (Edge), through `flutter_edge_tts`** (user, Nov 22 2026), with the platform's own voice as the fallback and a "Use system voice only" setting. Chosen by ear after system voices, on-device models (Piper, Supertonic, Kitten, Pocket TTS, Kokoro) and Chatterbox on a GPU. It is unofficial (Microsoft offers it for Edge and can change or block it); the user accepted that risk. Azure Speech is the official way to the same voices if it breaks. See [text to speech](architecture/tts.md).
+
 ## Open
 
 ### Technology

@@ -59,7 +59,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 
 ## Phase 3
 
-- TTS with background playback and media controls, auto-advance: see [reading aloud](architecture/tts.md) (on hold since Nov 17 2026: the natural voices tried weren't good enough yet; findings kept; the benchmark app is in git history, commit `ee897d0`).
+- TTS: see [text to speech](architecture/tts.md). **Built** (Nov 22 2026): Microsoft's online voices with the system voice as fallback, highlighting and following, navigation, continuing into saved chapters, settings, pronunciations. **Next:** background play and media controls (Android and Windows), reusing fetched audio when navigating, sleep timer.
 - EPUB: reading a folder of EPUBs as novels with volumes is planned in detail (user, Nov 11 2026): see [local source](architecture/local-source.md). Exporting novels as EPUB comes later.
 - Source migration.
 - Trackers: AniList, MyAnimeList.

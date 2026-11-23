@@ -21,6 +21,9 @@ import '../novel/novel_service.dart' show isLockedChapter;
 import '../local/local_source.dart' show localPluginId;
 import '../novel/sections.dart';
 import '../router.dart';
+import '../tts/pronunciations.dart';
+import '../tts/tts_controller.dart';
+import '../tts/tts_settings.dart';
 import 'content.dart';
 import 'reader_image.dart';
 import 'reader_settings_panel.dart';
@@ -74,6 +77,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   /// Last known reading position at the top of the viewport; the reader
   /// returns here after a reflow (fold/unfold, rotation, font changes).
   ({int chapter, int block, int inBlock})? _lastTop;
+
+  /// The app's TTS (see docs/architecture/tts.md); it outlives this screen.
+  late final TtsController _tts = ref.read(ttsControllerProvider);
   Object? _layoutSignature;
   var _reanchoring = false;
   var _progress = 0.0;
@@ -108,6 +114,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       if (_navActive && _settings.shortcuts) _page(k == VolumeKey.up ? -1 : 1);
     });
     _loginSub = _services.sessions.changes.listen((_) => _refreshLogin());
+    _tts
+      ..attach()
+      ..addListener(_onTts);
     _open();
   }
 
@@ -116,6 +125,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     WidgetsBinding.instance.removeObserver(this);
     _saveTimer?.cancel();
     _save();
+    _navTimer?.cancel();
+    _tts
+      ..removeListener(_onTts)
+      ..detach();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _searchField.dispose();
     _scroll.dispose();
@@ -237,6 +250,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
         _restoreWithinBlock();
         _updateAfterLayout(); // progress and current chapter right away
         _coverIfTapPaging();
+        unawaited(_ttsFollowOpen());
       });
     } catch (e, st) {
       _services.log.error(LogSource.reader, 'Opening ${widget.chapterPath} failed', error: e, stack: st);
@@ -326,10 +340,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   }
 
   /// The block at the top of the viewport and the text offset within it.
-  ({int chapter, int block, int inBlock})? _topPosition() {
+  ({int chapter, int block, int inBlock})? _topPosition({double? atY}) {
     final vp = _viewportRect();
     if (vp == null) return null;
-    final y = vp.top + 1;
+    final y = atY ?? vp.top + 1;
     _BlockViewState? best;
     Rect? bestRect;
     for (final s in _blocks.values) {
@@ -561,7 +575,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   /// turn ends: for screens no tap led to (opening, jumps, reflow). Measured
   /// after the layout settles.
   void _coverIfTapPaging() {
-    if (!_tapPaging) return;
+    if (!_tapPaging || _reading) return; // TTS scrolls smoothly; no page cover while it reads
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_tapPaging || _paging) return;
       final now = _viewportRect();
@@ -577,6 +591,24 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   /// The line at global [y], if [y] is on one: a line of text, or an element
   /// that isn't text (scene break, image, chapter title) as one unit, so a
   /// page edge never falls inside it. Null in the space between them.
+  /// Where the first line wholly on screen is: the line at the top edge if it isn't cut, else the
+  /// one below it. TTS starts there (the saved position keeps using [_topPosition]).
+  ({int chapter, int block, int inBlock})? _firstWholeLine() {
+    final vp = _viewportRect();
+    if (vp == null) return null;
+    // Blocks from the top down: the first with a line whose letters are wholly on screen.
+    final blocks = [
+      for (final b in _blocks.values)
+        if (b.blockIndex >= 0)
+          if (b.globalRect() case final r? when r.bottom > vp.top) (b, r),
+    ]..sort((a, b) => a.$2.top.compareTo(b.$2.top));
+    for (final (b, _) in blocks) {
+      final offset = b.firstWholeLineOffset(vp.top);
+      if (offset != null) return (chapter: b.chapterIndex, block: b.blockIndex, inBlock: offset);
+    }
+    return null;
+  }
+
   (double, double)? _lineAt(double y) {
     for (final b in _blocks.values) {
       final r = b.globalRect();
@@ -622,6 +654,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   Future<void> _page(int direction) async {
     final vp = _viewportRect();
     if (vp == null || !_scroll.hasClients) return;
+    _movedByHand();
     // Nothing above the very start, or below the very end with nothing covered: the turn does
     // nothing. (At the end with text covered, turning forward is what uncovers it.)
     final position = _scroll.position;
@@ -732,6 +765,155 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   static String _shortName(String name) {
     final m = RegExp(r'^(chapter|ch\.?)\s*(\d+(\.\d+)?)', caseSensitive: false).firstMatch(name.trim());
     return m != null ? 'Ch. ${m[2]}' : name;
+  }
+
+  /// TTS is on for this novel.
+  bool get _reading => _tts.active && _tts.novelId == widget.novelId;
+
+  /// What TTS reads from [chapter], [block], [inBlock] (the first word on screen), as this reader
+  /// sees the novel now: its chapters, and those it has loaded.
+  Future<NovelTtsScript> _ttsScript(TtsSettings tts, {required int chapter, required int block, required int inBlock}) async => NovelTtsScript(
+        services: _services,
+        novel: _novel!,
+        chapters: _chapters,
+        grouped: _grouped,
+        continueChapters: tts.continueChapters,
+        hideNotes: _settings.hideNotes,
+        pronunciations: await loadPronunciations(_services, widget.novelId),
+        loaded: {for (final e in _loaded.entries) if (e.value.content != null) e.key: e.value.content!},
+        chapter: chapter,
+        block: block,
+        inBlock: inBlock,
+      );
+
+  /// Starts TTS at the first word on screen, or stops it.
+  Future<void> _toggleTts() async {
+    if (_reading) {
+      await _tts.stop();
+      return;
+    }
+    final top = _firstWholeLine() ?? _lastTop;
+    if (top == null || _loaded[top.chapter]?.content == null || _novel == null) return;
+    // Settings are read at each start, so a change applies the next time TTS starts.
+    final tts = await loadTtsSettings(_services);
+    final script = await _ttsScript(tts, chapter: top.chapter, block: top.block, inBlock: top.inBlock);
+    if (!mounted) return;
+    _services.log.info(LogSource.reader, 'TTS: from ${_chapters[top.chapter].chapter.path}, block ${top.block} at ${top.inBlock}');
+    _shownSpot = null;
+    await _tts.start(script, tts, from: 0);
+  }
+
+  /// The sentence being spoken, as shown (highlighted and followed).
+  TtsSpot? _shownSpot;
+
+  /// Set while the reader is moved by hand during TTS; following waits until reading moves there.
+  var _userMoving = false;
+  Timer? _navTimer;
+
+  void _onTts() {
+    if (!mounted) return;
+    final spot = _reading ? _tts.spot : null;
+    if (spot == _shownSpot) {
+      setState(() {}); // on or off
+      return;
+    }
+    final firstWords = spot != null && _shownSpot == null;
+    if (spot != null && _shownSpot != null && spot.chapter != _shownSpot!.chapter) {
+      _services.log.info(LogSource.reader, 'TTS: now reading ${_chapters[spot.chapter].chapter.path}');
+    }
+    setState(() {
+      _shownSpot = spot;
+      // Speech has started: out of the way, like reading.
+      if (firstWords && _chrome) _chrome = false;
+    });
+    if (firstWords) _applySystemUi();
+    if (spot != null && !_userMoving) _followSpot(spot);
+  }
+
+  /// Keeps the spoken sentence in view: when it starts low on the screen (the bottom fifth) or off
+  /// it, it is smoothly scrolled to about a third of the way down. Otherwise the page stays put.
+  /// A chapter not laid out yet is loaded or jumped to.
+  void _followSpot(TtsSpot spot) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients || _userMoving || _shownSpot != spot) return;
+      final vp = _viewportRect();
+      if (vp == null) return;
+      final block = _blocks[(spot.chapter, spot.block)];
+      final rect = block?.globalRect();
+      final dy = block?.offsetOfText(spot.start);
+      if (block == null || rect == null || dy == null) {
+        _services.log.debug(LogSource.reader, 'TTS follow: chapter ${spot.chapter} block ${spot.block} not laid out; ${_loaded[spot.chapter]?.content != null ? 'jumping there' : 'loading it'}');
+        if (_loaded[spot.chapter]?.content != null) {
+          _reanchor((chapter: spot.chapter, block: spot.block, inBlock: spot.start));
+        } else {
+          unawaited(_ensure(spot.chapter));
+        }
+        return;
+      }
+      final y = rect.top + dy;
+      // Only when the sentence starts in the bottom fifth or off the screen: starting, or a sentence
+      // that begins in view (even a long one running below), never moves the page.
+      final endY = rect.top + (block.offsetOfText(spot.end) ?? dy) + _lineHeight;
+      final offScreen = endY <= vp.top || y >= vp.bottom;
+      if (!offScreen && y <= vp.top + vp.height * 0.8) return;
+      _services.log.debug(LogSource.reader,
+          'TTS follow: scrolling to block ${spot.block} [${spot.start}, ${spot.end}): sentence at y ${(y - vp.top).round()}..${(endY - vp.top).round()} of ${vp.height.round()} (${offScreen ? 'off screen' : 'low'})');
+      final position = _scroll.position;
+      final to = (_scroll.offset + y - (vp.top + vp.height / 3)).clamp(position.minScrollExtent, position.maxScrollExtent);
+      if (_pageEnd != null) setState(() => _pageEnd = null);
+      unawaited(_scroll.animateTo(to, duration: const Duration(milliseconds: 450), curve: Curves.easeInOut));
+    });
+  }
+
+  /// The reader was moved by hand (scroll, drag, wheel, page turn) while TTS is on: a second after
+  /// it stops moving (a fling's glide included: every movement restarts the wait), reading carries
+  /// on from the first word on screen.
+  void _movedByHand() {
+    if (!_reading) return;
+    _userMoving = true;
+    _navTimer?.cancel();
+    _navTimer = Timer(const Duration(seconds: 1), () async {
+      if (!mounted || !_reading) {
+        _userMoving = false;
+        return;
+      }
+      final top = _firstWholeLine() ?? _lastTop;
+      final spot = _shownSpot;
+      // Already there: the first whole line on screen is in the sentence being spoken.
+      if (top == null || (spot != null && spot.chapter == top.chapter && spot.block == top.block && top.inBlock >= spot.start && top.inBlock < spot.end)) {
+        _services.log.debug(LogSource.reader, 'TTS: moved by hand, but ${top == null ? 'no position on screen' : 'the screen starts in the sentence being spoken'}; not moving');
+        _userMoving = false;
+        return;
+      }
+      _services.log.debug(LogSource.reader, 'TTS: moved by hand; reading from ${_chapters[top.chapter].chapter.path}, block ${top.block} at ${top.inBlock}');
+      final tts = await loadTtsSettings(_services);
+      final script = await _ttsScript(tts, chapter: top.chapter, block: top.block, inBlock: top.inBlock);
+      if (!mounted) return;
+      _userMoving = false;
+      await _tts.jumpTo(script);
+    });
+  }
+
+  /// A reader opened while TTS reads this novel (a chapter jump replaces the reader): reading
+  /// moves to where it opened.
+  Future<void> _ttsFollowOpen() async {
+    if (!_reading || _novel == null) return;
+    final spot = _tts.spot;
+    if (spot != null && spot.chapter == _start) {
+      _shownSpot = null;
+      _onTts();
+      return;
+    }
+    final tts = await loadTtsSettings(_services);
+    final script = await _ttsScript(tts, chapter: _start, block: _startBlock, inBlock: _startInBlock);
+    if (!mounted) return;
+    await _tts.jumpTo(script);
+  }
+
+  /// The spoken sentence's range in this block, if it's here.
+  (int, int)? _speakingIn(int chapter, int block) {
+    final s = _shownSpot;
+    return s != null && s.chapter == chapter && s.block == block ? (s.start, s.end) : null;
   }
 
   bool _isRead(int i) => _chapters[i].read || _readMarked.contains(i);
@@ -1039,6 +1221,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
               onBack: () => Navigator.of(context).maybePop(),
               onChapters: _showChapters,
               onSearch: _openSearch,
+              reading: _reading,
+              onTts: _toggleTts,
               resumeLabel: _resumeIndex != null && _resumeIndex! > _current ? _shortName(_chapters[_resumeIndex!].chapter.name) : null,
               onResume: () => _jumpToChapter(_resumeIndex!),
               onSettings: () => showModalBottomSheet<void>(
@@ -1049,7 +1233,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                   return SafeArea(
                     child: SizedBox(
                       height: MediaQuery.sizeOf(context).height * 0.6,
-                      child: ReaderSettingsTabs(settings: s, onChanged: (v) => saveReaderSettings(ref, v)),
+                      child: ReaderSettingsTabs(settings: s, onChanged: (v) => saveReaderSettings(ref, v), novelId: widget.novelId, novelName: _novel?.customName ?? _novel?.name),
                     ),
                   );
                 }),
@@ -1100,6 +1284,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
               onNotification: (n) {
                 // Scrolling by hand shows everything again, and ends tap paging.
                 if (n is UserScrollNotification && n.direction != ScrollDirection.idle && !_paging) _setTapPaging(false);
+                if (n is UserScrollNotification && n.direction != ScrollDirection.idle) _movedByHand();
+                // Still gliding after a fling (or any movement while moved by hand): the wait for TTS to
+                // move there counts from when the page stops. Following is off meanwhile, so this isn't it.
+                if (n is ScrollUpdateNotification && _userMoving) _movedByHand();
                 if (n is ScrollUpdateNotification && !_paging && _pageEnd != null) setState(() => _pageEnd = null);
                 if (n is ScrollUpdateNotification) _onScroll();
                 if (n is ScrollEndNotification) {
@@ -1245,6 +1433,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
           loadImage: (src) => _services.images.load(src, pluginId: _novel?.pluginId),
           onNote: (id) => _showNote(content, id, settings),
           highlights: _query == null ? const [] : _highlightsFor(index, b),
+          speaking: _speakingIn(index, b),
         ));
       },
     );
@@ -1279,6 +1468,7 @@ class _BlockView extends StatefulWidget {
     this.hidden = false,
     this.onNote,
     this.highlights = const [],
+    this.speaking,
     required this.loadImage,
   });
   final Map<_BlockId, _BlockViewState> registry;
@@ -1298,6 +1488,9 @@ class _BlockView extends StatefulWidget {
 
   /// Search matches in this block's text: (start, end, isCurrent).
   final List<(int, int, bool)> highlights;
+
+  /// The sentence TTS is speaking, if it's in this block: (start, end) of its text.
+  final (int, int)? speaking;
 
   @override
   State<_BlockView> createState() => _BlockViewState();
@@ -1352,6 +1545,23 @@ class _BlockViewState extends State<_BlockView> {
   }
 
   /// Character offset in this block at global y.
+  /// Where the first line whose letters are wholly at or below [globalTop] starts: 0 when the text
+  /// starts below it, null when no line does (it is all above). Letters, not line spacing: a line
+  /// whose spacing pokes above the edge but whose letters don't is wholly on screen.
+  int? firstWholeLineOffset(double globalTop) {
+    final p = _paragraph;
+    if (p == null || widget.hidden) return null;
+    final local = p.globalToLocal(Offset(0, globalTop)).dy;
+    if (local <= 0) return 0;
+    final text = p.text.toPlainText();
+    double? lineTop;
+    for (final b in p.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: text.length))) {
+      if (b.top >= local - 0.5 && (lineTop == null || b.top < lineTop)) lineTop = b.top;
+    }
+    if (lineTop == null) return null;
+    return p.getPositionForOffset(Offset(1, lineTop + 1)).offset.clamp(0, widget.block.text.length);
+  }
+
   int textOffsetAt(double globalY) {
     final p = _paragraph;
     if (p == null) return 0;
@@ -1438,7 +1648,11 @@ class _BlockViewState extends State<_BlockView> {
   /// matches get a background (the current one stronger).
   List<TextSpan> _spans(TextBlock b) {
     final accent = widget.settings.accent;
-    final marks = widget.highlights;
+    // Search matches (the current one stronger) over the sentence TTS is speaking.
+    final marks = <(int, int, double)>[
+      for (final (a, z, current) in widget.highlights) (a, z, current ? 0.55 : 0.22),
+      if (widget.speaking case (final a, final z)) (a, z, 0.25),
+    ];
     final out = <TextSpan>[];
     var offset = 0;
     for (final r in b.runs) {
@@ -1457,7 +1671,7 @@ class _BlockViewState extends State<_BlockView> {
         final mark = marks.where((m) => m.$1 <= from && to <= m.$2).firstOrNull;
         out.add(TextSpan(
           text: r.text.substring(from - offset, to - offset),
-          style: mark == null ? style : style.copyWith(backgroundColor: accent.withValues(alpha: mark.$3 ? 0.55 : 0.22)),
+          style: mark == null ? style : style.copyWith(backgroundColor: accent.withValues(alpha: mark.$3)),
           recognizer: recognizer,
         ));
       }
@@ -1585,6 +1799,8 @@ class _Chrome extends StatelessWidget {
     required this.onSettings,
     required this.onChapters,
     required this.onSearch,
+    required this.reading,
+    required this.onTts,
     this.resumeLabel,
     this.onResume,
   });
@@ -1593,6 +1809,10 @@ class _Chrome extends StatelessWidget {
   final VoidCallback onSettings;
   final VoidCallback onChapters;
   final VoidCallback onSearch;
+
+  /// TTS is speaking right now (the button stops it).
+  final bool reading;
+  final VoidCallback onTts;
 
   /// Shown when reading before the furthest point, e.g. "Ch. 4444".
   final String? resumeLabel;
@@ -1625,6 +1845,11 @@ class _Chrome extends StatelessWidget {
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
               IconButton(icon: const Icon(Icons.format_list_bulleted), tooltip: 'Chapters', onPressed: onChapters),
               IconButton(icon: const Icon(Icons.search), tooltip: 'Search', onPressed: onSearch),
+              IconButton(
+                icon: Icon(reading ? Icons.stop_circle_outlined : Icons.record_voice_over_outlined),
+                tooltip: reading ? 'Stop TTS' : 'Start TTS',
+                onPressed: onTts,
+              ),
               IconButton(icon: const Icon(Icons.settings_outlined), tooltip: 'Reader settings', onPressed: onSettings),
             ]),
           ),

@@ -273,6 +273,17 @@ class NovelService {
     return html;
   }
 
+  /// The chapter's saved copy (downloaded, or saved as you read), or null when there is
+  /// none. Never fetched from the source: for TTS, which only runs on into chapters
+  /// already on the device.
+  Future<String?> storedChapterHtml(NovelRow novel, String chapterPath) async {
+    final stored = await db.downloadsDao.downloadOf(novel.id, chapterPath);
+    if (stored == null) return null;
+    final file = File('${downloadsDir.path}/${stored.filePath}');
+    if (!await file.exists()) return null;
+    return utf8.decode(gzip.decode(await file.readAsBytes()));
+  }
+
   /// Downloads a chapter for offline reading (manual: never evicted). A
   /// chapter already saved as read is kept and marked manual, not refetched.
   /// Returns false if it was already downloaded.

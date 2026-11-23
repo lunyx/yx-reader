@@ -16,7 +16,7 @@ A ground-up Flutter rewrite of LNReader that stays compatible with existing LNRe
   - [Accounts and sync](docs/architecture/sync.md): backend, sync scope, conflict rules
   - [Reader](docs/architecture/reader.md): native rendering of cleaned content, continuous cross-chapter scrolling, tap paging, read rule
   - [In-app WebView](docs/architecture/webview.md): Cloudflare, cookies, web storage capture
-  - [Reading aloud (TTS)](docs/architecture/tts.md): speech engine interface, follow-along, background controls, natural-voice benchmark findings (on hold)
+  - [Text to speech (TTS)](docs/architecture/tts.md): Edge online voices with system fallback, highlighting and following, navigation, settings, pronunciations; voices tried
   - [Local source](docs/architecture/local-source.md): novels from a folder of EPUBs (one subfolder per novel, one EPUB per volume), read in place, volume selector (planned)
 - [Priority plugins](docs/priority-plugins.md): AllNovelFull and Wuxia World must work; the Wuxia World login problem and session mirroring
 - Evaluations
