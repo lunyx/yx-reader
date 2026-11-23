@@ -73,6 +73,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   var _current = -1;
   var _chrome = false;
 
+  /// The header and footer came in because a mouse or stylus hovered where they are: moving off
+  /// them hides them again (shown by a tap, they stay).
+  var _chromeByHover = false;
+
   /// Last known reading position at the top of the viewport; the reader
   /// returns here after a reflow (fold/unfold, rotation, font changes).
   ({int chapter, int block, int inBlock})? _lastTop;
@@ -734,9 +738,22 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     } else if (x > 2 / 3) {
       _page(1);
     } else {
-      setState(() => _chrome = !_chrome);
+      setState(() {
+        _chrome = !_chrome;
+        _chromeByHover = false;
+      });
       _applySystemUi();
     }
+  }
+
+  /// A mouse or stylus moved onto ([inside]) or off the header or footer's area.
+  void _onChromeHover(bool inside) {
+    if (inside == _chrome || (!inside && !_chromeByHover)) return;
+    setState(() {
+      _chrome = inside;
+      _chromeByHover = inside;
+    });
+    _applySystemUi();
   }
 
   void _jumpToChapter(int index, {bool fromStart = false}) {
@@ -1196,8 +1213,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                 _ProgressFooter(title: title, progress: _progress, color: settings.text, background: settings.background),
             ]),
           ),
-          if (_chrome)
-            _Chrome(
+          _Chrome(
+              visible: _chrome,
+              onHover: _onChromeHover,
               title: title,
               onBack: () => Navigator.of(context).maybePop(),
               onChapters: _showChapters,
@@ -1775,6 +1793,8 @@ class _EdgeCard extends StatelessWidget {
 
 class _Chrome extends StatelessWidget {
   const _Chrome({
+    required this.visible,
+    required this.onHover,
     required this.title,
     required this.onBack,
     required this.onSettings,
@@ -1785,6 +1805,13 @@ class _Chrome extends StatelessWidget {
     this.resumeLabel,
     this.onResume,
   });
+  /// Shown. Hidden, the bars are still laid out (invisible, not tappable), so a mouse or stylus
+  /// hovering over where they are can bring them in ([onHover]).
+  final bool visible;
+
+  /// A mouse or stylus moved onto (true) or off (false) one of the bars' areas.
+  final ValueChanged<bool> onHover;
+
   final String title;
   final VoidCallback onBack;
   final VoidCallback onSettings;
@@ -1799,9 +1826,21 @@ class _Chrome extends StatelessWidget {
   final String? resumeLabel;
   final VoidCallback? onResume;
 
+  /// [bar] in a hover area of its own size. The area only notices hover (mouse, stylus; touch
+  /// has none): taps and clicks go through to the page while the bar is hidden.
+  Widget _bar(Widget bar) => MouseRegion(
+        hitTestBehavior: HitTestBehavior.translucent,
+        onEnter: (_) => onHover(true),
+        onExit: (_) => onHover(false),
+        child: IgnorePointer(
+          ignoring: !visible,
+          child: ExcludeSemantics(excluding: !visible, child: Opacity(opacity: visible ? 1 : 0, child: bar)),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => Column(children: [
-        Material(
+        _bar(Material(
           elevation: 2,
           child: SafeArea(
             bottom: false,
@@ -1817,9 +1856,9 @@ class _Chrome extends StatelessWidget {
                     ),
             ),
           ),
-        ),
+        )),
         const Spacer(),
-        Material(
+        _bar(Material(
           elevation: 2,
           child: SafeArea(
             top: false,
@@ -1834,7 +1873,7 @@ class _Chrome extends StatelessWidget {
               IconButton(icon: const Icon(Icons.settings_outlined), tooltip: 'Reader settings', onPressed: onSettings),
             ]),
           ),
-        ),
+        )),
       ]);
 }
 

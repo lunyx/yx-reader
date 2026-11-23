@@ -160,7 +160,7 @@ void main() {
   testWidgets('while speaking: the sentence is highlighted with the accent and the controls hide themselves', (tester) async {
     final engine = await start(tester, continueChapters: true, hold: true);
     expect(engine.said, ['Lee Chee Yeh woke.'], reason: 'held after the first sentence');
-    expect(find.byTooltip('Stop TTS'), findsNothing, reason: 'the controls hid once speech started');
+    expect(find.byTooltip('Stop TTS').hitTestable(), findsNothing, reason: 'the controls hid once speech started');
     // The spoken sentence has a background; the next one doesn't.
     TextSpan? spanWith(String text) {
       for (final p in tester.renderObjectList<RenderParagraph>(find.byType(RichText))) {
@@ -243,7 +243,7 @@ void main() {
     });
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('yx_reader/volume_keys'), null));
     final engine = await start(tester, continueChapters: false, hold: true);
-    expect(find.byTooltip('Stop TTS'), findsNothing, reason: 'controls hidden: the reader is focused');
+    expect(find.byTooltip('Stop TTS').hitTestable(), findsNothing, reason: 'controls hidden: the reader is focused');
     expect(taken.lastOrNull, isNot(true), reason: 'not taken while TTS reads');
     final tts = ProviderScope.containerOf(tester.element(find.byType(ReaderScreen))).read(ttsControllerProvider);
     await tester.runAsync(tts.stop);

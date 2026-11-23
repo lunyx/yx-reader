@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/app.dart';
@@ -114,6 +115,28 @@ void main() {
     await tearDownServices(tester);
   });
 
+  testWidgets('a mouse or stylus hovering over where the header or footer is shows them; moving off hides them', (tester) async {
+    await setUpServices(tester);
+    await pumpReader(tester, '/c/0');
+    final chapters = find.byTooltip('Chapters').hitTestable();
+    expect(chapters, findsNothing, reason: 'hidden at first');
+    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset(screen.width / 2, screen.height / 2));
+    await tester.pump();
+    await mouse.moveTo(Offset(screen.width / 2, screen.height - 10)); // over the footer's area
+    await settle(tester, 3);
+    expect(chapters, findsOneWidget, reason: 'the footer came in');
+    await mouse.moveTo(Offset(screen.width / 2, screen.height / 2)); // back over the text
+    await settle(tester, 3);
+    expect(chapters, findsNothing, reason: 'moving off hides them again');
+    await mouse.moveTo(Offset(screen.width / 2, 10)); // over the header's area
+    await settle(tester, 3);
+    expect(find.byTooltip('Chapters').hitTestable(), findsOneWidget, reason: 'the header brings both');
+    await tearDownServices(tester);
+  });
+
   testWidgets('top and bottom margins keep text clear of the screen edges, also after paging', (tester) async {
     await setUpServices(tester);
     const margin = 60.0;
@@ -217,7 +240,7 @@ void main() {
     double offset() => tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels;
     // The text line at global y: (top, bottom), like the reader computes it.
     (double, double)? lineAt(double y) {
-      for (final p in tester.renderObjectList<RenderParagraph>(find.byType(RichText))) {
+      for (final p in tester.renderObjectList<RenderParagraph>(find.descendant(of: find.byType(CustomScrollView), matching: find.byType(RichText)))) {
         if (!p.attached || !p.hasSize) continue;
         final local = p.globalToLocal(Offset(0, y)).dy;
         if (local < 0 || local >= p.size.height) continue;
@@ -286,7 +309,7 @@ void main() {
     Future<Object?> setting() => tester.runAsync<Object?>(() => services.db.settingsDao.getSetting('reader.tapPaging'));
     // The text line at global y: (top, bottom), as the reader measures it.
     (double, double)? lineAt(double y) {
-      for (final p in tester.renderObjectList<RenderParagraph>(find.byType(RichText))) {
+      for (final p in tester.renderObjectList<RenderParagraph>(find.descendant(of: find.byType(CustomScrollView), matching: find.byType(RichText)))) {
         if (!p.attached || !p.hasSize) continue;
         final local = p.globalToLocal(Offset(0, y)).dy;
         if (local < 0 || local >= p.size.height) continue;
