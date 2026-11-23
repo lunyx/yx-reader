@@ -13,6 +13,22 @@ Act as the project's lead engineer. The user has asked for this explicitly.
 - **Don't build or send app builds (APKs etc.) until the user has confirmed the final set of changes** (user, Nov 9 2026). Commit and push work as usual.
 - **Phone builds are arm64 only:** `flutter build apk --release --split-per-abi --target-platform android-arm64` (the file is `app-arm64-v8a-release.apk`, about 27 MB). A plain `flutter build apk --release` also packs armv7 and x86_64 and triples the size (80 MB, as 0.1.26 and 0.1.27 were by mistake). Before sending, check the APK holds `libapp.so`, `libflutter.so`, `libjsf.so`, `libsqlite3.so` and `libdartjni.so` for arm64-v8a.
 
+## Running tests
+
+**Never run plain `flutter test` in `app/`, `packages/plugin_host` or `packages/plugin_services`.** `flutter test` doesn't build FFI plugins, so every test that loads a plugin (the JS engine, jsf) fails, which looks like a pile of unrelated broken tests. Use the package's script, from Git Bash on Windows:
+
+```sh
+app/tool/test.sh                                  # the whole app suite
+app/tool/test.sh test/reader_tts_test.dart        # one file
+app/tool/test.sh --plain-name "pausing and resuming"
+packages/plugin_host/tool/test.sh
+packages/plugin_services/tool/test.sh
+```
+
+Each wraps `tool/flutter_test_with_jsf.sh`, which points jsf at its native library through `JSF_LIBRARY_PATH`: the DLL the package ships on Windows, built once with CMake on Linux and macOS. `packages/storage` doesn't load jsf; plain `flutter test` is fine there.
+
+Known on Windows: one case in `app/test/cloudflare_solver_test.dart` ("…a quick failure still is") fails, because Windows takes about 2 seconds to refuse a connection to a closed local port, longer than the test's timeout. It passes on Linux.
+
 ## Engineering
 
 Proposed; confirm with the user. Several of these depend on [open decisions](open-decisions.md).

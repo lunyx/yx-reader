@@ -32,3 +32,4 @@ A ground-up Flutter rewrite of LNReader that stays compatible with existing LNRe
 - [Roadmap](docs/roadmap.md): feature inventory by phase (MVP, phase 2, phase 3, deferred)
 - [Open decisions](docs/open-decisions.md): what's decided and what's still open
 - [Working conventions](docs/conventions.md): role, decision-making, development and testing rules
+  - **Run tests with the package's `tool/test.sh`** (e.g. `app/tool/test.sh`), never plain `flutter test`: it can't load the JS engine, so plugin tests fail. See [running tests](docs/conventions.md#running-tests).
