@@ -13,13 +13,17 @@ import 'dart:async';
 
 import 'package:flutter/rendering.dart';
 import 'package:yx_reader/tts/speech_engine.dart';
+import 'package:yx_reader/tts/tts_controller.dart';
 import 'package:yx_reader/tts/tts_settings.dart';
 
 /// Records what it was asked to say, reading the script (up to a limit). With [hold], it waits
 /// after the first sentence until [gate] completes, so a test can look at the screen mid-speech.
 class _FakeEngine implements SpeechEngine {
-  _FakeEngine({this.hold = false});
+  _FakeEngine({this.hold = false, this.heldAtWord = 0});
   final bool hold;
+
+  /// The word the voice reports being on when it holds (an interruption mid-sentence).
+  final int heldAtWord;
   var gate = Completer<void>();
   final said = <String>[];
 
@@ -38,9 +42,10 @@ class _FakeEngine implements SpeechEngine {
       if (sentences == null || run != _run) return;
       for (var s = 0; s < sentences.length; s++) {
         said.add(sentences[s]);
-        yield (paragraph: p, sentence: s);
+        yield (paragraph: p, sentence: s, word: 0);
         if (hold && first) {
           first = false;
+          if (heldAtWord > 0) yield (paragraph: p, sentence: s, word: heldAtWord);
           await gate.future; // held after each run's first sentence
           if (run != _run) return;
         }
@@ -70,7 +75,7 @@ void main() {
     }
   }
 
-  Future<_FakeEngine> start(WidgetTester tester, {required bool continueChapters, bool hold = false, String? firstChapter, double scrollBy = 0}) async {
+  Future<_FakeEngine> start(WidgetTester tester, {required bool continueChapters, bool hold = false, int heldAtWord = 0, String? firstChapter, double scrollBy = 0}) async {
     await tester.runAsync(() async {
       dir = await Directory.systemTemp.createTemp('yx_reader_tts');
       services = await AppServices.create(db: AppDatabase.memory(), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false);
@@ -84,7 +89,7 @@ void main() {
       await services.db.settingsDao.setSetting(globalPronunciationsKey, Pronunciations.toJson([(written: 'qi', sayAs: 'chee')]));
       await services.db.settingsDao.setNovelSetting(novelId, novelPronunciationsKey, Pronunciations.toJson([(written: 'Li Qi Ye', sayAs: 'Lee Chee Yeh')]));
     });
-    final engine = _FakeEngine(hold: hold);
+    final engine = _FakeEngine(hold: hold, heldAtWord: heldAtWord);
     tester.view.physicalSize = const Size(1080, 2000);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
@@ -149,6 +154,22 @@ void main() {
     engine.gate.complete();
     await settle(tester, 10);
     expect(spanWith('Li Qi Ye woke.')?.style?.backgroundColor, isNull, reason: 'the highlight goes when TTS ends');
+    await finish(tester);
+  });
+
+  testWidgets('pausing and resuming continues at the start of the interrupted word, in the displayed text', (tester) async {
+    final engine = await start(tester, continueChapters: false, hold: true, heldAtWord: 3, firstChapter: '<p>Li Qi Ye woke up early today.</p><p>Next.</p>');
+    expect(engine.said, ['Lee Chee Yeh woke up early today.']);
+    final tts = ProviderScope.containerOf(tester.element(find.byType(ReaderScreen))).read(ttsControllerProvider);
+    await tester.runAsync(tts.pause);
+    await settle(tester, 3);
+    expect(tts.paused, isTrue);
+    expect(tts.active, isTrue, reason: 'paused, not stopped');
+    await tester.runAsync(tts.resume);
+    await settle(tester, 5);
+    expect(engine.said.last, 'woke up early today.', reason: 'word 3 of the respelled sentence is "woke" in the displayed one');
+    engine.gate.complete();
+    await settle(tester, 10);
     await finish(tester);
   });
 

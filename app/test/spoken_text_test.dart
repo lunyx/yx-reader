@@ -135,19 +135,54 @@ void main() {
     int ticks(int msValue) => msValue * 10000;
 
     test('each sentence starts at its first word; paragraphs and sentence numbers carried through', () {
-      final marks = sentenceMarks(pieces, [('Lee', ticks(50)), ('bowed', ticks(400)), ('He', ticks(1200)), ('left', ticks(1500)), ('Rain', ticks(2600)), ('fell', ticks(2900))]);
-      expect(marks.map((m) => (m.paragraph, m.sentence, m.time)), [(4, 0, Duration.zero), (4, 1, ms(1200)), (5, 0, ms(2600))]);
+      final marks = speechMarks(pieces, [('Lee', ticks(50)), ('bowed', ticks(400)), ('He', ticks(1200)), ('left', ticks(1500)), ('Rain', ticks(2600)), ('fell', ticks(2900))]);
+      expect(marks.where((m) => m.word == 0).map((m) => (m.paragraph, m.sentence, m.time)), [(4, 0, Duration.zero), (4, 1, ms(1200)), (5, 0, ms(2600))]);
     });
 
     test('a sentence whose words did not match starts with the one before; times never go back', () {
-      final marks = sentenceMarks(pieces, [('Lee', ticks(50)), ('bowed', ticks(400)), ('Rain', ticks(2600))]);
-      expect(marks.map((m) => m.time), [Duration.zero, Duration.zero, ms(2600)]);
+      final marks = speechMarks(pieces, [('Lee', ticks(50)), ('bowed', ticks(400)), ('Rain', ticks(2600))]);
+      expect(marks.where((m) => m.word == 0).map((m) => m.time), [Duration.zero, Duration.zero, ms(2600)]);
     });
 
     test('a word that appears earlier is matched in order, not at its first occurrence', () {
       final p = <ChunkPiece>[(paragraph: 0, firstSentence: 0, sentences: ['He ran.', 'He hid.'])];
-      final marks = sentenceMarks(p, [('He', 0), ('ran', ticks(300)), ('He', ticks(900)), ('hid', ticks(1200))]);
-      expect(marks.map((m) => m.time), [Duration.zero, ms(900)]);
+      final marks = speechMarks(p, [('He', 0), ('ran', ticks(300)), ('He', ticks(900)), ('hid', ticks(1200))]);
+      expect(marks.where((m) => m.word == 0).map((m) => m.time), [Duration.zero, ms(900)]);
+    });
+
+    test('each word after a sentence\'s first gets a mark with its index, in time order', () {
+      final marks = speechMarks(pieces, [('Lee', ticks(50)), ('bowed', ticks(400)), ('He', ticks(1200)), ('left', ticks(1500)), ('Rain', ticks(2600)), ('fell', ticks(2900))]);
+      expect(marks.map((m) => (m.paragraph, m.sentence, m.word, m.time)), [
+        (4, 0, 0, Duration.zero),
+        (4, 0, 1, ms(400)),
+        (4, 1, 0, ms(1200)),
+        (4, 1, 1, ms(1500)),
+        (5, 0, 0, ms(2600)),
+        (5, 0, 1, ms(2900)),
+      ]);
+    });
+  });
+
+  group('resuming at a word', () {
+    test('wordsBefore counts the words that start before an offset', () {
+      expect(wordsBefore('He left — quickly.', 0), 0);
+      expect(wordsBefore('He left — quickly.', 3), 1);
+      expect(wordsBefore('He left — quickly.', 10), 2); // the dash isn't a word
+    });
+
+    test('wordStart finds the word in the displayed text', () {
+      const text = 'Lee bowed. He left the hall.';
+      const sentence = (start: 11, end: 28, text: 'He left the hall.');
+      expect(wordStart(text, sentence, 0), 11);
+      expect(wordStart(text, sentence, 2), text.indexOf('the'));
+    });
+
+    test('a respelling that changes the word count falls back to the sentence start', () {
+      const text = 'He reached Lv. 5 today.';
+      const sentence = (start: 0, end: 23, text: 'He reached Level five today.'); // same count: 5 words
+      expect(wordStart(text, sentence, 4), text.indexOf('today'));
+      const split = (start: 0, end: 23, text: 'He reached level number five today.'); // 6 words said
+      expect(wordStart(text, split, 4), 0);
     });
   });
 }

@@ -76,6 +76,23 @@ final _spaces = RegExp(r'\s+');
 /// Has something to say: a letter or a digit, in any script.
 final _wordy = RegExp(r'[\p{L}\p{N}]', unicode: true);
 
+/// The words of [s]: runs of non-spaces with a letter or digit in them.
+Iterable<RegExpMatch> _wordsIn(String s) => _nonSpaces.allMatches(s).where((m) => _wordy.hasMatch(m[0]!));
+final _nonSpaces = RegExp(r'\S+');
+
+/// How many words of [text] start before [offset]: the index of the word starting there.
+int wordsBefore(String text, int offset) => _wordsIn(text).takeWhile((m) => m.start < offset).length;
+
+/// Where word [word] (counted from 0) of [sentence] starts in [blockText], its block's displayed
+/// text, to continue at an interrupted word. The sentence's start when the words said don't line
+/// up one for one with the words shown (a respelling into several words, a lone footnote marker).
+int wordStart(String blockText, SpokenSentence sentence, int word) {
+  if (word <= 0) return sentence.start;
+  final shown = _wordsIn(blockText.substring(sentence.start, sentence.end)).toList();
+  if (shown.length != _wordsIn(sentence.text).length || word >= shown.length) return sentence.start;
+  return sentence.start + shown[word].start;
+}
+
 /// Sentence ends: . ! ? … (and CJK ones), with any closing quotes or brackets, then a space.
 final _sentenceEnd = RegExp('[.!?…。！？]+["\'”’»)\\]]*\\s+');
 
@@ -221,18 +238,22 @@ class RequestChunker {
 /// order through the request's text ([chunkText]); a sentence starts at its first matched word.
 /// A sentence with no matched word (a word the voice says differently) starts when the one
 /// before did, so times never go backwards. The first sentence starts at once.
-List<({int paragraph, int sentence, Duration time})> sentenceMarks(List<ChunkPiece> pieces, List<(String, int)> words) {
-  final spans = <({int paragraph, int sentence, int start, int end})>[];
+///
+/// Each matched word after a sentence's first also gets a mark ([word] > 0: its index in the
+/// sentence, see [wordsBefore]), so an interruption can be resumed at the word it cut.
+List<({int paragraph, int sentence, int word, Duration time})> speechMarks(List<ChunkPiece> pieces, List<(String, int)> words) {
+  final spans = <({int paragraph, int sentence, int start, int end, String text})>[];
   var pos = 0;
   for (final piece in pieces) {
     for (var j = 0; j < piece.sentences.length; j++) {
       final s = piece.sentences[j];
-      spans.add((paragraph: piece.paragraph, sentence: piece.firstSentence + j, start: pos, end: pos + s.length));
+      spans.add((paragraph: piece.paragraph, sentence: piece.firstSentence + j, start: pos, end: pos + s.length, text: s));
       pos += s.length + 1; // the space or line break after it
     }
   }
   final text = chunkText(pieces).toLowerCase();
   final starts = List<int?>.filled(spans.length, null);
+  final wordMarks = <({int span, int word, int ticks})>[];
   var cursor = 0, si = 0;
   for (final (word, ticks) in words) {
     final w = word.trim().toLowerCase();
@@ -244,13 +265,20 @@ List<({int paragraph, int sentence, Duration time})> sentenceMarks(List<ChunkPie
       si++;
     }
     starts[si] ??= ticks;
+    final index = wordsBefore(spans[si].text, at - spans[si].start);
+    if (index > 0) wordMarks.add((span: si, word: index, ticks: ticks));
   }
-  final out = <({int paragraph, int sentence, Duration time})>[];
-  var previous = 0;
+  final out = <({int paragraph, int sentence, int word, Duration time})>[];
+  var previous = 0, next = 0;
   for (var i = 0; i < spans.length; i++) {
     final t = i == 0 ? 0 : math.max(previous, starts[i] ?? previous);
     previous = t;
-    out.add((paragraph: spans[i].paragraph, sentence: spans[i].sentence, time: Duration(microseconds: t ~/ 10)));
+    out.add((paragraph: spans[i].paragraph, sentence: spans[i].sentence, word: 0, time: Duration(microseconds: t ~/ 10)));
+    for (; next < wordMarks.length && wordMarks[next].span == i; next++) {
+      final m = wordMarks[next];
+      final wt = math.max(t, m.ticks);
+      out.add((paragraph: spans[i].paragraph, sentence: spans[i].sentence, word: m.word, time: Duration(microseconds: wt ~/ 10)));
+    }
   }
   return out;
 }

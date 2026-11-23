@@ -26,15 +26,17 @@ class ListScript implements SpeechScript {
   Future<List<String>?> paragraph(int index) async => index < paragraphs.length ? paragraphs[index] : null;
 }
 
-/// Where speech is: paragraph [paragraph] of the script, its sentence [sentence].
-typedef TtsProgress = ({int paragraph, int sentence});
+/// Where speech is: paragraph [paragraph] of the script, its sentence [sentence], and the word
+/// being said in it ([word], counted from 0 as [wordsBefore] counts; 0 at a sentence's start).
+typedef TtsProgress = ({int paragraph, int sentence, int word});
 
 /// Speaks text aloud. Our own narrow interface so engines can be swapped (system
 /// voices, online voices, on-device neural voices), like the JS engine. See
 /// docs/architecture/tts.md.
 abstract class SpeechEngine {
   /// Speaks [script] from paragraph [from] to its end. The stream gives each sentence as it
-  /// starts, and closes when all is spoken or [stop] is called.
+  /// starts and, where the voice reports them, each word after its first; it closes when all is
+  /// spoken or [stop] is called.
   Stream<TtsProgress> speak(SpeechScript script, {int from = 0});
 
   /// Stops speaking; the stream from [speak] closes.
@@ -52,13 +54,17 @@ class SystemSpeechEngine implements SpeechEngine {
     _tts
       ..setCompletionHandler(_finish)
       ..setCancelHandler(_finish)
-      ..setErrorHandler((_) => _finish());
+      ..setErrorHandler((_) => _finish())
+      ..setProgressHandler((text, start, end, word) => _onWord?.call(start));
     unawaited(_tts.setSpeechRate((0.5 * speed).clamp(0.0, 1.0)));
   }
 
   final _tts = FlutterTts();
   Completer<void>? _speaking;
   var _run = 0;
+
+  /// The sentence being said: told where each word starts in it.
+  void Function(int start)? _onWord;
 
   void _finish() {
     final c = _speaking;
@@ -74,17 +80,35 @@ class SystemSpeechEngine implements SpeechEngine {
   }
 
   @override
-  Stream<TtsProgress> speak(SpeechScript script, {int from = 0}) async* {
+  Stream<TtsProgress> speak(SpeechScript script, {int from = 0}) {
     final run = ++_run;
-    for (var p = from;; p++) {
-      final sentences = await script.paragraph(p);
-      if (sentences == null || run != _run) return;
-      for (var s = 0; s < sentences.length; s++) {
-        if (run != _run) return;
-        yield (paragraph: p, sentence: s);
-        await _say(sentences[s]);
+    final out = StreamController<TtsProgress>();
+    () async {
+      try {
+        for (var p = from;; p++) {
+          final sentences = await script.paragraph(p);
+          if (sentences == null || run != _run) return;
+          for (var s = 0; s < sentences.length; s++) {
+            if (run != _run) return;
+            final text = sentences[s];
+            out.add((paragraph: p, sentence: s, word: 0));
+            var last = 0;
+            _onWord = (start) {
+              final word = wordsBefore(text, start);
+              if (run == _run && word > last) {
+                last = word;
+                out.add((paragraph: p, sentence: s, word: word));
+              }
+            };
+            await _say(text);
+          }
+        }
+      } finally {
+        _onWord = null;
+        await out.close();
       }
-    }
+    }();
+    return out.stream;
   }
 
   @override
@@ -131,7 +155,7 @@ class TtsTuning {
   final Duration keepPlayed;
 }
 
-/// Fetched audio for a request: the file, when each of its sentences starts, and its size.
+/// Fetched audio for a request: the file, when each of its sentences and words starts, and its size.
 typedef _Audio = ({File file, List<({TtsProgress at, Duration time})> marks, int bytes});
 
 /// A request's worth of text ([ChunkPiece]s) and its audio once fetched.
@@ -283,7 +307,7 @@ class EdgeSpeechEngine implements SpeechEngine {
           final paragraphs = [for (final piece in part.pieces) piece.sentences];
           await for (final p in fallback.speak(ListScript(paragraphs))) {
             final piece = part.pieces[p.paragraph];
-            yield (paragraph: piece.paragraph, sentence: piece.firstSentence + p.sentence);
+            yield (paragraph: piece.paragraph, sentence: piece.firstSentence + p.sentence, word: p.word);
           }
           continue;
         }
@@ -322,7 +346,7 @@ class EdgeSpeechEngine implements SpeechEngine {
         final audioBytes = bytes.takeBytes();
         if (audioBytes.isNotEmpty) {
           await into.writeAsBytes(audioBytes, flush: true);
-          final marks = [for (final m in sentenceMarks(part.pieces, words)) (at: (paragraph: m.paragraph, sentence: m.sentence), time: m.time)];
+          final marks = [for (final m in speechMarks(part.pieces, words)) (at: (paragraph: m.paragraph, sentence: m.sentence, word: m.word), time: m.time)];
           log?.call(LogLevel.debug, 'TTS (Edge): ${text.length} chars in ${sw.elapsedMilliseconds} ms (${audioBytes.length ~/ 1024} KB, ${words.length} word timings)');
           return (file: into, marks: marks, bytes: audioBytes.length);
         }
@@ -340,7 +364,7 @@ class EdgeSpeechEngine implements SpeechEngine {
     return head.runes.map((r) => r >= 0x20 && r < 0x7F ? String.fromCharCode(r) : '<U+${r.toRadixString(16).toUpperCase().padLeft(4, '0')}>').join();
   }
 
-  /// Plays [audio], giving each sentence as the player reaches it.
+  /// Plays [audio], giving each sentence and word as the player reaches it.
   Stream<TtsProgress> _play(_Audio audio, int run) {
     final out = StreamController<TtsProgress>();
     var next = 0;

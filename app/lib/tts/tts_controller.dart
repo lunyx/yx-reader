@@ -53,6 +53,9 @@ class NovelTtsScript implements SpeechScript {
   final Pronunciations pronunciations;
 
   final Map<int, ChapterContent> _loaded;
+
+  /// The content of each chapter reached (to find a word again in its displayed text).
+  final _contents = <int, ChapterContent>{};
   final int _first;
   final _segments = <({int chapter, List<TtsParagraph> paragraphs})>[];
   var _ended = false;
@@ -100,6 +103,34 @@ class NovelTtsScript implements SpeechScript {
     }
   }
 
+  /// The same reading, starting at [chapter], [block], offset [inBlock] of its displayed text.
+  NovelTtsScript startingAt({required int chapter, required int block, required int inBlock}) => NovelTtsScript(
+        services: services,
+        novel: novel,
+        chapters: chapters,
+        grouped: grouped,
+        continueChapters: continueChapters,
+        hideNotes: hideNotes,
+        pronunciations: pronunciations,
+        loaded: {..._loaded, ..._contents},
+        chapter: chapter,
+        block: block,
+        inBlock: inBlock,
+      );
+
+  /// The same reading, continuing at word [word] of sentence [sentence] of paragraph [index]
+  /// (where it was interrupted): at that word's start, or the sentence's (see [wordStart]).
+  /// Null if that paragraph hasn't been reached.
+  NovelTtsScript? resumingAt(int index, int sentence, int word) {
+    final where = at(index);
+    final content = where == null ? null : _contents[where.chapter];
+    if (where == null || content == null || sentence >= where.paragraph.sentences.length) return null;
+    final block = content.blocks[where.paragraph.block];
+    final s = where.paragraph.sentences[sentence];
+    final inBlock = block is TextBlock ? wordStart(block.text, s, word) : s.start;
+    return startingAt(chapter: where.chapter, block: where.paragraph.block, inBlock: inBlock);
+  }
+
   int _neighbour(int index) {
     final n = index + 1;
     if (n >= chapters.length) return -1;
@@ -122,6 +153,7 @@ class NovelTtsScript implements SpeechScript {
       }
       content = cleanChapter(html);
     }
+    _contents[next] = content;
     final first = _segments.isEmpty;
     _segments.add((
       chapter: next,
@@ -153,6 +185,13 @@ class TtsController extends ChangeNotifier {
   /// The sentence being spoken; null until speech starts.
   TtsSpot? spot;
 
+  /// Where the voice is in the current script, to the word (for [resume]).
+  TtsProgress? _heard;
+
+  /// Reading is paused: TTS stays on, and [resume] continues at the interrupted word.
+  bool get paused => _paused;
+  var _paused = false;
+
   /// Starts reading [script] at paragraph [from] (stopping anything already being read).
   Future<void> start(NovelTtsScript script, TtsSettings settings, {required int from}) async {
     await stop();
@@ -160,6 +199,7 @@ class TtsController extends ChangeNotifier {
     _script = script;
     _engine = _buildEngine(settings);
     spot = null;
+    _heard = null;
     notifyListeners();
     _speak(from);
   }
@@ -173,9 +213,14 @@ class TtsController extends ChangeNotifier {
           if (run != _run) return;
           final where = script.at(p.paragraph);
           if (where == null || p.sentence >= where.paragraph.sentences.length) continue;
+          _heard = p;
           final s = where.paragraph.sentences[p.sentence];
-          spot = (chapter: where.chapter, block: where.paragraph.block, start: s.start, end: s.end);
-          notifyListeners();
+          final next = (chapter: where.chapter, block: where.paragraph.block, start: s.start, end: s.end);
+          if (next != spot) {
+            // Words come several times a second; listeners only care about the sentence.
+            spot = next;
+            notifyListeners();
+          }
         }
       } on Object catch (e, st) {
         _services.log.error(LogSource.reader, 'TTS failed', error: e, stack: st);
@@ -195,11 +240,34 @@ class TtsController extends ChangeNotifier {
     return true;
   }
 
+  /// Pauses reading (an interruption, the pause button). TTS stays on; [resume] continues.
+  Future<void> pause() async {
+    final engine = _engine;
+    if (engine == null || _paused) return;
+    _paused = true;
+    _run++; // retire the reading loop: its end means paused here, not "nothing left to read"
+    notifyListeners();
+    await engine.stop();
+  }
+
+  /// Continues after [pause], at the start of the word that was being said.
+  Future<void> resume() async {
+    final script = _script, heard = _heard;
+    if (_engine == null || !_paused || script == null) return;
+    _paused = false;
+    final from = heard == null ? null : script.resumingAt(heard.paragraph, heard.sentence, heard.word);
+    if (from != null) _script = from;
+    notifyListeners();
+    _speak(from != null ? 0 : (heard?.paragraph ?? 0));
+  }
+
   Future<void> stop() async {
     _run++;
     final engine = _engine;
     _engine = null;
     spot = null;
+    _heard = null;
+    _paused = false;
     _detachTimer?.cancel();
     if (engine != null) {
       notifyListeners();
