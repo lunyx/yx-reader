@@ -73,6 +73,7 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
             novelId: s.pathParameters['novelId']!,
             chapterPath: s.uri.queryParameters['chapter']!,
             fromStart: s.uri.queryParameters['from'] == 'start',
+            atTts: s.uri.queryParameters['at'] == 'tts',
           ),
         ),
         GoRoute(
@@ -124,8 +125,11 @@ String novelLocation(String pluginId, String path) =>
 /// The Updates tab.
 const updatesLocation = '/updates';
 
-String readerLocation(String novelId, String chapterPath, {bool fromStart = false}) =>
-    Uri(path: '/reader/$novelId', queryParameters: {'chapter': chapterPath, if (fromStart) 'from': 'start'}).toString();
+/// The reader at [chapterPath]. [atTts]: going back to where you are (Continue, History,
+/// History): while TTS reads the novel, the reader opens at its sentence and leaves it alone.
+String readerLocation(String novelId, String chapterPath, {bool fromStart = false, bool atTts = false}) => Uri(
+    path: '/reader/$novelId',
+    queryParameters: {'chapter': chapterPath, if (fromStart) 'from': 'start', if (atTts) 'at': 'tts'}).toString();
 /// The Local source's file navigator.
 const localFilesLocation = '/local/files';
 

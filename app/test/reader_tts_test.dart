@@ -21,8 +21,11 @@ import 'package:yx_reader/tts/tts_settings.dart';
 /// Records what it was asked to say, reading the script (up to a limit). With [hold], it waits
 /// after the first sentence until [gate] completes, so a test can look at the screen mid-speech.
 class _FakeEngine implements SpeechEngine {
-  _FakeEngine({this.hold = false, this.heldAtWord = 0});
+  _FakeEngine({this.hold = false, this.heldAtWord = 0, this.holdOn});
   final bool hold;
+
+  /// Holds after saying this sentence (until [gate] completes), wherever it comes.
+  final String? holdOn;
 
   /// The word the voice reports being on when it holds (an interruption mid-sentence).
   final int heldAtWord;
@@ -45,6 +48,10 @@ class _FakeEngine implements SpeechEngine {
       for (var s = 0; s < sentences.length; s++) {
         said.add(sentences[s]);
         yield (paragraph: p, sentence: s, word: 0);
+        if (sentences[s] == holdOn) {
+          await gate.future;
+          if (run != _run) return;
+        }
         if (hold && first) {
           first = false;
           if (heldAtWord > 0) yield (paragraph: p, sentence: s, word: heldAtWord);
@@ -95,7 +102,8 @@ void main() {
     }
   }
 
-  Future<_FakeEngine> start(WidgetTester tester, {required bool continueChapters, bool hold = false, int heldAtWord = 0, String? firstChapter, double scrollBy = 0}) async {
+  Future<_FakeEngine> start(WidgetTester tester,
+      {required bool continueChapters, bool hold = false, int heldAtWord = 0, String? holdOn, String? firstChapter, double scrollBy = 0}) async {
     await tester.runAsync(() async {
       dir = await Directory.systemTemp.createTemp('yx_reader_tts');
       services = await AppServices.create(db: AppDatabase.memory(), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false);
@@ -109,7 +117,7 @@ void main() {
       await services.db.settingsDao.setSetting(globalPronunciationsKey, Pronunciations.toJson([(written: 'qi', sayAs: 'chee')]));
       await services.db.settingsDao.setNovelSetting(novelId, novelPronunciationsKey, Pronunciations.toJson([(written: 'Li Qi Ye', sayAs: 'Lee Chee Yeh')]));
     });
-    final engine = _FakeEngine(hold: hold, heldAtWord: heldAtWord);
+    final engine = _FakeEngine(hold: hold, heldAtWord: heldAtWord, holdOn: holdOn);
     controls = _FakeControls();
     tester.view.physicalSize = const Size(1080, 2000);
     tester.view.devicePixelRatio = 2.5;
@@ -279,6 +287,30 @@ void main() {
       await services.dispose();
       await dir.delete(recursive: true);
     });
+  });
+
+  testWidgets('Continue while TTS reads a later chapter opens the reader at its sentence and leaves TTS alone', (tester) async {
+    final engine = await start(tester, continueChapters: true, holdOn: 'Second chapter begins.');
+    final tts = ProviderScope.containerOf(tester.element(find.byType(ReaderScreen))).read(ttsControllerProvider);
+    expect(tts.spot?.chapter, 1, reason: 'TTS is in the second chapter');
+    Widget app(Widget home) => ProviderScope(
+          overrides: [
+            servicesProvider.overrideWithValue(services),
+            speechEngineFactoryProvider.overrideWithValue((s) => engine..settings = s),
+            mediaControlsProvider.overrideWithValue(controls),
+          ],
+          child: MaterialApp(home: home),
+        );
+    // Leave the reader, then come back with Continue, which points at the first chapter.
+    await tester.pumpWidget(app(const SizedBox()));
+    await settle(tester, 5);
+    final runs = engine.froms.length;
+    await tester.pumpWidget(app(ReaderScreen(novelId: novelId, chapterPath: '/c/0', atTts: true)));
+    await settle(tester, 20);
+    expect(engine.froms.length, runs, reason: 'TTS was not moved back to the page');
+    expect(find.textContaining('Second chapter begins.', findRichText: true).hitTestable(), findsOneWidget, reason: 'opened where TTS reads');
+    engine.gate.complete();
+    await finish(tester);
   });
 
   testWidgets('scrolling by hand moves reading to the new top a moment after it stops, and TTS stays on', (tester) async {

@@ -33,7 +33,7 @@ class HistoryScreen extends ConsumerWidget {
                   title: Text(h.novel.customName ?? h.novel.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                   subtitle: Text(
                       '${h.chapterName == null ? h.state.chapterPath : chapterLabel(h.chapterName!, h.section, sectionCount: h.sectionCount, mode: modes[h.novel.id], defaultOn: defaultOn, local: h.novel.pluginId == localPluginId)} · ${_ago(h.state.lastReadAt!)}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                  onTap: () => context.push(readerLocation(h.novel.id, h.state.chapterPath)),
+                  onTap: () => context.push(readerLocation(h.novel.id, h.state.chapterPath, atTts: true)),
                   trailing: IconButton(
                     icon: const Icon(Icons.info_outline),
                     onPressed: () => context.push(novelLocation(h.novel.pluginId, h.novel.path)),

@@ -746,7 +746,7 @@ class _ContinueButton extends ConsumerWidget {
               ? null
               : () {
                   onOpen(target!);
-                  context.push(readerLocation(novelId, target.chapter.path));
+                  context.push(readerLocation(novelId, target.chapter.path, atTts: true));
                 },
         );
       },

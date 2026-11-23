@@ -34,12 +34,17 @@ import 'reading_session.dart';
 /// to a line, a chapter is marked read once the next chapter's text is visible,
 /// and the position is saved as a text anchor.
 class ReaderScreen extends ConsumerStatefulWidget {
-  const ReaderScreen({super.key, required this.novelId, required this.chapterPath, this.fromStart = false});
+  const ReaderScreen({super.key, required this.novelId, required this.chapterPath, this.fromStart = false, this.atTts = false});
   final String novelId;
   final String chapterPath;
 
   /// Open at the top of the chapter, not its saved position.
   final bool fromStart;
+
+  /// Going back to where you are (Continue, History): while TTS reads this novel, open
+  /// at its sentence and leave it alone. Otherwise (a chapter picked, a jump in the reader) TTS
+  /// moves to the page that opens.
+  final bool atTts;
 
   @override
   ConsumerState<ReaderScreen> createState() => _ReaderScreenState();
@@ -228,6 +233,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       _chapters = session.chapters;
       _grouped = session.grouped;
       _start = math.max(0, _chapters.indexWhere((c) => c.chapter.path == widget.chapterPath));
+      final ttsSpot = widget.atTts && _tts.active && _tts.novelId == widget.novelId ? _tts.spot : null;
+      if (ttsSpot != null) _start = ttsSpot.chapter;
       // Set last: build() reads _start as soon as _novel is non-null.
       _novel = session.novel;
       final state = await lib.stateOf(widget.novelId, widget.chapterPath);
@@ -237,8 +244,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       unawaited(session.loadAround(_start));
       await session.whenLoaded(_start);
       final content = _loaded[_start]?.content;
-      final anchor = state == null || widget.fromStart ? null : TextAnchor.fromRow(state);
-      if (content != null && anchor != null) {
+      final anchor = state == null || widget.fromStart || ttsSpot != null ? null : TextAnchor.fromRow(state);
+      if (ttsSpot != null) {
+        _startBlock = ttsSpot.block;
+        _startInBlock = ttsSpot.start;
+      } else if (content != null && anchor != null) {
         final offset = _resolveAnchor(content, anchor);
         final located = content.locate(offset);
         _startBlock = located.$1;
@@ -897,7 +907,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   Future<void> _ttsFollowOpen() async {
     if (!_reading || _novel == null) return;
     final spot = _tts.spot;
-    if (spot != null && spot.chapter == _start) {
+    // Back to where you are: show what TTS reads, wherever it has got to meanwhile.
+    if (widget.atTts || (spot != null && spot.chapter == _start)) {
       _shownSpot = null;
       _onTts();
       return;
