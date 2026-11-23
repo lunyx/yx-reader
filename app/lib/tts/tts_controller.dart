@@ -8,7 +8,10 @@ import 'package:storage/storage.dart';
 import '../core/app_log.dart';
 import '../core/services.dart';
 import '../reader/content.dart';
+import '../reader/reading_position.dart';
 import '../reader/reading_session.dart';
+import '../settings/app_settings.dart';
+import 'car_library.dart';
 import 'media_controls.dart';
 import 'pronunciations.dart';
 import 'speech_engine.dart';
@@ -172,9 +175,14 @@ class _ResumedScript implements SpeechScript {
 /// stops when asked to (the reader's button, the media controls) or at the end of what can be
 /// loaded. A reader showing the novel shows what is being spoken ([spot]) and moves it ([jumpTo]);
 /// the reading session keeps loading ahead as playback moves, with or without one.
+///
+/// It also starts reading without a reader ([playNovel]): a pick in Android Auto's library
+/// ([CarLibrary], offered from startup), or the system resuming the novel read last. As it reads it
+/// saves where it is and marks the chapters it finishes read, as reading them would.
 class TtsController extends ChangeNotifier {
   TtsController(this._services, this._buildEngine, this._controls) {
     _commands = _controls.events.listen(_onCommand);
+    unawaited(_controls.setLibrary(CarLibrary(_services).children));
   }
 
   final AppServices _services;
@@ -222,7 +230,103 @@ class TtsController extends ChangeNotifier {
     notifyListeners();
     _showChapter(script.startChapter);
     unawaited(_controls.setPlaying(true));
+    // What Android Auto (or a Bluetooth play) resumes later: this novel, where it was saved.
+    unawaited(_controls.setResumption(CarLibrary.resumption(script.novel)));
     _speak(from);
+  }
+
+  /// Starts reading [novelId] without a reader (a pick in Android Auto, the system resuming it):
+  /// at [chapterPath] from its saved spot (from its start once it's read, as the chapter list
+  /// opens it), or else where Continue opens the novel. Already reading the novel, a request for
+  /// the novel itself carries on (resuming if paused) rather than starting over: Android Auto
+  /// sends it again when it reconnects.
+  Future<void> playNovel(String novelId, {String? chapterPath}) async {
+    if (active && this.novelId == novelId && chapterPath == null) {
+      if (_paused) await resume();
+      return;
+    }
+    final services = _services, lib = services.db.libraryDao;
+    final reading = session;
+    final s = reading != null && reading.novel.id == novelId ? reading : await ReadingSession.open(services, novelId);
+    if (s == null || s.chapters.isEmpty) {
+      services.log.warn(LogSource.reader, 'TTS: nothing to read in novel $novelId');
+      return;
+    }
+    s.retain(); // while getting ready
+    try {
+      final path = chapterPath ?? await lib.continueChapter(novelId);
+      var index = path == null ? -1 : s.chapters.indexWhere((c) => c.chapter.path == path);
+      // Never opened: the first unread chapter, as the novel's Start reading button.
+      if (index < 0) index = math.max(0, s.chapters.indexWhere((c) => !c.read));
+      final chapter = s.chapters[index];
+      unawaited(s.loadAround(index));
+      final content = (await s.whenLoaded(index)).content;
+      if (content == null) {
+        services.log.warn(LogSource.reader, 'TTS: ${chapter.chapter.path} could not be loaded; not starting');
+        return;
+      }
+      final state = await lib.stateOf(novelId, chapter.chapter.path);
+      // As saved now (the session's list can be older than a read mark).
+      final anchor = state == null || (chapterPath != null && state.read) ? null : TextAnchor.fromRow(state);
+      final (block, inBlock) = anchor == null ? (0, 0) : content.locate(resolveAnchor(content, anchor));
+      final tts = await loadTtsSettings(services);
+      final reader = ReaderSettings.fromJson(await services.db.settingsDao.getSetting(readerSettingsKey));
+      final script = NovelTtsScript(
+        session: s,
+        continueChapters: tts.continueChapters,
+        hideNotes: reader.hideNotes,
+        pronunciations: await loadPronunciations(services, novelId),
+        chapter: index,
+        block: block,
+        inBlock: inBlock,
+      );
+      services.log.info(LogSource.reader, 'TTS: from ${chapter.chapter.path}, block $block at $inBlock (no reader)');
+      await start(script, tts, from: 0);
+    } finally {
+      s.release();
+    }
+  }
+
+  /// A library entry picked, or resumed by the system (see [CarLibrary]).
+  void _onPick(String? item) {
+    switch (item == null ? null : CarItem.parse(item)) {
+      case CarNovel(:final novel):
+        unawaited(playNovel(novel));
+      case CarChapter(:final novel, :final path):
+        unawaited(playNovel(novel, chapterPath: path));
+      default:
+        _services.log.warn(LogSource.reader, 'TTS: no such library entry: $item');
+    }
+  }
+
+  /// When the position was last saved; it follows the voice every [_saveEvery] at most.
+  var _savedAt = DateTime(0);
+  static const _saveEvery = Duration(seconds: 5);
+
+  /// Reading moved from [before] to [now] (sentences; [before] null at a start or a jump): a
+  /// chapter read to its end and left for the next is marked read, and the position is saved now
+  /// and then, as reading on screen does.
+  void _record(TtsSpot? before, TtsSpot now) {
+    final script = _script;
+    if (script == null) return;
+    final finished = before != null && now.chapter > before.chapter;
+    if (finished) {
+      unawaited(_services.db.libraryDao
+          .setRead(script.novel.id, [script.chapters[before.chapter].chapter.path], read: true)
+          .catchError((Object e) => _services.log.warn(LogSource.reader, 'TTS: marking read failed: $e')));
+    }
+    if (before == null || finished || DateTime.now().difference(_savedAt) >= _saveEvery) _savePosition(now);
+  }
+
+  /// Saves [at] as where the novel is read to (forward only: Continue goes to the furthest point).
+  void _savePosition(TtsSpot? at) {
+    final script = _script;
+    final content = at == null ? null : script?.session.loaded[at.chapter]?.content;
+    if (script == null || at == null || content == null || at.block >= content.starts.length) return;
+    _savedAt = DateTime.now();
+    unawaited(_services.db.libraryDao
+        .savePosition(script.novel.id, script.chapters[at.chapter].chapter.path, anchorAt(content, content.starts[at.block] + at.start), forwardOnly: true)
+        .catchError((Object e) => _services.log.warn(LogSource.reader, 'TTS: saving the position failed: $e')));
   }
 
   /// Shows [chapter] of the novel being read in the media controls.
@@ -237,6 +341,7 @@ class TtsController extends ChangeNotifier {
   }
 
   void _onCommand(MediaControlEvent e) {
+    if (e.command == MediaCommand.playItem) return _onPick(e.item);
     if (_engine == null) return;
     switch (e.command) {
       case MediaCommand.play:
@@ -249,6 +354,8 @@ class TtsController extends ChangeNotifier {
         unawaited(skip(-1));
       case MediaCommand.stop:
         unawaited(stop());
+      case MediaCommand.playItem:
+        break; // above
     }
   }
 
@@ -281,6 +388,7 @@ class TtsController extends ChangeNotifier {
           final next = (chapter: where.chapter, block: where.paragraph.block, start: s.start, end: s.end);
           if (next != spot) {
             // Words come several times a second; listeners only care about the sentence.
+            _record(spot, next);
             spot = next;
             notifyListeners();
             _showChapter(where.chapter);
@@ -325,6 +433,7 @@ class TtsController extends ChangeNotifier {
     if (engine == null || _paused) return;
     _paused = true;
     _run++; // retire the reading loop: its end means paused here, not "nothing left to read"
+    _savePosition(spot);
     notifyListeners();
     unawaited(_controls.setPlaying(false));
     await engine.stop();
@@ -348,6 +457,7 @@ class TtsController extends ChangeNotifier {
   /// Turns TTS off, and the media controls with it.
   Future<void> stop() async {
     final wasOn = _engine != null;
+    if (wasOn) _savePosition(spot);
     await _stopReading();
     _shownChapter = null;
     _script?.session.release();

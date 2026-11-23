@@ -27,6 +27,7 @@ import '../tts/tts_settings.dart';
 import 'content.dart';
 import 'reader_image.dart';
 import 'reader_settings_panel.dart';
+import 'reading_position.dart';
 import 'reading_session.dart';
 
 /// One continuous column across chapters (see docs/architecture/reader.md):
@@ -235,7 +236,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
         _startBlock = ttsSpot.block;
         _startInBlock = ttsSpot.start;
       } else if (content != null && anchor != null) {
-        final offset = _resolveAnchor(content, anchor);
+        final offset = resolveAnchor(content, anchor);
         final located = content.locate(offset);
         _startBlock = located.$1;
         _startInBlock = located.$2;
@@ -300,21 +301,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   }
 
   void _retry(int index) => unawaited(_session?.retry(index));
-
-  /// Offset for a saved anchor: as stored if the text still matches, else
-  /// where its quote is found, else the same fraction of the way in.
-  static int _resolveAnchor(ChapterContent c, TextAnchor a) {
-    final t = c.normalizedText;
-    bool matchesAt(int o) =>
-        o >= 0 && o <= t.length && t.substring(math.max(0, o - a.prefix.length), o) == a.prefix && t.startsWith(a.suffix, o);
-    if (matchesAt(a.offset)) return a.offset;
-    final quote = a.prefix + a.suffix;
-    if (quote.isNotEmpty) {
-      final at = t.indexOf(quote);
-      if (at >= 0) return at + a.prefix.length;
-    }
-    return (a.fraction * t.length).round().clamp(0, t.length);
-  }
 
   // --- position tracking ---
 
@@ -473,7 +459,6 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
     final content = _loaded[top.chapter]?.content;
     if (content == null || content.blocks.isEmpty) return;
     final offset = (content.starts[top.block] + top.inBlock).clamp(0, content.length);
-    final t = content.normalizedText;
     final lib = _services.db.libraryDao;
     final path = _chapters[top.chapter].chapter.path;
     // Forward only: scrolling back up and leaving keeps the furthest point read,
@@ -482,12 +467,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
       widget.novelId,
       path,
       forwardOnly: true,
-      TextAnchor(
-        offset: offset,
-        length: t.length,
-        prefix: t.substring(math.max(0, offset - 32), offset),
-        suffix: t.substring(offset, math.min(t.length, offset + 32)),
-      ),
+      anchorAt(content, offset),
     );
     if (_spent.elapsedMilliseconds > 1000) {
       lib.addTimeSpent(widget.novelId, path, _spent.elapsed);

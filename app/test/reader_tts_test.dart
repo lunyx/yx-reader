@@ -85,8 +85,19 @@ class _FakeControls implements MediaControls {
   Future<void> setPlaying(bool playing) async => calls.add(playing ? 'playing' : 'paused');
   @override
   Future<void> hide() async => calls.add('hide');
+  @override
+  Future<void> setLibrary(LibraryChildren children) async => library = children;
+  @override
+  Future<void> setResumption(LibraryEntry? entry) async => resumption = entry;
 
-  void press(MediaCommand command) => presses.add((command: command, interruption: false));
+  /// The library offered to media browsers, and what the system resumes.
+  LibraryChildren? library;
+  LibraryEntry? resumption;
+
+  void press(MediaCommand command) => presses.add((command: command, interruption: false, item: null, resumed: false));
+
+  /// A library entry picked in the car ([resumed]: the system resuming it).
+  void pick(String item, {bool resumed = false}) => presses.add((command: MediaCommand.playItem, interruption: false, item: item, resumed: resumed));
 }
 
 void main() {

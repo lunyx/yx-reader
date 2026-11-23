@@ -37,11 +37,16 @@ class ReadingSession {
     final novel = await lib.novelById(novelId);
     if (novel == null) return null;
     final chapters = await lib.watchChapters(novelId).first;
-    final mode = groupModeFromJson((await services.db.settingsDao.novelSettings(novelId))[groupModeKey]);
-    final defaultOn = ChapterListSettings.fromJson(await services.db.settingsDao.getSetting(chapterListSettingsKey)).groupOnlineBySection;
-    final grouped = isGrouped(sectionCount: sectionsOf(chapters).length, local: novel.pluginId == localPluginId, mode: mode, defaultOn: defaultOn);
+    final grouped = await groupedBySection(services, novel, chapters);
     final settings = ReaderSettings.fromJson(await services.db.settingsDao.getSetting(readerSettingsKey));
     return ReadingSession(services: services, novel: novel, chapters: chapters, grouped: grouped, settings: settings);
+  }
+
+  /// Whether [novel]'s [chapters] are grouped by section (its own setting, else the default).
+  static Future<bool> groupedBySection(AppServices services, NovelRow novel, List<ChapterWithState> chapters) async {
+    final mode = groupModeFromJson((await services.db.settingsDao.novelSettings(novel.id))[groupModeKey]);
+    final defaultOn = ChapterListSettings.fromJson(await services.db.settingsDao.getSetting(chapterListSettingsKey)).groupOnlineBySection;
+    return isGrouped(sectionCount: sectionsOf(chapters).length, local: novel.pluginId == localPluginId, mode: mode, defaultOn: defaultOn);
   }
 
   final AppServices services;

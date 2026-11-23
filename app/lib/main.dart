@@ -7,6 +7,7 @@ import 'app.dart';
 import 'core/app_log.dart';
 import 'core/licenses.dart';
 import 'core/services.dart';
+import 'tts/tts_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,8 +22,9 @@ Future<void> main() async {
     services.log.error(LogSource.app, 'Uncaught error', error: error, stack: stack);
     return false;
   };
-  runApp(ProviderScope(
-    overrides: [servicesProvider.overrideWithValue(services)],
-    child: const YxReaderApp(),
-  ));
+  final container = ProviderContainer(overrides: [servicesProvider.overrideWithValue(services)]);
+  // TTS and its media controls from the start, not when a screen first asks: Android Auto can
+  // start the app without a screen (no widgets are built) and browse its library or resume it.
+  container.read(ttsControllerProvider);
+  runApp(UncontrolledProviderScope(container: container, child: const YxReaderApp()));
 }

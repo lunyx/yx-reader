@@ -1,16 +1,28 @@
 package net.lunyx.yxreader
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.view.KeyEvent
-import io.flutter.embedding.android.FlutterActivity
+import dev.wyrin.flutter_media_session.FlutterMediaSessionActivity
+import dev.wyrin.flutter_media_session.FlutterMediaSessionEngine
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+/**
+ * The app's screen. Its Flutter engine is shared with the media service (see the
+ * background_engine meta-data in the manifest): Android Auto can start the app without a screen,
+ * the screen attaches to that engine when the app is opened, and the engine keeps running when
+ * the screen closes. So the channels here are set up each time a screen attaches, and removed
+ * when it goes.
+ */
+class MainActivity : FlutterMediaSessionActivity() {
     private var askedForNotifications = false
+
+    /** The engine was already running when this screen attached (Dart has started up). */
+    private var engineWasRunning = false
     private var channel: MethodChannel? = null
 
     /** The volume buttons turn pages while the reader asks for them (see VolumeKeys in Dart). */
@@ -19,6 +31,11 @@ class MainActivity : FlutterActivity() {
 
     /** Route from a tapped notification that Dart hasn't taken yet (cold start). */
     private var pendingRoute: String? = null
+
+    override fun provideFlutterEngine(context: Context): FlutterEngine {
+        engineWasRunning = FlutterMediaSessionEngine.isRunning()
+        return super.provideFlutterEngine(context)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -39,7 +56,9 @@ class MainActivity : FlutterActivity() {
         }
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "yx_reader/keep_alive")
         this.channel = channel
-        pendingRoute = intent?.getStringExtra(DownloadService.EXTRA_ROUTE)
+        val route = intent?.getStringExtra(DownloadService.EXTRA_ROUTE)
+        // Dart asks for a launch route when it starts; an engine already running asked long ago.
+        if (engineWasRunning && route != null) channel.invokeMethod("open", route) else pendingRoute = route
         DownloadService.onCancel = { runOnUiThread { channel.invokeMethod("cancel", null) } }
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -106,14 +125,26 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    // The screen goes, the engine stays: what needs the screen goes with it.
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        for (name in listOf("yx_reader/system", "yx_reader/volume_keys", "yx_reader/keep_alive")) {
+            MethodChannel(messenger, name).setMethodCallHandler(null)
+        }
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     override fun onDestroy() {
+        // Leaving the app (swiped away) ends the downloads, as it did when the engine ended with
+        // the screen: they run in Dart, which now carries on, so they are cancelled.
+        if (isFinishing) {
+            channel?.invokeMethod("cancel", null)
+            DownloadService.stop(applicationContext)
+        }
         DownloadService.onCancel = null
         channel = null
         volumeChannel = null
         takeVolumeKeys = false
-        // Leaving the app ends the Flutter engine and with it the downloads (they run
-        // in Dart), so don't leave a frozen notification behind.
-        if (isFinishing) DownloadService.stop(applicationContext)
         super.onDestroy()
     }
 }
