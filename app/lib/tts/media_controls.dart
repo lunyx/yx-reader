@@ -124,8 +124,7 @@ class SessionMediaControls implements MediaControls {
         if (!_active) {
           _active = true;
           _listen();
-          await _session.setAutoHandleInterruptions(true);
-          await _session.setPauseWhenDucked(true);
+          await _session.setAutoHandleInterruptions(true, pauseWhenDucked: true);
           await _session.activate();
           await platform.updateAvailableActions({MediaAction.play, MediaAction.pause, MediaAction.skipToNext, MediaAction.skipToPrevious, MediaAction.stop});
         }

@@ -39,7 +39,7 @@ dependencies:
   flutter_media_session:
     git:
       url: https://github.com/lunyx/flutter-media-session.git
-      ref: v3.2.1-auto.2
+      ref: v3.2.1-auto.3
 
 dev_dependencies:
   archive: ^4.0.0 # builds EPUBs for tests

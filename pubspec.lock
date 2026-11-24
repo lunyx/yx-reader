@@ -471,8 +471,8 @@ packages:
     dependency: transitive
     description:
       path: "."
-      ref: "v3.2.1-auto.2"
-      resolved-ref: "63b1d6f33b4dc87967c609fefb81b06b00ddab6b"
+      ref: "v3.2.1-auto.3"
+      resolved-ref: affe0b7cd6fd4f44430e1c7032e5d0acd49727c6
       url: "https://github.com/lunyx/flutter-media-session.git"
     source: git
     version: "3.2.1"
