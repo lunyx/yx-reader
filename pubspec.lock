@@ -470,12 +470,11 @@ packages:
   flutter_media_session:
     dependency: transitive
     description:
-      path: "."
-      ref: "v3.2.1-auto.3"
-      resolved-ref: affe0b7cd6fd4f44430e1c7032e5d0acd49727c6
-      url: "https://github.com/lunyx/flutter-media-session.git"
-    source: git
-    version: "3.2.1"
+      name: flutter_media_session
+      sha256: "6e121c1c59bf9e9c18406d32775be775bac6badac8c6f5dde4540d57b9fd2696"
+      url: "https://pub.dev"
+    source: hosted
+    version: "3.3.0-pre.1"
   flutter_riverpod:
     dependency: transitive
     description:
