@@ -17,7 +17,7 @@ A ground-up Flutter rewrite of LNReader that stays compatible with existing LNRe
   - [Reader](docs/architecture/reader.md): native rendering of cleaned content, continuous cross-chapter scrolling, tap paging, read rule
   - [In-app WebView](docs/architecture/webview.md): Cloudflare, cookies, web storage capture
   - [Text to speech (TTS)](docs/architecture/tts.md): Edge online voices with system fallback, highlighting and following, navigation, settings, pronunciations; voices tried
-  - [Local source](docs/architecture/local-source.md): novels from a folder of EPUBs (one subfolder per novel, one EPUB per volume), read in place, volume selector (planned)
+  - [Book folders](docs/architecture/book-folders.md): novels from folders of EPUBs on the device or a WebDAV server (one subfolder per novel, one EPUB per volume), read in place, sections; quiet when a server is unreachable
 - [Priority plugins](docs/priority-plugins.md): AllNovelFull and Wuxia World must work; the Wuxia World login problem and session mirroring
 - Evaluations
   - [JS engine](docs/evaluations/js-engine.md): candidates, hands-on results; decided: `jsf` behind our own adapter
@@ -25,6 +25,7 @@ A ground-up Flutter rewrite of LNReader that stays compatible with existing LNRe
   - [Database](docs/evaluations/database.md): decided: drift
 - Guides
   - [Writing a plugin](docs/guides/writing-a-plugin.md): how plugins work, a single-novel skeleton, distributing your own
+  - [Hosting book folders](docs/guides/hosting-book-folders.md): serving EPUBs over WebDAV with nginx or Synology, reading away from home
   - [Testing on a phone](docs/guides/phone-testing.md): pairing over Wi-Fi, `tool/phone.dart` to connect, install and read the log, why installs can be refused (signing)
 - Ideas
   - [Reading companion](docs/ideas/reading-companion.md): remembering characters across thousands of chapters (not planned)

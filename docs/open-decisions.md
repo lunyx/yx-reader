@@ -21,6 +21,8 @@ Ask the user before committing to any open item, and record the outcome under **
 
 - **TTS voice: Microsoft's online voices (Edge), through `flutter_edge_tts`** (user, Nov 22 2026), with the platform's own voice as the fallback and a "Use system voice only" setting. Chosen by ear after system voices, on-device models (Piper, Supertonic, Kitten, Pocket TTS, Kokoro) and Chatterbox on a GPU. It is unofficial (Microsoft offers it for Edge and can change or block it); the user accepted that risk. Azure Speech is the official way to the same voices if it breaks. See [text to speech](architecture/tts.md).
 
+- **Book folders: EPUB folders on the device or a WebDAV server** (user, Nov 28 2026). "Local" becomes one kind of location of a *book folder*; any number can be added, each its own source under its own name. Servers are reached over WebDAV (what NAS boxes, Nextcloud, rclone and nginx serve), one address per folder (no away-from-home fallback), and an unreachable server is skipped quietly like an offline source. Still open: where the WebDAV password is kept. See [book folders](architecture/book-folders.md#book-folders-on-the-device-or-a-server).
+
 ## Open
 
 ### Technology

@@ -60,7 +60,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 ## Phase 3
 
 - TTS: see [text to speech](architecture/tts.md). **Built** (Nov 22 2026): Microsoft's online voices with the system voice as fallback, highlighting and following, navigation, continuing into saved chapters, settings, pronunciations. **Next:** background play and media controls (Android and Windows), reusing fetched audio when navigating, sleep timer.
-- EPUB: reading a folder of EPUBs as novels with volumes is planned in detail (user, Nov 11 2026): see [local source](architecture/local-source.md). Exporting novels as EPUB comes later.
+- EPUB: reading a folder of EPUBs as novels with volumes (user, Nov 11 2026; built for one folder on the device): see [book folders](architecture/book-folders.md). Several book folders, on the device or a WebDAV server (user, Nov 28 2026), are planned there. Exporting novels as EPUB comes later.
 - Source migration.
 - Trackers: AniList, MyAnimeList.
 - Custom CSS/JS snippets (global and per plugin), bionic reading, reader search.

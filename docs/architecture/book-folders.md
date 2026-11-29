@@ -1,14 +1,67 @@
-# Local source: novels from a folder of EPUBs
+# Book folders: novels from a folder of EPUBs
 
-> **Status:** planned, not built. Decided with the user, Nov 11 2026 (the build order and the open items are at the end).
+> **Status:** one folder on the device is built (as "Local", Nov 11-13 2026). **Book folders** (several folders, on the device or on a WebDAV server) are decided and not built (user, Nov 28 2026): see [Book folders: on the device or a server](#book-folders-on-the-device-or-a-server) and the build order at the end. Most sections below were written for the single "Local" folder; everything in them applies to every book folder unless the new section says otherwise.
 
 ## Goal
 
 Read books you already have as EPUB files, with the same library, progress, categories, search and reader as web novels. A series with many volumes is **one novel with volumes**, not one novel per volume.
 
+## Book folders: on the device or a server
+
+Decided with the user, Nov 28 2026.
+
+### Naming
+
+What the source is doesn't depend on where the files are: a folder of books, one subfolder per novel, one file per volume. So the feature is called **Book folders** (not "Local", which only described where the first folder was, and not "EPUB folders", so other formats can join later). Two things are kept apart:
+
+- **The source:** a *book folder*. Parsing, volumes, the fingerprint check, downloads, the Files navigator and View original are the same for every one.
+- **Its location:** **On this device** (Android's folder picker, a path on desktop), as built, or **a WebDAV server** (an `https://` address, a user name and a password).
+
+You can add **any number of book folders**, each with a name you choose ("Phone", "NAS"). Each is its own repository record and its own source under that name, with the location shown under it ("On this device · /storage/…", "WebDAV · books.example.lan"). They are added at **Browse > Repositories > Add book folder**. The folder set up today becomes the first book folder and keeps its id `local`, so its library, progress and downloads are untouched.
+
+### Why WebDAV
+
+A server needs to do two things for the app: **list a folder** with each file's name, size and modified time, and **read a byte range** of a file (the zip reader only reads a book's index and the chapter it needs). WebDAV does both in a standard way (`PROPFIND` with `Depth: 1` to list, `GET` with `Range` to read), and it is what NAS boxes (Synology, QNAP), Nextcloud, rclone and nginx (with the `dav-ext` module) already serve, so most people can use what they have. Considered and left out:
+
+- **Plain web directory listings** (nginx `autoindex`, Apache): every server formats them differently. A second code path for little gain.
+- **OPDS** (calibre-web, Kavita, Komga): a catalogue with its own metadata, not folders, so it doesn't fit one folder = one novel. It would be a separate source if wanted.
+- **SMB:** no good Dart client. On Android, an app that adds SMB to the system's file picker might already work through the device location; untested.
+- **A second, "away from home" address:** not wanted (user, Nov 28 2026). Reaching a home server from outside is the network's job (Tailscale, or a reverse proxy); see the [hosting guide](../guides/hosting-book-folders.md).
+
+How it's set up on a server: [hosting book folders](../guides/hosting-book-folders.md) (nginx on a machine that mounts the NAS, which is the user's setup, or Synology's own WebDAV Server package).
+
+### How a WebDAV folder works
+
+- **One more `FolderAccess`** (`WebDavFolderAccess`, beside `FileSystemFolderAccess` and `SafFolderAccess`): `list` is a `PROPFIND` (`Depth: 1`) reading `displayname`/the href, `getcontentlength`, `getlastmodified` and `resourcetype`; `readRange` is a `GET` with `Range: bytes=start-end`, and a server that answers `200` with the whole file instead of `206` is handled (the needed part is cut out, and the log says ranges aren't supported). `canOpen` is a `PROPFIND` with `Depth: 0`. Written on Dart's `HttpClient` with the `xml` package already used for EPUBs: no new dependency. Everything above the interface (scan, fingerprints, parsing, reading, the Files navigator, View original's server on 127.0.0.1) doesn't change.
+- **Login:** HTTP Basic over `https`. Plain `http://` is accepted only for a private-network address (192.168.x.x, 10.x.x.x, 172.16-31.x.x, `.local`, a Tailscale 100.x address), with a note that the password is sent unencrypted; Android's network security settings get the matching exception. Adding a folder checks the address with a `PROPFIND` and says what went wrong (wrong password, not a WebDAV address, unreachable) before saving.
+- **Where the password is kept:** see the open item at the end.
+- **The same change rule:** size and modified time from the listing, then SHA-256 only when either differs. The first import downloads each file once (to hash and parse it, as today's one-read-per-file import does); later refreshes are one listing per novel folder and nothing else when nothing changed. ETags are not used: the stored fingerprint stays the same for every location.
+- **First import on mobile data:** the first import of a server folder can be a lot of data (one series was 370 MB), so it waits for Wi-Fi or another unmetered connection, and says so ("Waiting for Wi-Fi to read 26 books"), unless you start it by hand from the novel. Reading a chapter (a few small ranged requests) isn't held back.
+
+### When the server can't be reached
+
+A server folder is treated like an online source that is offline, quietly (user, Nov 28 2026: no errors when away from the home network):
+
+- **Library updates** skip the folder with no failure and no notification, and check it again at the next update. A short timeout (5 s to connect) keeps an update from waiting on it. An update run while the device is offline doesn't check server folders at all; device folders are still checked, as now.
+- **Opening a novel** shows the chapter list from the database at once, with one quiet line ("NAS can't be reached") instead of an error.
+- **Downloaded or saved chapters** open as normal: they're read from the app's own store, never from the server.
+- **A chapter with no saved copy** says the folder can't be reached right now, like a missing file today. With automatic download on, the next chapters of started novels are saved whenever the server is reachable, which is how to take them away from home.
+- **Browse > the folder's source** lists the novels it last saw, with the same note, rather than an empty page.
+
+### An empty folder means "not available"
+
+If a folder's top level lists **nothing at all** while the app knows novels in it, the scan treats the folder as unavailable, not as every book deleted. This matters for a server that serves a mount point (nginx over a NAS mount that has dropped serves an empty directory, not an error), and it also covers an unmounted SD card. Nothing is marked missing; it reads as "can't be reached" above. A novel's own subfolder that becomes empty still marks its volumes missing as before (progress kept).
+
+### What changes in the code and the database
+
+- **A `book_folder` table** (device-local, not synced: addresses and access are per device): id, name, kind (`device` or `webdav`), location (folder id or URL), user name, enabled, position. It replaces the "Local" settings (path and enabled flag). The existing folder becomes the row with id `local`.
+- **Source ids:** `local` stays for the existing folder; new ones are `folder:<id>`. Each enabled folder has an `installed_plugin` row with its id, as Local has now. The ~40 places that compare with `localPluginId` use one `isBookFolder(id)` check, and `SourceCalls` routes every book-folder id to a `LocalSource` built on that folder's `FolderAccess`.
+- **`local_volume` gets the folder id** in its key (`folder_id, novel_folder, file_name`); the migration fills in `local` for existing rows. Image references (`epub-image:…`) get the folder id for new folders, so the image store and cover cache find the right folder; the existing ones (no id) mean `local`.
+- **User-facing words:** "Local" becomes the folder's own name everywhere ("Browse > Phone"); "Scanned Local books" in Storage becomes "Scanned book folders". The code's `local/` folder and `LocalSource` names can stay.
+
 ## Model
 
-- **The local repository** is one **parent folder** the app is given access to once (Settings). It is a built-in source, "Local".
+- **A book folder** is one **parent folder** the app is given access to once. Each is a source under its own name (the first one was the built-in "Local").
 - **One subfolder = one novel.** Browse > Local lists the subfolders; adding one to the library works like any source.
 - **One `.epub` in a subfolder = one volume.** Its chapters get the volume as their `page` (the chapter column that already exists).
 - Volume order: the EPUB's series index (calibre `series_index`, EPUB 3 `group-position`) when present, else the file names in natural order (`Vol 2` before `Vol 10`).
@@ -78,6 +131,8 @@ Built (Nov 11-12 2026): `local_files_screen.dart` (the navigator; Browse > Local
 
 ## Where it is set up
 
+**With book folders (Nov 28 2026):** the built-in "Local" record is replaced by **Add book folder** at the top of Browse > Repositories, which asks for a name and a location (pick a folder on this device, or a WebDAV address, user name and password). Every book folder then behaves as the Local record does below: on or off with a switch (off hides the source and keeps the location), deleting the record forgets the location and nothing else, and choosing or changing the location runs the first scan. A WebDAV folder's record is edited (address, user name, password) instead of re-picked. The rest of this section describes the single Local record as built.
+
 (User, Nov 11 2026; replaces the earlier idea of a Settings entry.) There is **no Local setting**. Local is a built-in record at the top of **Browse > Repositories**, and the folder is set there:
 
 - **Disabled by default**, with no folder. Trying to enable it opens the folder picker; if you cancel it stays disabled. Enabling is only possible with a folder.
@@ -135,4 +190,14 @@ Overlord on Atsumaru (`atsu.moe`, JSON API: `/api/manga/page`, `/api/manga/allCh
 
 Rough size: items 1 and 3 are 2 to 4 days each, item 2 a day or two plus the device-only folder-access risk.
 
-Open: exporting novels as EPUB (one per volume?) is separate and later.
+Items 1 to 3 are built. **Book folders** (Nov 28 2026), in this order, each reviewed with the user before the next:
+
+4. **`WebDavFolderAccess`** with its tests, against a small WebDAV server run inside the test process (listing, ranged reads, a server without ranges, wrong password, unreachable, an empty top level). Then a check against a real server (the user's nginx over the NAS).
+5. **Several book folders:** the `book_folder` table and the `local_volume` key (schema migration, tested on a real file), source ids and routing, Add book folder in Repositories, the folder's name in place of "Local".
+6. **Server behaviour:** quiet skipping when unreachable, the empty-folder guard, the first import waiting for Wi-Fi.
+
+Open:
+
+- **Where a WebDAV password is kept.** Recommendation: `flutter_secure_storage` (Android Keystore, Windows Credential Manager), a new dependency. The alternative is the app's database, as plugin login sessions are kept now: no new dependency, but readable from a backup or a rooted phone. It is a read-only account for books, which limits the harm either way.
+- Other formats in a book folder (TXT, HTML, Markdown, FB2: text that fits the reader; MOBI/AZW3 are better converted with calibre; PDF and CBZ are fixed pages and don't fit a text reader). Not planned yet.
+- Exporting novels as EPUB (one per volume?) is separate and later.
