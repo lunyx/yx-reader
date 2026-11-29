@@ -186,6 +186,7 @@ class CloudflareSolver {
   Future<Map<String, dynamic>> _post(String base, Map<String, Object?> payload) async {
     final client = HttpClient()..connectionTimeout = connectTimeout;
     final waited = Stopwatch()..start();
+    var connected = false;
     try {
       // The API is POST only, so a redirect (a proxy sending http to https, 301 to 308) is followed with the
       // same POST, which Dart's client doesn't do by itself. Only to the same host: this is your own server.
@@ -193,6 +194,7 @@ class CloudflareSolver {
       late HttpClientResponse res;
       for (var hops = 0;; hops++) {
         final req = await client.postUrl(url).timeout(connectTimeout);
+        connected = true;
         req.followRedirects = false;
         req.headers.contentType = ContentType.json;
         req.add(utf8.encode(jsonEncode(payload)));
@@ -226,6 +228,12 @@ class CloudflareSolver {
       _unreachableUntil = _now().add(unreachableBackoff);
       throw StateError('Solver unreachable: $why');
     } on TimeoutException {
+      // No connection at all is the server being out of reach. On Windows a closed port isn't refused at
+      // once (it retries for about 2 s), so a server that is off shows up here rather than as an IOException.
+      if (!connected) {
+        _unreachableUntil = _now().add(unreachableBackoff);
+        throw StateError('Solver unreachable: no connection within ${connectTimeout.inMilliseconds} ms');
+      }
       if (waited.elapsed >= longWait) throw StateError('Solver did not answer within ${waited.elapsed.inSeconds} s');
       _unreachableUntil = _now().add(unreachableBackoff);
       throw StateError('Solver did not answer in time');

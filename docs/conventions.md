@@ -27,8 +27,6 @@ packages/plugin_services/tool/test.sh
 
 Each wraps `tool/flutter_test_with_jsf.sh`, which points jsf at its native library through `JSF_LIBRARY_PATH`: the DLL the package ships on Windows, built once with CMake on Linux and macOS. `packages/storage` doesn't load jsf; plain `flutter test` is fine there.
 
-Known on Windows: one case in `app/test/cloudflare_solver_test.dart` ("…a quick failure still is") fails, because Windows takes about 2 seconds to refuse a connection to a closed local port, longer than the test's timeout. It passes on Linux.
-
 ## Engineering
 
 Proposed; confirm with the user. Several of these depend on [open decisions](open-decisions.md).
