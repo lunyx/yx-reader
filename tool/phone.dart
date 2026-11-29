@@ -2,9 +2,9 @@
 // See docs/guides/phone-testing.md.
 //
 // Usage (from the repository root):
-//   dart run tool/phone.dart            find the phones on the LAN and `adb connect` to each
-//   dart run tool/phone.dart install    connect, then install the arm64 release APK on every phone found (keeps app data)
-//   dart run tool/phone.dart log        connect, then follow the app's log (Flutter's output) on the first phone found
+//   dart run tool/phone.dart            find the phone on the LAN and `adb connect` to it
+//   dart run tool/phone.dart install    connect, then install the arm64 release APK (keeps app data)
+//   dart run tool/phone.dart log        connect, then follow the app's log (Flutter's output)
 //
 // Why not adb's own discovery: on some Windows PCs `adb mdns services` hears nothing, while a
 // direct mDNS query that asks the phone to answer this socket (the "QU" bit) is answered
@@ -23,33 +23,21 @@ Future<void> main(List<String> args) async {
     stderr.writeln('Usage: dart run tool/phone.dart [connect|install|log]');
     exit(64);
   }
-  if (command == 'install' && !File(_apk).existsSync()) {
-    stderr.writeln('No APK at $_apk. Build it first: '
-        'cd app && flutter build apk --release --split-per-abi --target-platform android-arm64');
-    exit(1);
-  }
   final adb = _findAdb();
-  final serials = await _connect(adb);
+  final serial = await _connect(adb);
   if (command == 'install') {
-    final failed = <String>[];
-    for (final serial in serials) {
-      stdout.writeln('Installing on $serial');
-      if (await _run(adb, ['-s', serial, 'install', '-r', _apk]) != 0) failed.add(serial);
+    if (!File(_apk).existsSync()) {
+      stderr.writeln('No APK at $_apk. Build it first: '
+          'cd app && flutter build apk --release --split-per-abi --target-platform android-arm64');
+      exit(1);
     }
-    if (serials.length > 1) {
-      stdout.writeln(failed.isEmpty ? 'Installed on all ${serials.length} phones.' : 'Failed on ${failed.join(', ')}.');
-    }
-    exit(failed.isEmpty ? 0 : 1);
+    exit(await _run(adb, ['-s', serial, 'install', '-r', _apk]));
   }
-  if (command == 'log') {
-    if (serials.length > 1) stderr.writeln('Following the log of ${serials.first} only.');
-    exit(await _run(adb, ['-s', serials.first, 'logcat', '-v', 'time', '-s', 'flutter']));
-  }
+  if (command == 'log') exit(await _run(adb, ['-s', serial, 'logcat', '-v', 'time', '-s', 'flutter']));
 }
 
-/// Finds the phones and connects to each; returns the adb serials (ip:port)
-/// it connected to. Exits if there are none.
-Future<List<String>> _connect(String adb) async {
+/// Finds the phone and connects; returns its adb serial (ip:port).
+Future<String> _connect(String adb) async {
   await _dropDeadConnections(adb);
   final phones = await findPhones();
   if (phones.isEmpty) {
@@ -57,20 +45,17 @@ Future<List<String>> _connect(String adb) async {
         'Is it on, is the phone on the same network, and has this PC been paired (adb pair)?');
     exit(1);
   }
-  final connected = <String>[];
-  for (final MapEntry(key: name, value: address) in phones.entries) {
-    stdout.writeln('$name at $address');
-    final result = await Process.run(adb, ['connect', address]);
-    final out = '${result.stdout}${result.stderr}'.trim();
-    stdout.writeln(out);
-    if (out.contains('connected to')) {
-      connected.add(address);
-    } else {
-      stderr.writeln('adb could not connect to $address. If this PC was never paired with that phone, pair it first (see the guide).');
-    }
+  if (phones.length > 1) stderr.writeln('Found ${phones.length} phones; using the first.');
+  final MapEntry(key: name, value: address) = phones.entries.first;
+  stdout.writeln('$name at $address');
+  final result = await Process.run(adb, ['connect', address]);
+  final out = '${result.stdout}${result.stderr}'.trim();
+  stdout.writeln(out);
+  if (!out.contains('connected to')) {
+    stderr.writeln('adb could not connect. If this PC was never paired with the phone, pair it first (see the guide).');
+    exit(1);
   }
-  if (connected.isEmpty) exit(1);
-  return connected;
+  return address;
 }
 
 /// Disconnects wireless connections adb lists as offline. Wireless debugging picks a new port
