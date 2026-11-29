@@ -9,6 +9,7 @@ import 'package:yx_reader/local/folder_access.dart';
 import 'package:yx_reader/settings/storage_screen.dart';
 
 import 'support/epub_builder.dart';
+import 'support/book_folder.dart';
 
 void main() {
   test('formatBytes', () {
@@ -107,8 +108,8 @@ void main() {
       services = await AppServices.create(
           db: AppDatabase.memory(), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false, folderAccess: _Pick(root.path));
       services.log.addListener(() {});
-      await services.local.enable();
-      await services.localSource.parseNovel('local', 'Book');
+      await enableLocalFolder(services);
+      await services.bookFolders.parseNovel('local', 'Book');
       log.addAll(services.log.entries.map((e) => e.message));
     });
     Future<void> settle([int rounds = 8]) async {
@@ -131,17 +132,17 @@ void main() {
     ));
     await settle();
     expect(find.textContaining('1 book remembered'), findsOneWidget);
-    await tester.tap(find.text('Scanned Local books'));
+    await tester.tap(find.text('Scanned book folders'));
     await settle(3);
     await tester.tap(find.widgetWithText(FilledButton, 'Forget'));
     await settle();
     expect(find.text('Forgot 1 book'), findsOneWidget);
     expect(find.textContaining('Nothing remembered'), findsOneWidget);
-    expect(await tester.runAsync(() => services.localSource.rememberedCount()), 0);
+    expect(await tester.runAsync(() => services.bookFolders.rememberedCount()), 0);
 
     await tester.runAsync(() async {
       services.log.clear();
-      await services.localSource.parseNovel('local', 'Book');
+      await services.bookFolders.parseNovel('local', 'Book');
     });
     expect(services.log.entries.any((e) => e.message.startsWith('Local: read Vol 1.epub') && e.message.endsWith('new')), isTrue, reason: 'read in full again, like the first import');
     await tester.pumpWidget(const SizedBox());

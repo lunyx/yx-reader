@@ -9,6 +9,7 @@ import 'package:yx_reader/local/folder_access.dart';
 import 'package:yx_reader/local/local_files_screen.dart';
 import 'package:yx_reader/local/local_source.dart';
 import 'package:yx_reader/router.dart';
+import 'support/book_folder.dart';
 
 class _Pick extends FileSystemFolderAccess {
   _Pick(this.path);
@@ -44,11 +45,11 @@ void main() {
       File('${root.path}/readme.txt').writeAsStringSync('about this folder');
       services = await AppServices.create(
           db: AppDatabase.memory(), dataDir: data, cookies: MemoryCookieStore(), scheduleCleanup: false, folderAccess: _Pick(root.path));
-      if (enable) await services.local.enable();
+      if (enable) await enableLocalFolder(services);
     });
     await tester.pumpWidget(ProviderScope(
       overrides: [servicesProvider.overrideWithValue(services)],
-      child: const MaterialApp(home: LocalFilesScreen()),
+      child: const MaterialApp(home: LocalFilesScreen(sourceId: 'local')),
     ));
     await settle(tester);
   }
@@ -108,11 +109,11 @@ void main() {
   });
 
   test('locations: the file navigator and a volume or chapter of a book', () {
-    expect(localFilesLocation, '/local/files');
-    final uri = Uri.parse(viewOriginalLocation('Over lord', 'Vol 1.epub', key: 'OEBPS/c.xhtml#a'));
+    expect(localFilesLocation('folder:1'), '/local/files?folder=folder%3A1');
+    final uri = Uri.parse(viewOriginalLocation('local', 'Over lord', 'Vol 1.epub', key: 'OEBPS/c.xhtml#a'));
     expect(uri.path, '/original');
-    expect({...uri.queryParameters}, {'novel': 'Over lord', 'file': 'Vol 1.epub', 'key': 'OEBPS/c.xhtml#a'});
-    expect(Uri.parse(viewOriginalLocation('N', 'V.epub')).queryParameters.containsKey('key'), isFalse);
+    expect({...uri.queryParameters}, {'folder': 'local', 'novel': 'Over lord', 'file': 'Vol 1.epub', 'key': 'OEBPS/c.xhtml#a'});
+    expect(Uri.parse(viewOriginalLocation('local', 'N', 'V.epub')).queryParameters.containsKey('key'), isFalse);
     final parts = LocalSource.parseChapterPath('Over lord/Vol 1.epub|OEBPS/c.xhtml#a')!;
     expect((parts.novel, parts.file, parts.key), ('Over lord', 'Vol 1.epub', 'OEBPS/c.xhtml#a'));
     expect(LocalSource.parseChapterPath('/online/chapter'), isNull);

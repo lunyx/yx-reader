@@ -154,7 +154,8 @@ class PluginManager {
 
   /// Loads an installed plugin into the host the first time it's needed.
   Future<PluginMetadata> ensureLoaded(String pluginId) {
-    if (pluginId == localPluginId) return Future.value(LocalSource.metadata); // built in, no code to load
+    // A book folder: built in, no code to load; named after the folder.
+    if (isBookFolder(pluginId)) return db.sourcesDao.bookFolderById(pluginId).then((f) => LocalSource.metadataFor(pluginId, f?.name ?? 'Book folder'));
     final loaded = host.metadata(pluginId);
     if (loaded != null) return Future.value(loaded);
     return _loading[pluginId] ??= () async {

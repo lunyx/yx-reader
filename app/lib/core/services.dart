@@ -22,6 +22,7 @@ import 'keep_alive.dart';
 import 'network_status.dart';
 import 'storage_manager.dart';
 import '../settings/app_settings.dart';
+import '../local/book_folders.dart';
 import '../local/folder_access.dart';
 import '../novel/image_store.dart';
 import '../local/local_source.dart';
@@ -33,19 +34,16 @@ export 'package:plugin_services/plugin_services.dart' show CookieStore, MemoryCo
 
 /// Everything long-lived, created once at startup.
 class AppServices {
-  AppServices._(this.db, this.host, this.sources, this.local, this.localSource, this.images, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this.updater, this._activity, this.keepAlive, this.storage, this.blockedNotes, this.network, this.renewer);
+  AppServices._(this.db, this.host, this.sources, this.bookFolders, this.images, this.hostServices, this.sessions, this.plugins, this.novels, this.challenges, this.log, this.http, this.covers, this.downloads, this.updater, this._activity, this.keepAlive, this.storage, this.blockedNotes, this.network, this.renewer);
 
   final AppDatabase db;
   final PluginHost host;
 
-  /// Calls to a source by id: plugins through [host], or the built-in Local source.
+  /// Calls to a source by id: plugins through [host], or a book folder.
   final SourceRouter sources;
 
-  /// Turning the Local source on and off.
-  final LocalManager local;
-
-  /// The Local source itself (the router sends calls to it).
-  final LocalSource localSource;
+  /// The book folders: their records, and their sources (the router sends calls to them).
+  final BookFolders bookFolders;
   final AppHostServices hostServices;
   final SessionStore sessions;
 
@@ -109,6 +107,8 @@ class AppServices {
     BackgroundKeepAlive? keepAlive,
     NetworkStatus? network,
     FolderAccess? folderAccess,
+    SecretStore? secrets,
+    WebDavFactory? webDav,
     HiddenBrowser? hiddenBrowser,
   }) async {
     final appLog = log ?? AppLog();
@@ -164,11 +164,17 @@ class AppServices {
         ));
     final plugins = PluginManager(db: db, host: host, http: http);
     final access = folderAccess ?? FolderAccess.forPlatform();
-    final local = LocalManager(db: db, access: access);
-    final localSource = LocalSource(access: access, settings: local.settings, store: DbLocalVolumeStore(db), onLog: (m) => appLog.info(LogSource.app, m), onDebug: (m) => appLog.debug(LogSource.app, m), onWarn: (m) => appLog.warn(LogSource.app, m));
-    final sources = SourceRouter(plugins: host, local: localSource);
-    final images = ImageStore(db: db, dir: Directory('${dataDir.path}/images'), http: http, log: appLog)..localBytes = localSource.imageBytes;
-    final novels = NovelService(db: db, plugins: plugins, sources: sources, local: localSource, images: images, downloadsDir: Directory('${dataDir.path}/downloads'));
+    final bookFolders = BookFolders(
+        db: db,
+        deviceAccess: access,
+        secrets: secrets,
+        webDav: webDav,
+        onLog: (m) => appLog.info(LogSource.app, m),
+        onDebug: (m) => appLog.debug(LogSource.app, m),
+        onWarn: (m) => appLog.warn(LogSource.app, m));
+    final sources = SourceRouter(plugins: host, local: bookFolders);
+    final images = ImageStore(db: db, dir: Directory('${dataDir.path}/images'), http: http, log: appLog)..localBytes = bookFolders.imageBytes;
+    final novels = NovelService(db: db, plugins: plugins, sources: sources, local: bookFolders, images: images, downloadsDir: Directory('${dataDir.path}/downloads'));
     final downloads = DownloadQueue(
         download: novels.downloadChapter, log: appLog, isOnline: () => networkStatus.online, onlineChanges: networkStatus.changes);
     final alive = keepAlive ?? BackgroundKeepAlive.forPlatform();
@@ -203,7 +209,7 @@ class AppServices {
       if (downloadable.isNotEmpty) downloads.enqueue(novel, downloadable);
     };
     final activity = ActivityNotification(downloads, updater, alive, appLog);
-    final covers = CoverCache(dir: Directory('${dataDir.path}/covers'), http: http)..localBytes = localSource.imageBytes;
+    final covers = CoverCache(dir: Directory('${dataDir.path}/covers'), http: http)..localBytes = bookFolders.imageBytes;
     await covers.warm();
     final storage = StorageManager(db: db, novels: novels, covers: covers, images: images, databaseFile: databaseFile, log: appLog);
     novels.onLog = (m) => appLog.info(LogSource.app, m);
@@ -224,7 +230,7 @@ class AppServices {
     }
     appLog.info(LogSource.app, 'Started');
     unawaited(ChromeVersion.refresh(db, log: appLog)); // at most weekly; the next requests use it
-    return AppServices._(db, host, sources, local, localSource, images, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, updater, activity, alive, storage, blockedNotes, networkStatus, renewer);
+    return AppServices._(db, host, sources, bookFolders, images, hostServices, sessions, plugins, novels, challenges.stream, appLog, http, covers, downloads, updater, activity, alive, storage, blockedNotes, networkStatus, renewer);
   }
 
   Future<void> dispose() async {

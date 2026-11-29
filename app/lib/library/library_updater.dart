@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:storage/storage.dart';
 
 import '../core/app_log.dart';
-import '../local/local_source.dart' show localPluginId;
+import '../local/local_source.dart' show isBookFolder;
 import '../settings/app_settings.dart';
 import '../sources/plugin_manager.dart' show SourceNotInstalled;
 
@@ -130,7 +130,7 @@ class LibraryUpdater extends ChangeNotifier {
     await run(settings);
   }
 
-  Future<bool> _hasLocalNovels() async => (await db.libraryDao.watchLibrary().first).any((n) => n.novel.pluginId == localPluginId);
+  Future<bool> _hasLocalNovels() async => (await db.libraryDao.watchLibrary().first).any((n) => isBookFolder(n.novel.pluginId));
 
   void cancel() {
     if (_running) _cancelled = true;
@@ -155,7 +155,7 @@ class LibraryUpdater extends ChangeNotifier {
     currentName = null;
     final installed = {for (final p in await db.sourcesDao.watchInstalledPlugins().first) p.pluginId};
     // Offline, only local novels can be checked: they need no network.
-    final candidates = [for (final n in select(await db.libraryDao.watchLibrary().first, settings)) if (!offline || n.pluginId == localPluginId) n];
+    final candidates = [for (final n in select(await db.libraryDao.watchLibrary().first, settings)) if (!offline || isBookFolder(n.pluginId)) n];
     // A novel whose source isn't installed (uninstalled, or gone from its repository)
     // can't be checked; that isn't a failure of the source, so it isn't attempted or counted as one.
     final novels = [for (final n in candidates) if (installed.contains(n.pluginId)) n];

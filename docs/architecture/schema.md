@@ -141,8 +141,23 @@ CREATE TABLE chapter (
 );
 CREATE INDEX chapter_order ON chapter(novel_id, position);
 
--- What the Local source last read of each EPUB (v7): fingerprint and parsed book.
+-- Book folders (v8): folders of EPUBs on this device or a WebDAV server. The id is
+-- also the source id. A WebDAV password is in the platform's secure storage, not here.
+-- Migration 7 -> 8 turns the old `localSource` setting into the row 'local'.
+CREATE TABLE book_folder (
+  id        TEXT PRIMARY KEY,           -- 'local' or 'folder:<uuid v7>'
+  name      TEXT NOT NULL,              -- shown as the source's name
+  kind      TEXT NOT NULL,              -- 'device' | 'webdav'
+  location  TEXT,                       -- path or Android folder URI, or https://…/
+  display   TEXT,                       -- where it is, for people
+  username  TEXT,                       -- webdav only; null = no login
+  enabled   INTEGER NOT NULL DEFAULT 0,
+  position  INTEGER NOT NULL
+);
+
+-- What a book folder last read of each EPUB (v7; folder_id added in v8): fingerprint and parsed book.
 CREATE TABLE local_volume (
+  folder_id    TEXT NOT NULL DEFAULT 'local', -- the book folder (v8)
   novel_folder TEXT NOT NULL,
   file_name    TEXT NOT NULL,
   size         INTEGER NOT NULL,           -- -1 when the folder didn't say
@@ -150,7 +165,7 @@ CREATE TABLE local_volume (
   sha256       TEXT NOT NULL,
   book         TEXT NOT NULL,              -- JSON: spine, chapters, series position, cover
   missing      INTEGER NOT NULL DEFAULT 0, -- the file is gone; the row and its chapters stay
-  PRIMARY KEY (novel_folder, file_name)
+  PRIMARY KEY (folder_id, novel_folder, file_name)
 );
 
 -- Chapter images kept for offline reading (v6): the files live in images/ in the

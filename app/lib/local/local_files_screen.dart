@@ -6,23 +6,26 @@ import '../settings/storage_screen.dart' show formatBytes;
 import 'folder_access.dart';
 import 'local_source.dart';
 
-/// The Local source's web view: a read-only file navigator. It starts in the
-/// Local folder and lists everything in each folder, including files that have
+/// A book folder's web view: a read-only file navigator. It starts in the
+/// book folder and lists everything in each folder, including files that have
 /// nothing to do with any novel. You can go down into folders and back up as
-/// far as the Local folder; files are not opened from here.
+/// far as the book folder; files are not opened from here.
 class LocalFilesScreen extends ConsumerStatefulWidget {
-  const LocalFilesScreen({super.key});
+  const LocalFilesScreen({super.key, required this.sourceId});
+
+  /// The book folder's id.
+  final String sourceId;
 
   @override
   ConsumerState<LocalFilesScreen> createState() => _LocalFilesScreenState();
 }
 
 class _LocalFilesScreenState extends ConsumerState<LocalFilesScreen> {
-  final _trail = <({String id, String name})>[]; // the Local folder first
+  final _trail = <({String id, String name})>[]; // the book folder first
   List<FolderEntry>? _entries;
   Object? _error;
 
-  FolderAccess get _access => ref.read(servicesProvider).local.access;
+  late FolderAccess _access;
 
   @override
   void initState() {
@@ -31,13 +34,16 @@ class _LocalFilesScreenState extends ConsumerState<LocalFilesScreen> {
   }
 
   Future<void> _start() async {
-    final s = await ref.read(servicesProvider).local.settings();
+    final folders = ref.read(servicesProvider).bookFolders;
+    final f = await folders.byId(widget.sourceId);
     if (!mounted) return;
-    if (!s.enabled || s.folderId == null) {
-      setState(() => _error = const LocalFolderUnavailable('The Local folder is not set.'));
+    if (f == null || !f.enabled || f.location == null) {
+      setState(() => _error = LocalFolderUnavailable('The book folder "${f?.name ?? 'Book folder'}" is not set up.'));
       return;
     }
-    _trail.add((id: s.folderId!, name: 'Local'));
+    _access = (await folders.sourceFor(widget.sourceId)).access;
+    if (!mounted) return;
+    _trail.add((id: f.location!, name: f.name));
     await _load();
   }
 

@@ -83,10 +83,11 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
               ? SourcePreviewScreen(args: s.extra! as SourcePreviewArgs)
               : const Scaffold(body: Center(child: Text('Nothing to show.'))),
         ),
-        GoRoute(path: '/local/files', builder: (_, _) => const LocalFilesScreen()),
+        GoRoute(path: '/local/files', builder: (_, s) => LocalFilesScreen(sourceId: s.uri.queryParameters['folder'] ?? 'local')),
         GoRoute(
           path: '/original',
           builder: (_, s) => EpubViewerScreen(
+            sourceId: s.uri.queryParameters['folder'] ?? 'local',
             novel: s.uri.queryParameters['novel']!,
             file: s.uri.queryParameters['file']!,
             chapterKey: s.uri.queryParameters['key'],
@@ -134,12 +135,12 @@ const ttsLocation = '/tts';
 String readerLocation(String novelId, String chapterPath, {bool fromStart = false, bool atTts = false}) => Uri(
     path: '/reader/$novelId',
     queryParameters: {'chapter': chapterPath, if (fromStart) 'from': 'start', if (atTts) 'at': 'tts'}).toString();
-/// The Local source's file navigator.
-const localFilesLocation = '/local/files';
+/// A book folder's file navigator.
+String localFilesLocation(String sourceId) => Uri(path: '/local/files', queryParameters: {'folder': sourceId}).toString();
 
-/// A local novel's EPUB as the publisher made it, at [key] (a chapter's place in the file) or the start.
-String viewOriginalLocation(String novelFolder, String fileName, {String? key}) =>
-    Uri(path: '/original', queryParameters: {'novel': novelFolder, 'file': fileName, 'key': ?key}).toString();
+/// A book folder novel's EPUB as the publisher made it, at [key] (a chapter's place in the file) or the start.
+String viewOriginalLocation(String sourceId, String novelFolder, String fileName, {String? key}) =>
+    Uri(path: '/original', queryParameters: {'folder': sourceId, 'novel': novelFolder, 'file': fileName, 'key': ?key}).toString();
 
 String webViewLocation(String url, {String? pluginId}) =>
     Uri(path: '/webview', queryParameters: {'url': url, 'plugin': ?pluginId}).toString();

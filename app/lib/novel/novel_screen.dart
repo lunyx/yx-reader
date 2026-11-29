@@ -19,7 +19,7 @@ import 'novel_categories_line.dart';
 import 'download_queue.dart';
 import '../core/login.dart';
 import 'novel_service.dart' show isLockedChapter;
-import '../local/local_source.dart' show LocalSource, localPluginId;
+import '../local/local_source.dart' show LocalSource, isBookFolder;
 import 'sections.dart';
 
 final _novelProvider = StreamProvider.family<NovelRow?, String>(
@@ -186,7 +186,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     try {
       final novel = await lib.novelById(id);
       if (novel == null || !mounted) return;
-      if (novel.pluginId == localPluginId) {
+      if (isBookFolder(novel.pluginId)) {
         // The folder is checked on every open: reading it needs no network, and
         // an unchanged file is only compared by size and time.
         if (await services.db.sourcesDao.installedPluginById(novel.pluginId) == null) return;
@@ -257,7 +257,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     final sections = sectionsOf(chapters);
     final grouped = isGrouped(
       sectionCount: sections.length,
-      local: novel.pluginId == localPluginId,
+      local: isBookFolder(novel.pluginId),
       mode: ref.watch(groupModeProvider(id)).value ?? GroupMode.followDefault,
       defaultOn: ref.watch(chapterListSettingsProvider).value?.groupOnlineBySection ?? false,
     );
@@ -313,7 +313,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                       // The volume of the selected section (or the first), from the start of the book.
                       final path = (current?.chapters ?? chapters).firstOrNull?.chapter.path;
                       final parts = path == null ? null : LocalSource.parseChapterPath(path);
-                      if (parts != null && context.mounted) context.push(viewOriginalLocation(parts.novel, parts.file));
+                      if (parts != null && context.mounted) context.push(viewOriginalLocation(novel.pluginId, parts.novel, parts.file));
                     case _More.browser:
                       final url = await services.sources.resolveUrl(novel.pluginId, novel.path, isNovel: true);
                       if (context.mounted) context.push(webViewLocation(url, pluginId: novel.pluginId));
@@ -330,7 +330,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                     child: _MenuRow(Icons.edit_outlined, 'Edit'),
                   ),
                   // A local novel has no web page: it shows the original EPUB instead.
-                  if (novel.pluginId == localPluginId)
+                  if (isBookFolder(novel.pluginId))
                     const PopupMenuItem(
                       value: _More.original,
                       child: _MenuRow(Icons.menu_book_outlined, 'View original'),
@@ -434,7 +434,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                   if (c.read) const Icon(Icons.check_circle_outline, size: 18),
                 ]),
                 onTap: () => context.push(readerLocation(id, c.chapter.path)),
-                onLongPress: () => _chapterMenu(context, id, novel.pluginId, c, local: novel.pluginId == localPluginId),
+                onLongPress: () => _chapterMenu(context, id, novel.pluginId, c, local: isBookFolder(novel.pluginId)),
               );
             },
           ),
@@ -488,7 +488,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
         await ref.read(servicesProvider).novels.deleteDownloads(novelId, [c.chapter.path]);
       case 'original':
         final parts = LocalSource.parseChapterPath(c.chapter.path);
-        if (parts != null && context.mounted) context.push(viewOriginalLocation(parts.novel, parts.file, key: parts.key));
+        if (parts != null && context.mounted) context.push(viewOriginalLocation(pluginId, parts.novel, parts.file, key: parts.key));
       case 'again':
         if (!context.mounted) return;
         final services = ref.read(servicesProvider);

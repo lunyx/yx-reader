@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. Secure storage (flutter_secure_storage: book folder
+     passwords) is kept in shared preferences, encrypted with a key that never
+     leaves this device; restored elsewhere it can't be read and breaks the
+     store, so shared preferences are left out. The app's data is in its
+     database, which is still backed up. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="." />
+</full-backup-content>

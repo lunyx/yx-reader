@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
@@ -40,6 +41,7 @@ String _uuidV7() => _uuid.v7();
     Repository,
     InstalledPlugin,
     LocalVolume,
+    BookFolder,
     Setting,
     Chapter,
     Download,
@@ -81,7 +83,7 @@ class AppDatabase extends _$AppDatabase {
   final IdGenerator newId;
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -117,8 +119,44 @@ class AppDatabase extends _$AppDatabase {
             // v7: the Local source's fingerprints and parsed books.
             await m.createTable(localVolume);
           }
+          if (from < 8) {
+            // v8: book folders. The Local folder's setting becomes the
+            // 'local' row, and each scanned volume says which folder it is in.
+            await m.createTable(bookFolder);
+            if (from == 7) {
+              await m.alterTable(TableMigration(localVolume, newColumns: [localVolume.folderId]));
+            }
+            await _moveLocalSetting();
+          }
         },
       );
+
+  /// The app's setting 'localSource' ({enabled, folderId, display}) as the
+  /// book folder 'local', so the folder (and Android's permission for it) is
+  /// kept. Only a folder that was chosen becomes a row.
+  Future<void> _moveLocalSetting() async {
+    const key = 'localSource';
+    final row = await (select(setting)..where((s) => s.key.equals(key))).getSingleOrNull();
+    if (row == null) return;
+    Object? v;
+    try {
+      v = jsonDecode(row.value);
+    } on FormatException {
+      // not readable: nothing to keep
+    }
+    if (v is Map && v['folderId'] is String) {
+      await into(bookFolder).insert(BookFolderCompanion.insert(
+        id: 'local',
+        name: 'Local',
+        kind: 'device',
+        location: Value(v['folderId'] as String),
+        display: Value(v['display'] is String ? v['display'] as String : null),
+        enabled: Value(v['enabled'] == true),
+        position: 0,
+      ));
+    }
+    await (delete(setting)..where((s) => s.key.equals(key))).go();
+  }
 
   static void _configure(Database db) {
     db.execute('PRAGMA journal_mode = WAL');

@@ -6,7 +6,7 @@ import 'package:storage/storage.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
 import '../router.dart';
-import '../local/local_source.dart' show localPluginId;
+import '../local/local_source.dart' show isBookFolder;
 import '../novel/sections.dart';
 import 'library_updater.dart';
 import '../settings/app_settings.dart';
@@ -163,7 +163,7 @@ class _NovelRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final mode = ref.watch(groupModesProvider).value?[group.novel.id];
     final defaultOn = ref.watch(chapterListSettingsProvider).value?.groupOnlineBySection ?? false;
-    String label(UpdateEntry e) => chapterLabel(e.chapterName, e.section, sectionCount: e.sectionCount, mode: mode, defaultOn: defaultOn, local: e.novel.pluginId == localPluginId);
+    String label(UpdateEntry e) => chapterLabel(e.chapterName, e.section, sectionCount: e.sectionCount, mode: mode, defaultOn: defaultOn, local: isBookFolder(e.novel.pluginId));
     final n = group.novel;
     final entries = group.entries;
     final muted = group.allRead ? Theme.of(context).disabledColor : null;

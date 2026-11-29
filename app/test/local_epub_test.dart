@@ -13,6 +13,7 @@ import 'package:yx_reader/local/local_source.dart';
 import 'package:yx_reader/settings/app_settings.dart';
 
 import 'support/epub_builder.dart';
+import 'support/book_folder.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized(); // the download notification checks the app's lifecycle
@@ -80,7 +81,7 @@ void main() {
     Directory('${root.path}/OnlyBroken').createSync();
     File('${root.path}/OnlyBroken/Bad.epub').writeAsBytesSync(List.filled(300, 9));
     await expectLater(source.parseNovel(localPluginId, 'OnlyBroken'), throwsA(isA<FormatException>()));
-    await expectLater(source.parseNovel(localPluginId, 'Gone'), throwsA(predicate((e) => e.toString().contains('not in the Local folder')))); 
+    await expectLater(source.parseNovel(localPluginId, 'Gone'), throwsA(predicate((e) => e.toString().contains('not in "Local"')))); 
   });
 
   test('a chapter whose file changed or was removed says so', () async {
@@ -160,7 +161,7 @@ void serviceTests() {
     }
     services = await AppServices.create(
         db: AppDatabase.memory(), dataDir: data, cookies: MemoryCookieStore(), scheduleCleanup: false, folderAccess: _Pick(root.path));
-    await services.local.enable();
+    await enableLocalFolder(services);
   });
   tearDown(() async {
     await services.dispose();
@@ -187,7 +188,7 @@ void serviceTests() {
 
   test('what was read of each file is kept in the database', () async {
     await services.novels.openNovel(localPluginId, 'Overlord');
-    final rows = await services.db.sourcesDao.localVolumes('Overlord');
+    final rows = await services.db.sourcesDao.localVolumes('local', 'Overlord');
     expect(rows.map((r) => r.fileName).toSet(), {'Vol 1.epub', 'Vol 2.epub'});
     expect(rows.every((r) => r.sha256.length == 64 && r.size > 0 && !r.missing), isTrue);
   });
@@ -291,13 +292,13 @@ void serviceTests() {
     await services.db.libraryDao.setRead(id, [paths[0]], read: true);
     await services.db.libraryDao.setBookmark(id, paths[1], bookmarked: true);
     await services.novels.downloadChapter(novel, paths[0]);
-    expect(await services.localSource.rememberedCount(), 2);
+    expect(await services.bookFolders.rememberedCount(), 2);
 
-    await services.localSource.forgetScanned();
-    expect(await services.localSource.rememberedCount(), 0);
+    await services.bookFolders.forgetScanned();
+    expect(await services.bookFolders.rememberedCount(), 0);
     final result = await services.novels.refreshAndCount(localPluginId, 'Overlord');
     expect(result.newChapters, 0, reason: 'the same chapters, found again');
-    expect(await services.localSource.rememberedCount(), 2, reason: 'read again, in full');
+    expect(await services.bookFolders.rememberedCount(), 2, reason: 'read again, in full');
     final after = await services.db.libraryDao.watchChapters(id).first;
     expect([for (final c in after) c.chapter.path], paths);
     expect((after[0].read, after[0].downloaded, after[1].bookmarked), (true, true, true));

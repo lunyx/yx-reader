@@ -13,7 +13,10 @@ import 'epub_server.dart';
 /// [chapterKey] (a chapter's place in the file), or at the start of the book.
 /// Scripts don't run, and nothing outside the book loads.
 class EpubViewerScreen extends ConsumerStatefulWidget {
-  const EpubViewerScreen({super.key, required this.novel, required this.file, this.chapterKey});
+  const EpubViewerScreen({super.key, required this.sourceId, required this.novel, required this.file, this.chapterKey});
+
+  /// The book folder the novel is in.
+  final String sourceId;
   final String novel, file;
   final String? chapterKey;
 
@@ -42,7 +45,7 @@ class _EpubViewerScreenState extends ConsumerState<EpubViewerScreen> {
 
   Future<void> _open() async {
     try {
-      final book = await ref.read(servicesProvider).localSource.originalBook(widget.novel, widget.file);
+      final book = await ref.read(servicesProvider).bookFolders.originalBook(widget.sourceId, widget.novel, widget.file);
       final server = await EpubServer.start(book);
       if (!mounted) {
         await server.close();

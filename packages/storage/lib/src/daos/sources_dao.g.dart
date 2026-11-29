@@ -7,6 +7,7 @@ mixin _$SourcesDaoMixin on DatabaseAccessor<AppDatabase> {
   $RepositoryTable get repository => attachedDatabase.repository;
   $InstalledPluginTable get installedPlugin => attachedDatabase.installedPlugin;
   $LocalVolumeTable get localVolume => attachedDatabase.localVolume;
+  $BookFolderTable get bookFolder => attachedDatabase.bookFolder;
   SourcesDaoManager get managers => SourcesDaoManager(this);
 }
 
@@ -22,4 +23,6 @@ class SourcesDaoManager {
       );
   $$LocalVolumeTableTableManager get localVolume =>
       $$LocalVolumeTableTableManager(_db.attachedDatabase, _db.localVolume);
+  $$BookFolderTableTableManager get bookFolder =>
+      $$BookFolderTableTableManager(_db.attachedDatabase, _db.bookFolder);
 }

@@ -1,6 +1,6 @@
 # Hosting book folders on a server
 
-> **Status:** guide for a planned feature (see [book folders](../architecture/book-folders.md#book-folders-on-the-device-or-a-server)). The app side isn't built yet.
+> **Status:** adding a server folder works (Browse > Repositories > Add book folder > WebDAV server). The quiet behaviour away from home described at the end is planned (see [book folders](../architecture/book-folders.md#book-folders-on-the-device-or-a-server)).
 
 A book folder on a server is a WebDAV address the app can read: the same layout as on the device, one subfolder per novel and one EPUB per volume.
 
@@ -13,7 +13,7 @@ books/
     ...
 ```
 
-The app only reads (it lists folders and reads parts of files), so give it a **read-only** account. Use `https` for anything that leaves your home network.
+The app only reads (it lists folders and reads parts of files), so give it a **read-only** account. The address must be `https`: the app doesn't accept plain `http`.
 
 ## Option 1: nginx on a machine that already mounts the books
 
@@ -54,7 +54,7 @@ If the NAS mount drops, nginx serves the empty mount point instead of an error. 
 
 Nothing to run elsewhere; DSM does it.
 
-1. **Package Center > WebDAV Server**: install it, open it, enable **HTTPS** (port 5006). Leave HTTP off unless it's only used at home.
+1. **Package Center > WebDAV Server**: install it, open it, enable **HTTPS** (port 5006) and leave HTTP off: the app only uses https.
 2. **Control Panel > User**: create a user (for example `reader`) with **read-only** permission on the shared folder that holds the books, and no other access.
 3. In the app: address `https://<nas>:5006/<shared folder>/<books folder>/`, that user and password.
 

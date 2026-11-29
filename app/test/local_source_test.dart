@@ -7,9 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:plugin_host/plugin_host.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/core/services.dart';
+import 'package:yx_reader/local/book_folders.dart';
 import 'package:yx_reader/local/folder_access.dart';
 import 'package:yx_reader/local/local_source.dart';
 import 'package:yx_reader/sources/sources_screen.dart';
+
 
 /// A folder the test controls; the picker answers with [picked] (null: cancelled).
 class FakeAccess implements FolderAccess {
@@ -71,16 +73,18 @@ void main() {
     });
   });
 
-  group('turning Local on and off', () {
+  group('book folders', () {
     late AppServices services;
     late Directory dir;
     late FakeAccess access;
+    late MemorySecretStore secrets;
 
     Future<void> start() async {
       dir = await Directory.systemTemp.createTemp('yx_local_test');
       access = FakeAccess();
+      secrets = MemorySecretStore();
       services = await AppServices.create(
-          db: AppDatabase.memory(), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false, folderAccess: access);
+          db: AppDatabase.memory(), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false, folderAccess: access, secrets: secrets);
     }
 
     Future<void> finish() async {
@@ -88,49 +92,66 @@ void main() {
       await dir.delete(recursive: true);
     }
 
-    test('off by default; enabling asks for the folder, cancelling keeps it off; it then shows as an installed source', () async {
+    test('none at first; adding one asks for the folder (cancelling adds nothing); it shows as an installed source under its name', () async {
       await start();
-      final m = services.local;
-      expect((await m.settings()).enabled, isFalse);
+      final f = services.bookFolders;
+      expect(await f.all(), isEmpty);
       access.picked = null;
-      expect(await m.enable(), isFalse);
-      expect((await m.settings()).enabled, isFalse);
-      expect(await services.db.sourcesDao.installedPluginById(localPluginId), isNull);
+      expect(await f.addDevice('Phone'), isNull);
+      expect(await f.all(), isEmpty);
 
       access.picked = const PickedFolder(id: 'tree://books', display: 'primary:Books');
-      expect(await m.enable(), isTrue);
-      final s = await m.settings();
-      expect((s.enabled, s.folderId, s.display), (true, 'tree://books', 'primary:Books'));
-      expect((await services.db.sourcesDao.installedPluginById(localPluginId))!.name, 'Local');
-      expect((await services.plugins.ensureLoaded(localPluginId)).name, 'Local');
-      expect((await services.sources.popularNovels(localPluginId, 1)).first.name, 'Overlord');
+      final id = (await f.addDevice('Phone'))!;
+      expect(id, startsWith('folder:'));
+      expect(isBookFolder(id), isTrue);
+      final row = (await f.byId(id))!;
+      expect((row.name, row.kind, row.location, row.display, row.enabled), ('Phone', BookFolderKind.device, 'tree://books', 'primary:Books', true));
+      final installed = (await services.db.sourcesDao.installedPluginById(id))!;
+      expect((installed.name, installed.site), ('Phone', 'On this device · primary:Books'));
+      expect((await services.plugins.ensureLoaded(id)).name, 'Phone');
+      expect((await services.sources.popularNovels(id, 1)).first.name, 'Overlord');
+      await f.rename(id, 'Tablet');
+      expect((await services.db.sourcesDao.installedPluginById(id))!.name, 'Tablet');
+      expect((await services.plugins.ensureLoaded(id)).name, 'Tablet');
       await finish();
     });
 
-    test('turning it off keeps the folder (no picker next time); deleting forgets it', () async {
+    test('turning one off keeps the folder (no picker next time); deleting forgets it and only it', () async {
       await start();
-      final m = services.local;
-      await m.enable();
-      await m.disable();
-      expect((await m.settings()).enabled, isFalse);
-      expect((await m.settings()).folderId, 'tree://books');
-      expect(await services.db.sourcesDao.installedPluginById(localPluginId), isNull);
+      final f = services.bookFolders;
+      final a = (await f.addDevice('A'))!;
+      final b = (await f.addDevice('B'))!;
+      await f.setEnabled(a, false);
+      expect((await f.byId(a))!.enabled, isFalse);
+      expect((await f.byId(a))!.location, 'tree://books');
+      expect(await services.db.sourcesDao.installedPluginById(a), isNull);
       final picks = access.picks;
-      await m.enable();
+      expect(await f.setEnabled(a, true), isTrue);
       expect(access.picks, picks, reason: 'the stored folder is used');
-      expect((await services.db.sourcesDao.installedPluginById(localPluginId)), isNotNull);
+      expect(await services.db.sourcesDao.installedPluginById(a), isNotNull);
 
-      await m.clear();
-      expect((await m.settings()).folderId, isNull);
-      expect((await m.settings()).enabled, isFalse);
-      expect(await services.db.sourcesDao.installedPluginById(localPluginId), isNull);
-      await m.enable();
-      expect(access.picks, picks + 1, reason: 'asks again after the folder was forgotten');
+      await f.delete(a);
+      expect((await f.all()).map((x) => x.id), [b]);
+      expect(await services.db.sourcesDao.installedPluginById(a), isNull);
+      expect(await services.db.sourcesDao.installedPluginById(b), isNotNull);
+      await expectLater(services.sources.popularNovels(a, 1), throwsA(isA<LocalFolderUnavailable>()));
+      await finish();
+    });
+
+    test('a WebDAV address must be https; a bare host gets https:// and a trailing slash', () async {
+      await start();
+      final f = services.bookFolders;
+      // Only https addresses (Android allows plain http to this device only).
+      expect(BookFolders.normalizeAddress('http://127.0.0.1/books'), isNull);
+      expect(BookFolders.normalizeAddress('nas.example.com/books')?.toString(), 'https://nas.example.com/books/');
+      final r = await f.addWebDav('NAS', 'http://nas/books/');
+      expect((r.ok, r.message), (false, 'Enter an https:// address.'));
+      expect(await f.all(), isEmpty);
       await finish();
     });
   });
 
-  testWidgets('Browse > Repositories: the Local record turns it on (asking for the folder) and it appears under Installed with its path', (tester) async {
+  testWidgets('Browse > Repositories: Add book folder on this device asks for a name and the folder; it appears under Installed', (tester) async {
     late AppServices services;
     late Directory dir;
     late FakeAccess access;
@@ -152,29 +173,37 @@ void main() {
       child: const MaterialApp(home: SourcesScreen()),
     ));
     await settle();
-    expect(find.text('Local'), findsNothing, reason: 'not an installed source while off');
     await tester.tap(find.text('Repositories'));
     await settle();
-    expect(find.byKey(const ValueKey('local-record')), findsOneWidget);
-    expect(tester.widget<SwitchListTile>(find.byKey(const ValueKey('local-record'))).value, isFalse);
-
-    await tester.tap(find.byKey(const ValueKey('local-record')));
+    await tester.tap(find.byKey(const ValueKey('add-book-folder')));
+    await settle();
+    await tester.tap(find.text('On this device'));
+    await settle();
+    await tester.enterText(find.byType(TextField), 'Phone');
+    await tester.tap(find.text('OK'));
     await settle();
     expect(access.picks, 1);
-    expect(tester.widget<SwitchListTile>(find.byKey(const ValueKey('local-record'))).value, isTrue);
-    expect(find.text('primary:Books'), findsOneWidget);
+    final id = (await tester.runAsync(() => services.bookFolders.all()))!.single.id;
+    expect(tester.widget<SwitchListTile>(find.byKey(ValueKey('book-folder-$id'))).value, isTrue);
+    expect(find.text('On this device · primary:Books'), findsOneWidget);
 
     await tester.tap(find.text('Installed'));
     await settle();
-    expect(find.text('Local'), findsOneWidget);
-    expect(find.text('primary:Books'), findsOneWidget);
+    expect(find.text('Phone'), findsOneWidget);
+    expect(find.text('On this device · primary:Books'), findsOneWidget);
 
     await tester.tap(find.text('Repositories'));
     await settle();
-    await tester.tap(find.byTooltip('Forget the folder'));
+    await tester.tap(find.byKey(ValueKey('book-folder-$id')));
     await settle();
-    expect(tester.widget<SwitchListTile>(find.byKey(const ValueKey('local-record'))).value, isFalse);
-    expect(find.text('primary:Books'), findsNothing);
+    expect(tester.widget<SwitchListTile>(find.byKey(ValueKey('book-folder-$id'))).value, isFalse);
+    await tester.tap(find.byTooltip('Book folder options'));
+    await settle();
+    await tester.tap(find.text('Delete'));
+    await settle();
+    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    await settle();
+    expect(find.byKey(ValueKey('book-folder-$id')), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     await settle(5);

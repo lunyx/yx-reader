@@ -20,6 +20,8 @@ class Repository extends Table {
 /// not opened again. Kept when the file goes missing, so progress is not lost.
 @DataClassName('LocalVolumeRow')
 class LocalVolume extends Table {
+  /// The book folder (its source id): 'local' or 'folder:<uuid>' (v8).
+  TextColumn get folderId => text().withDefault(const Constant('local'))();
   TextColumn get novelFolder => text()();
   TextColumn get fileName => text()();
 
@@ -35,7 +37,37 @@ class LocalVolume extends Table {
   BoolColumn get missing => boolean().withDefault(const Constant(false))();
 
   @override
-  Set<Column> get primaryKey => {novelFolder, fileName};
+  Set<Column> get primaryKey => {folderId, novelFolder, fileName};
+}
+
+/// A book folder (v8): a folder of EPUBs, one subfolder per novel, on this
+/// device or a WebDAV server. Its [id] is also its source id ('local' for the
+/// first one, 'folder:<uuid>' after). Device-local, not synced: locations and
+/// folder permissions belong to one device. A WebDAV password is kept in the
+/// platform's secure storage, not here.
+@DataClassName('BookFolderRow')
+class BookFolder extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+
+  /// 'device' or 'webdav'.
+  TextColumn get kind => text()();
+
+  /// A path or Android folder URI, or the WebDAV address (ending with '/').
+  TextColumn get location => text().nullable()();
+
+  /// Where it is, for people ("primary:Books", "books.example.lan/").
+  TextColumn get display => text().nullable()();
+
+  /// WebDAV only; null means no login.
+  TextColumn get username => text().nullable()();
+  BoolColumn get enabled => boolean().withDefault(const Constant(false))();
+
+  /// Order in Repositories and Sources.
+  IntColumn get position => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
 }
 
 @DataClassName('InstalledPluginRow')

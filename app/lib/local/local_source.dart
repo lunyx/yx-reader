@@ -10,19 +10,24 @@ import 'package:storage/storage.dart';
 
 import 'epub.dart';
 import 'folder_access.dart';
+import 'webdav_folder_access.dart';
 import 'zip_reader.dart';
 
-/// The built-in Local source's id; no plugin may use it.
+/// The first book folder's source id (it was the built-in Local source); no
+/// plugin may use it. Book folders added later are `folder:<uuid>`.
 const localPluginId = 'local';
 
-/// Settings key for [LocalSettings].
-const localSettingsKey = 'localSource';
+/// Whether a source id is a book folder's rather than a plugin's.
+bool isBookFolder(String? sourceId) => sourceId != null && (sourceId == localPluginId || sourceId.startsWith('folder:'));
 
-/// The Local source's stored state: whether it is on, and the folder it reads.
-/// Turning it off keeps the folder; deleting the record clears both.
+/// What a book folder's source reads from its row: whether it is on, the
+/// folder, and the names shown. Turning it off keeps the folder.
 class LocalSettings {
-  const LocalSettings({this.enabled = false, this.folderId, this.display});
+  const LocalSettings({this.enabled = false, this.folderId, this.display, this.name = 'Local'});
   final bool enabled;
+
+  /// The book folder's name ("Phone", "NAS"), used in messages.
+  final String name;
 
   /// What [FolderAccess] needs to reach the folder (a path or a document URI).
   final String? folderId;
@@ -30,16 +35,6 @@ class LocalSettings {
   /// The folder's location, for the user.
   final String? display;
 
-  Map<String, Object?> toJson() => {'enabled': enabled, 'folderId': folderId, 'display': display};
-
-  static LocalSettings fromJson(Object? json) {
-    if (json is! Map) return const LocalSettings();
-    return LocalSettings(
-      enabled: json['enabled'] == true,
-      folderId: json['folderId'] is String ? json['folderId'] as String : null,
-      display: json['display'] is String ? json['display'] as String : null,
-    );
-  }
 }
 
 /// The folder is not set, or it can't be opened (removed, access revoked).
@@ -83,17 +78,17 @@ class StoredVolume {
       StoredVolume(fileName: fileName, size: size ?? this.size, modifiedMs: modifiedMs ?? this.modifiedMs, sha256: sha256, book: book, missing: missing ?? this.missing);
 }
 
-/// Where the Local source keeps [StoredVolume]s between refreshes.
+/// Where a book folder's source keeps [StoredVolume]s between refreshes.
 abstract interface class LocalVolumeStore {
   Future<List<StoredVolume>> volumes(String novelFolder);
   Future<void> save(String novelFolder, StoredVolume volume);
   Future<void> setMissing(String novelFolder, Iterable<String> fileNames, {required bool missing});
   Future<void> delete(String novelFolder, String fileName);
 
-  /// How many volumes are remembered.
+  /// How many volumes are remembered (by every book folder).
   Future<int> count();
 
-  /// Forgets all of them.
+  /// Forgets all of them (of every book folder).
   Future<void> clear();
 }
 
@@ -119,14 +114,15 @@ class MemoryLocalVolumeStore implements LocalVolumeStore {
   }
 }
 
-/// Kept in the app's database (`local_volume`).
+/// Kept in the app's database (`local_volume`), for one book folder.
 class DbLocalVolumeStore implements LocalVolumeStore {
-  DbLocalVolumeStore(this.db);
+  DbLocalVolumeStore(this.db, {this.folderId = localPluginId});
   final AppDatabase db;
+  final String folderId;
 
   @override
   Future<List<StoredVolume>> volumes(String novelFolder) async => [
-        for (final r in await db.sourcesDao.localVolumes(novelFolder))
+        for (final r in await db.sourcesDao.localVolumes(folderId, novelFolder))
           StoredVolume(
               fileName: r.fileName,
               size: r.size,
@@ -138,10 +134,11 @@ class DbLocalVolumeStore implements LocalVolumeStore {
 
   @override
   Future<void> save(String novelFolder, StoredVolume v) => db.sourcesDao.saveLocalVolume(LocalVolumeRow(
+      folderId: folderId,
       novelFolder: novelFolder, fileName: v.fileName, size: v.size, modifiedMs: v.modifiedMs, sha256: v.sha256, book: jsonEncode(v.book), missing: v.missing));
 
   @override
-  Future<void> delete(String novelFolder, String fileName) => db.sourcesDao.deleteLocalVolume(novelFolder, fileName);
+  Future<void> delete(String novelFolder, String fileName) => db.sourcesDao.deleteLocalVolume(folderId, novelFolder, fileName);
 
   @override
   Future<int> count() => db.sourcesDao.localVolumeCount();
@@ -151,7 +148,7 @@ class DbLocalVolumeStore implements LocalVolumeStore {
 
   @override
   Future<void> setMissing(String novelFolder, Iterable<String> fileNames, {required bool missing}) =>
-      db.sourcesDao.setLocalVolumesMissing(novelFolder, fileNames, missing: missing);
+      db.sourcesDao.setLocalVolumesMissing(folderId, novelFolder, fileNames, missing: missing);
 }
 
 /// Novels from a folder of EPUBs: one subfolder per novel, one EPUB per
@@ -160,7 +157,10 @@ class DbLocalVolumeStore implements LocalVolumeStore {
 /// hashed, and only one whose hash differs is parsed again. A file that has
 /// gone is kept (marked missing) so progress is not lost.
 class LocalSource implements SourceCalls {
-  LocalSource({required this.access, required this.settings, LocalVolumeStore? store, this.onLog, this.onDebug, this.onWarn, this.stallTimeout = const Duration(seconds: 60)}) : _store = store ?? MemoryLocalVolumeStore();
+  LocalSource({required this.access, required this.settings, this.sourceId = localPluginId, LocalVolumeStore? store, this.onLog, this.onDebug, this.onWarn, this.stallTimeout = const Duration(seconds: 60)}) : _store = store ?? MemoryLocalVolumeStore();
+
+  /// The book folder's source id: [localPluginId] or `folder:<uuid>`.
+  final String sourceId;
 
   /// Where what was read, and how long it took, goes (the app log, always kept).
   final void Function(String message)? onLog;
@@ -182,23 +182,24 @@ class LocalSource implements SourceCalls {
   final Future<LocalSettings> Function() settings;
   final LocalVolumeStore _store;
 
-  /// What the app needs to know about the source, like a plugin's metadata.
-  static const metadata = PluginMetadata(
-    id: localPluginId,
-    name: 'Local',
-    site: '',
-    version: '1',
-    methods: {'popularNovels', 'searchNovels', 'parseNovel', 'parseChapter'},
-  );
+  /// What the app needs to know about a book folder's source, like a plugin's metadata.
+  static PluginMetadata metadataFor(String id, String name) => PluginMetadata(
+        id: id,
+        name: name,
+        site: '',
+        version: '1',
+        methods: const {'popularNovels', 'searchNovels', 'parseNovel', 'parseChapter'},
+      );
+
+  /// The log's prefix: the folder's name.
+  Future<String> _tag() async => (await settings()).name;
 
   /// The novels: the root's subfolders, in natural order.
   Future<List<NovelItem>> _novels() async {
     final s = await settings();
     final folder = s.folderId;
-    if (!s.enabled || folder == null) throw const LocalFolderUnavailable('The Local folder is not set.');
-    if (!await access.canOpen(folder)) {
-      throw LocalFolderUnavailable('The Local folder can\'t be opened: ${s.display ?? folder}. It may have been removed, or access was revoked.');
-    }
+    if (!s.enabled || folder == null) throw LocalFolderUnavailable('The book folder "${s.name}" is not set up.');
+    if (!await access.canOpen(folder)) throw LocalFolderUnavailable(_unavailable(s));
     final dirs = [for (final e in await access.list(folder)) if (e.isDir) e]..sort((a, b) => compareNatural(a.name, b.name));
     // A novel read before shows its cover in lists too; one never opened has none until it is.
     return [
@@ -206,15 +207,20 @@ class LocalSource implements SourceCalls {
     ];
   }
 
+  /// Why the folder can't be opened, for the user.
+  String _unavailable(LocalSettings s) => access is WebDavFolderAccess
+      ? '"${s.name}" can\'t be reached: ${s.display ?? s.folderId}. The server may be off, or not on this network, or the login was refused.'
+      : 'The book folder "${s.name}" can\'t be opened: ${s.display ?? s.folderId}. It may have been removed, or access was revoked.';
+
   /// The cover of the first volume (in reading order) that names a cover image.
-  static String? _coverOf(String novelFolder, List<StoredVolume> stored) {
+  String? _coverOf(String novelFolder, List<StoredVolume> stored) {
     final infos = [for (final v in stored) (name: v.fileName, info: EpubBook.summaryOf(v.book))];
     final byIndex = infos.isNotEmpty && infos.every((v) => v.info.seriesIndex != null);
     infos.sort((a, b) {
       final c = byIndex ? a.info.seriesIndex!.compareTo(b.info.seriesIndex!) : 0;
       return c != 0 ? c : compareNatural(a.name, b.name);
     });
-    return infos.where((v) => v.info.coverPath != null).map((v) => imageRef('$novelFolder/${v.name}', v.info.coverPath!)).firstOrNull;
+    return infos.where((v) => v.info.coverPath != null).map((v) => _ref('$novelFolder/${v.name}', v.info.coverPath!)).firstOrNull;
   }
 
   @override
@@ -237,17 +243,15 @@ class LocalSource implements SourceCalls {
   Future<FolderEntry> _root() async {
     final s = await settings();
     final folder = s.folderId;
-    if (!s.enabled || folder == null) throw const LocalFolderUnavailable('The Local folder is not set.');
-    if (!await access.canOpen(folder)) {
-      throw LocalFolderUnavailable('The Local folder can\'t be opened: ${s.display ?? folder}. It may have been removed, or access was revoked.');
-    }
+    if (!s.enabled || folder == null) throw LocalFolderUnavailable('The book folder "${s.name}" is not set up.');
+    if (!await access.canOpen(folder)) throw LocalFolderUnavailable(_unavailable(s));
     return FolderEntry(id: folder, name: s.display ?? '', isDir: true);
   }
 
   Future<List<FolderEntry>> _volumeFiles(String novelFolder) async {
     final root = await _root();
     final dir = (await access.list(root.id)).where((e) => e.isDir && e.name == novelFolder).firstOrNull;
-    if (dir == null) throw LocalFolderUnavailable('The folder "$novelFolder" is not in the Local folder any more.');
+    if (dir == null) throw LocalFolderUnavailable('The folder "$novelFolder" is not in "${(await settings()).name}" any more.');
     return [for (final e in await access.list(dir.id)) if (!e.isDir && e.name.toLowerCase().endsWith('.epub')) e];
   }
 
@@ -425,11 +429,11 @@ class LocalSource implements SourceCalls {
         final updated = stored!.copyWith(size: size, modifiedMs: file.modified?.millisecondsSinceEpoch, missing: false);
         await _store.save(novelFolder, updated);
         _reads++;
-        onLog?.call('Local: ${file.name} (${_megabytes(size)}) looked different but is the same: read in $readTime s, hashed in ${_seconds(working)} s');
+        onLog?.call('${await _tag()}: ${file.name} (${_megabytes(size)}) looked different but is the same: read in $readTime s, hashed in ${_seconds(working)} s');
         return updated;
       }
       _reads++;
-      onLog?.call('Local: read ${file.name} (${_megabytes(size)}): read in $readTime s, hashed and parsed in ${_seconds(working)} s, '
+      onLog?.call('${await _tag()}: read ${file.name} (${_megabytes(size)}): read in $readTime s, hashed and parsed in ${_seconds(working)} s, '
           '${(bookJson['chapters']! as List).length} chapters, ${stored == null ? 'new' : 'changed'}');
       final row = StoredVolume(fileName: file.name, size: size, modifiedMs: file.modified?.millisecondsSinceEpoch, sha256: hash, book: bookJson);
       await _store.save(novelFolder, row);
@@ -443,7 +447,7 @@ class LocalSource implements SourceCalls {
     } on Object catch (e) {
       // A file that can't be read now (half copied, damaged) keeps what was known of it.
       if (stored != null) {
-        onWarn?.call('Local: ${file.name} could not be read now, keeping what was known of it: $e');
+        onWarn?.call('${await _tag()}: ${file.name} could not be read now, keeping what was known of it: $e');
         return stored;
       }
       rethrow;
@@ -473,7 +477,7 @@ class LocalSource implements SourceCalls {
         volumes.add((name: f.name, row: row, info: EpubBook.summaryOf(row.book)));
       } on Object catch (e) {
         problems.add('${f.name}: $e'); // one damaged file doesn't hide the others
-        onWarn?.call('Local: ${f.name} could not be read: $e');
+        onWarn?.call('${await _tag()}: ${f.name} could not be read: $e');
       }
     }
     // A file that has gone keeps its chapters, and your place in them.
@@ -498,7 +502,7 @@ class LocalSource implements SourceCalls {
       volumes.add((name: v.fileName, row: v, info: EpubBook.summaryOf(v.book)));
     }
     // Every open of a novel checks its folder: only say so out loud when something was read or went wrong.
-    final summary = 'Local: $novelPath: ${files.length} files checked in ${_seconds(overall)} s'
+    final summary = '${await _tag()}: $novelPath: ${files.length} files checked in ${_seconds(overall)} s'
         '${problems.isEmpty ? '' : ', ${problems.length} could not be read'}';
     (_reads != readsBefore || problems.isNotEmpty ? onLog : onDebug)?.call(summary);
     if (volumes.isEmpty) {
@@ -515,7 +519,7 @@ class LocalSource implements SourceCalls {
       path: novelPath,
       name: novelPath,
       // The first volume that names a cover image.
-      cover: volumes.where((v) => v.info.coverPath != null).map((v) => imageRef('$novelPath/${v.name}', v.info.coverPath!)).firstOrNull,
+      cover: volumes.where((v) => v.info.coverPath != null).map((v) => _ref('$novelPath/${v.name}', v.info.coverPath!)).firstOrNull,
       author: authors.isEmpty ? null : authors.join(', '),
       chapters: [
         for (final v in volumes)
@@ -559,35 +563,56 @@ class LocalSource implements SourceCalls {
     final book = await _bookOf(novel, fileName);
     final chapter = book.chapters.where((c) => c.key == key).firstOrNull;
     if (chapter == null) throw LocalFolderUnavailable('This chapter is no longer in "$fileName" (the file changed).');
-    return book.chapterHtml(chapter, imageRef: (zipPath) => imageRef('$novel/$fileName', zipPath));
+    return book.chapterHtml(chapter, imageRef: (zipPath) => _ref('$novel/$fileName', zipPath));
   }
 
   static const _imagePrefix = 'epub-image:';
 
-  /// A reference to an image inside a book, as chapters carry it.
-  static String imageRef(String novelAndFile, String zipPath) => '$_imagePrefix$novelAndFile$_separator$zipPath';
+  /// A reference to an image inside a book, as chapters carry it:
+  /// `epub-image:<novel>/<file>|<path in the zip>` for the first book folder
+  /// (as before there were several), `epub-image:<source id>|<novel>/<file>|<path>`
+  /// for the others. The first `|` coming before the first `/` tells them
+  /// apart, since a novel and file always have a `/` between them.
+  static String imageRef(String novelAndFile, String zipPath, {String sourceId = localPluginId}) =>
+      '$_imagePrefix${sourceId == localPluginId ? '' : '$sourceId$_separator'}$novelAndFile$_separator$zipPath';
+
+  String _ref(String novelAndFile, String zipPath) => imageRef(novelAndFile, zipPath, sourceId: sourceId);
+
+  /// Which book folder an image reference is in, and the rest of it; null if it isn't one.
+  static ({String sourceId, String novel, String file, String zipPath})? parseImageRef(String ref) {
+    if (!ref.startsWith(_imagePrefix)) return null;
+    var rest = ref.substring(_imagePrefix.length);
+    var source = localPluginId;
+    final firstBar = rest.indexOf(_separator), firstSlash = rest.indexOf('/');
+    if (firstBar >= 0 && (firstSlash < 0 || firstBar < firstSlash)) {
+      source = rest.substring(0, firstBar);
+      rest = rest.substring(firstBar + 1);
+    }
+    final bar = rest.indexOf(_separator), slash = rest.indexOf('/');
+    if (bar < 0 || slash < 0 || slash > bar) return null;
+    return (sourceId: source, novel: rest.substring(0, slash), file: rest.substring(slash + 1, bar), zipPath: rest.substring(bar + 1));
+  }
 
   /// The bytes of an image of a book, from a reference made by [imageRef].
   Future<Uint8List> imageBytes(String ref) async {
-    if (!ref.startsWith(_imagePrefix)) throw FormatException('Not a local image: $ref');
-    final rest = ref.substring(_imagePrefix.length);
-    final bar = rest.indexOf(_separator), slash = rest.indexOf('/');
-    if (bar < 0 || slash < 0 || slash > bar) throw FormatException('Not a local image: $ref');
-    final novel = rest.substring(0, slash), fileName = rest.substring(slash + 1, bar);
-    return (await _bookOf(novel, fileName)).readEntry(rest.substring(bar + 1));
+    final parts = parseImageRef(ref);
+    if (parts == null) throw FormatException('Not a book image: $ref');
+    return (await _bookOf(parts.novel, parts.file)).readEntry(parts.zipPath);
   }
 
   @override
   Future<String> resolveUrl(String pluginId, String path, {bool isNovel = false}) async => path;
 }
 
-/// Sends each call to the Local source or to the plugin host, by source id.
+/// Sends each call to the book folders or to the plugin host, by source id.
 class SourceRouter implements SourceCalls {
   SourceRouter({required this.plugins, required this.local});
   final SourceCalls plugins;
+
+  /// Every book folder (each call carries its source id).
   final SourceCalls local;
 
-  SourceCalls _for(String pluginId) => pluginId == localPluginId ? local : plugins;
+  SourceCalls _for(String pluginId) => isBookFolder(pluginId) ? local : plugins;
 
   @override
   Future<List<NovelItem>> popularNovels(String pluginId, int page, {bool showLatest = false, Map<String, Object?>? filters}) =>
@@ -609,50 +634,7 @@ class SourceRouter implements SourceCalls {
   Future<String> resolveUrl(String pluginId, String path, {bool isNovel = false}) => _for(pluginId).resolveUrl(pluginId, path, isNovel: isNovel);
 }
 
-/// Turning Local on and off, and the stored folder. Local shows as an
-/// installed source while it is on, so the rest of the app treats it like one.
-class LocalManager {
-  LocalManager({required this.db, required this.access});
-  final AppDatabase db;
-  final FolderAccess access;
-
-  Future<LocalSettings> settings() async => LocalSettings.fromJson(await db.settingsDao.getSetting(localSettingsKey));
-
-  Stream<LocalSettings> watch() => db.settingsDao.watchSetting(localSettingsKey).map(LocalSettings.fromJson);
-
-  Future<void> _save(LocalSettings s) => db.settingsDao.setSetting(localSettingsKey, s.toJson());
-
-  /// Turns Local on. Without a folder it asks for one first; returns false
-  /// (staying off) if the user cancels.
-  Future<bool> enable() async {
-    var s = await settings();
-    if (s.folderId == null) {
-      final picked = await access.pick();
-      if (picked == null) return false;
-      s = LocalSettings(enabled: true, folderId: picked.id, display: picked.display);
-    } else {
-      s = LocalSettings(enabled: true, folderId: s.folderId, display: s.display);
-    }
-    await _save(s);
-    await db.sourcesDao.savePlugin(pluginId: localPluginId, name: 'Local', version: '1', code: '', site: s.display);
-    return true;
-  }
-
-  /// Turns Local off, keeping the folder.
-  Future<void> disable() async {
-    final s = await settings();
-    await _save(LocalSettings(enabled: false, folderId: s.folderId, display: s.display));
-    await db.sourcesDao.uninstallPlugin(localPluginId);
-  }
-
-  /// Forgets the folder and turns Local off. Nothing is deleted from the folder, the library or progress.
-  Future<void> clear() async {
-    await db.settingsDao.setSetting(localSettingsKey, null);
-    await db.sourcesDao.uninstallPlugin(localPluginId);
-  }
-}
-
-/// A file in the Local folder, read in pieces through [FolderAccess].
+/// A file in a book folder, read in pieces through [FolderAccess].
 class _FolderRange implements RangeSource {
   _FolderRange(this.access, this.file, this.length);
   final FolderAccess access;

@@ -12,6 +12,7 @@ import 'package:yx_reader/novel/sections.dart';
 import 'package:yx_reader/reader/reader_screen.dart';
 
 import 'support/epub_builder.dart';
+import 'support/book_folder.dart';
 
 String html(int n) => [for (var p = 0; p < 40; p++) '<p>Chapter $n paragraph $p. The young master looked at the ancient sect and smiled.</p>'].join();
 
@@ -143,7 +144,7 @@ void main() {
       }
       services = await AppServices.create(
           db: AppDatabase.memory(), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false, folderAccess: _PickFolder(root.path));
-      await services.local.enable();
+      await enableLocalFolder(services);
       novelId = await services.novels.openNovel(localPluginId, 'Book');
       lastChapter = (await services.db.libraryDao.watchChapters(novelId).first).last.chapter.path;
     });

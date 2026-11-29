@@ -18,7 +18,7 @@ import '../core/widgets.dart';
 import '../settings/app_settings.dart';
 import '../novel/novel_screen.dart' show findChapter;
 import '../novel/novel_service.dart' show isLockedChapter;
-import '../local/local_source.dart' show localPluginId;
+import '../local/local_source.dart' show isBookFolder;
 import '../novel/sections.dart';
 import '../router.dart';
 import '../tts/pronunciations.dart';
@@ -267,7 +267,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
   /// again) while a locked chapter is on screen, the preview becomes the chapter.
   Future<void> _refreshLogin() async {
     final novel = _novel;
-    if (novel == null || novel.pluginId == localPluginId) return;
+    if (novel == null || isBookFolder(novel.pluginId)) return;
     final expired = (await _services.sessions.statusOf(novel.pluginId)).expired;
     if (!mounted || expired == _loginExpired) return;
     final recovered = _loginExpired && !expired;
@@ -1316,7 +1316,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                             key: _endKey,
                             color: theme.text,
                             // A local book just ends; an online novel says where the source stands.
-                            text: nextSection < 0 && _novel!.pluginId != localPluginId
+                            text: nextSection < 0 && !isBookFolder(_novel!.pluginId)
                                 ? endOfNovelText(_novel!.status)
                                 : 'End of ${sectionName(_chapters[last].chapter.section)}',
                             next: nextSection < 0 ? null : sectionName(_chapters[nextSection].chapter.section),

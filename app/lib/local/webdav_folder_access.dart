@@ -72,7 +72,13 @@ class WebDavFolderAccess implements FolderAccess {
   static Uri _asFolder(Uri u) => u.path.endsWith('/') ? u : u.replace(path: '${u.path}/');
 
   /// The address without a password, as shown to the user.
-  String get display => '${root.host}${root.hasPort && root.port != 443 && root.port != 80 ? ':${root.port}' : ''}${Uri.decodeFull(root.path)}';
+  String get display => displayOf(root);
+
+  /// [root] as shown to the user: host, port if unusual, and path.
+  static String displayOf(Uri root) {
+    final r = _asFolder(root);
+    return '${r.host}${r.hasPort && r.port != 443 && r.port != 80 ? ':${r.port}' : ''}${Uri.decodeFull(r.path)}';
+  }
 
   /// Nothing to pick: the address is typed when the book folder is added.
   /// Returns the root, so callers that pick then store work unchanged.

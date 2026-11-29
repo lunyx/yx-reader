@@ -3595,6 +3595,15 @@ class $LocalVolumeTable extends LocalVolume
   final String? _alias;
   $LocalVolumeTable(this.attachedDatabase, [this._alias]);
   @override
+  late final GeneratedColumn<String> folderId = GeneratedColumn<String>(
+    'folder_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('local'),
+  );
+  @override
   late final GeneratedColumn<String> novelFolder = GeneratedColumn<String>(
     'novel_folder',
     aliasedName,
@@ -3656,6 +3665,7 @@ class $LocalVolumeTable extends LocalVolume
   );
   @override
   List<GeneratedColumn> get $columns => [
+    folderId,
     novelFolder,
     fileName,
     size,
@@ -3670,11 +3680,15 @@ class $LocalVolumeTable extends LocalVolume
   String get actualTableName => $name;
   static const String $name = 'local_volume';
   @override
-  Set<GeneratedColumn> get $primaryKey => {novelFolder, fileName};
+  Set<GeneratedColumn> get $primaryKey => {folderId, novelFolder, fileName};
   @override
   LocalVolumeRow map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return LocalVolumeRow(
+      folderId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}folder_id'],
+      )!,
       novelFolder: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}novel_folder'],
@@ -3713,6 +3727,8 @@ class $LocalVolumeTable extends LocalVolume
 }
 
 class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
+  /// The book folder (its source id): 'local' or 'folder:<uuid>' (v8).
+  final String folderId;
   final String novelFolder;
   final String fileName;
 
@@ -3727,6 +3743,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
   final String book;
   final bool missing;
   const LocalVolumeRow({
+    required this.folderId,
     required this.novelFolder,
     required this.fileName,
     required this.size,
@@ -3738,6 +3755,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
+    map['folder_id'] = Variable<String>(folderId);
     map['novel_folder'] = Variable<String>(novelFolder);
     map['file_name'] = Variable<String>(fileName);
     map['size'] = Variable<int>(size);
@@ -3752,6 +3770,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
 
   LocalVolumeCompanion toCompanion(bool nullToAbsent) {
     return LocalVolumeCompanion(
+      folderId: Value(folderId),
       novelFolder: Value(novelFolder),
       fileName: Value(fileName),
       size: Value(size),
@@ -3770,6 +3789,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return LocalVolumeRow(
+      folderId: serializer.fromJson<String>(json['folderId']),
       novelFolder: serializer.fromJson<String>(json['novelFolder']),
       fileName: serializer.fromJson<String>(json['fileName']),
       size: serializer.fromJson<int>(json['size']),
@@ -3783,6 +3803,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
   Map<String, dynamic> toJson({ValueSerializer? serializer}) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
+      'folderId': serializer.toJson<String>(folderId),
       'novelFolder': serializer.toJson<String>(novelFolder),
       'fileName': serializer.toJson<String>(fileName),
       'size': serializer.toJson<int>(size),
@@ -3794,6 +3815,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
   }
 
   LocalVolumeRow copyWith({
+    String? folderId,
     String? novelFolder,
     String? fileName,
     int? size,
@@ -3802,6 +3824,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
     String? book,
     bool? missing,
   }) => LocalVolumeRow(
+    folderId: folderId ?? this.folderId,
     novelFolder: novelFolder ?? this.novelFolder,
     fileName: fileName ?? this.fileName,
     size: size ?? this.size,
@@ -3812,6 +3835,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
   );
   LocalVolumeRow copyWithCompanion(LocalVolumeCompanion data) {
     return LocalVolumeRow(
+      folderId: data.folderId.present ? data.folderId.value : this.folderId,
       novelFolder: data.novelFolder.present
           ? data.novelFolder.value
           : this.novelFolder,
@@ -3829,6 +3853,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
   @override
   String toString() {
     return (StringBuffer('LocalVolumeRow(')
+          ..write('folderId: $folderId, ')
           ..write('novelFolder: $novelFolder, ')
           ..write('fileName: $fileName, ')
           ..write('size: $size, ')
@@ -3842,6 +3867,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
 
   @override
   int get hashCode => Object.hash(
+    folderId,
     novelFolder,
     fileName,
     size,
@@ -3854,6 +3880,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is LocalVolumeRow &&
+          other.folderId == this.folderId &&
           other.novelFolder == this.novelFolder &&
           other.fileName == this.fileName &&
           other.size == this.size &&
@@ -3864,6 +3891,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
 }
 
 class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
+  final Value<String> folderId;
   final Value<String> novelFolder;
   final Value<String> fileName;
   final Value<int> size;
@@ -3873,6 +3901,7 @@ class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
   final Value<bool> missing;
   final Value<int> rowid;
   const LocalVolumeCompanion({
+    this.folderId = const Value.absent(),
     this.novelFolder = const Value.absent(),
     this.fileName = const Value.absent(),
     this.size = const Value.absent(),
@@ -3883,6 +3912,7 @@ class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
     this.rowid = const Value.absent(),
   });
   LocalVolumeCompanion.insert({
+    this.folderId = const Value.absent(),
     required String novelFolder,
     required String fileName,
     required int size,
@@ -3897,6 +3927,7 @@ class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
        sha256 = Value(sha256),
        book = Value(book);
   static Insertable<LocalVolumeRow> custom({
+    Expression<String>? folderId,
     Expression<String>? novelFolder,
     Expression<String>? fileName,
     Expression<int>? size,
@@ -3907,6 +3938,7 @@ class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
+      if (folderId != null) 'folder_id': folderId,
       if (novelFolder != null) 'novel_folder': novelFolder,
       if (fileName != null) 'file_name': fileName,
       if (size != null) 'size': size,
@@ -3919,6 +3951,7 @@ class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
   }
 
   LocalVolumeCompanion copyWith({
+    Value<String>? folderId,
     Value<String>? novelFolder,
     Value<String>? fileName,
     Value<int>? size,
@@ -3929,6 +3962,7 @@ class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
     Value<int>? rowid,
   }) {
     return LocalVolumeCompanion(
+      folderId: folderId ?? this.folderId,
       novelFolder: novelFolder ?? this.novelFolder,
       fileName: fileName ?? this.fileName,
       size: size ?? this.size,
@@ -3943,6 +3977,9 @@ class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
+    if (folderId.present) {
+      map['folder_id'] = Variable<String>(folderId.value);
+    }
     if (novelFolder.present) {
       map['novel_folder'] = Variable<String>(novelFolder.value);
     }
@@ -3973,6 +4010,7 @@ class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
   @override
   String toString() {
     return (StringBuffer('LocalVolumeCompanion(')
+          ..write('folderId: $folderId, ')
           ..write('novelFolder: $novelFolder, ')
           ..write('fileName: $fileName, ')
           ..write('size: $size, ')
@@ -3980,6 +4018,447 @@ class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
           ..write('sha256: $sha256, ')
           ..write('book: $book, ')
           ..write('missing: $missing, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $BookFolderTable extends BookFolder
+    with TableInfo<$BookFolderTable, BookFolderRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $BookFolderTable(this.attachedDatabase, [this._alias]);
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumn<String> location = GeneratedColumn<String>(
+    'location',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  late final GeneratedColumn<String> display = GeneratedColumn<String>(
+    'display',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  late final GeneratedColumn<String> username = GeneratedColumn<String>(
+    'username',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  late final GeneratedColumn<bool> enabled = GeneratedColumn<bool>(
+    'enabled',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("enabled" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  @override
+  late final GeneratedColumn<int> position = GeneratedColumn<int>(
+    'position',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    kind,
+    location,
+    display,
+    username,
+    enabled,
+    position,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'book_folder';
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  BookFolderRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return BookFolderRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      location: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}location'],
+      ),
+      display: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}display'],
+      ),
+      username: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}username'],
+      ),
+      enabled: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}enabled'],
+      )!,
+      position: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}position'],
+      )!,
+    );
+  }
+
+  @override
+  $BookFolderTable createAlias(String alias) {
+    return $BookFolderTable(attachedDatabase, alias);
+  }
+}
+
+class BookFolderRow extends DataClass implements Insertable<BookFolderRow> {
+  final String id;
+  final String name;
+
+  /// 'device' or 'webdav'.
+  final String kind;
+
+  /// A path or Android folder URI, or the WebDAV address (ending with '/').
+  final String? location;
+
+  /// Where it is, for people ("primary:Books", "books.example.lan/").
+  final String? display;
+
+  /// WebDAV only; null means no login.
+  final String? username;
+  final bool enabled;
+
+  /// Order in Repositories and Sources.
+  final int position;
+  const BookFolderRow({
+    required this.id,
+    required this.name,
+    required this.kind,
+    this.location,
+    this.display,
+    this.username,
+    required this.enabled,
+    required this.position,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    map['kind'] = Variable<String>(kind);
+    if (!nullToAbsent || location != null) {
+      map['location'] = Variable<String>(location);
+    }
+    if (!nullToAbsent || display != null) {
+      map['display'] = Variable<String>(display);
+    }
+    if (!nullToAbsent || username != null) {
+      map['username'] = Variable<String>(username);
+    }
+    map['enabled'] = Variable<bool>(enabled);
+    map['position'] = Variable<int>(position);
+    return map;
+  }
+
+  BookFolderCompanion toCompanion(bool nullToAbsent) {
+    return BookFolderCompanion(
+      id: Value(id),
+      name: Value(name),
+      kind: Value(kind),
+      location: location == null && nullToAbsent
+          ? const Value.absent()
+          : Value(location),
+      display: display == null && nullToAbsent
+          ? const Value.absent()
+          : Value(display),
+      username: username == null && nullToAbsent
+          ? const Value.absent()
+          : Value(username),
+      enabled: Value(enabled),
+      position: Value(position),
+    );
+  }
+
+  factory BookFolderRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return BookFolderRow(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      kind: serializer.fromJson<String>(json['kind']),
+      location: serializer.fromJson<String?>(json['location']),
+      display: serializer.fromJson<String?>(json['display']),
+      username: serializer.fromJson<String?>(json['username']),
+      enabled: serializer.fromJson<bool>(json['enabled']),
+      position: serializer.fromJson<int>(json['position']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'kind': serializer.toJson<String>(kind),
+      'location': serializer.toJson<String?>(location),
+      'display': serializer.toJson<String?>(display),
+      'username': serializer.toJson<String?>(username),
+      'enabled': serializer.toJson<bool>(enabled),
+      'position': serializer.toJson<int>(position),
+    };
+  }
+
+  BookFolderRow copyWith({
+    String? id,
+    String? name,
+    String? kind,
+    Value<String?> location = const Value.absent(),
+    Value<String?> display = const Value.absent(),
+    Value<String?> username = const Value.absent(),
+    bool? enabled,
+    int? position,
+  }) => BookFolderRow(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    kind: kind ?? this.kind,
+    location: location.present ? location.value : this.location,
+    display: display.present ? display.value : this.display,
+    username: username.present ? username.value : this.username,
+    enabled: enabled ?? this.enabled,
+    position: position ?? this.position,
+  );
+  BookFolderRow copyWithCompanion(BookFolderCompanion data) {
+    return BookFolderRow(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      location: data.location.present ? data.location.value : this.location,
+      display: data.display.present ? data.display.value : this.display,
+      username: data.username.present ? data.username.value : this.username,
+      enabled: data.enabled.present ? data.enabled.value : this.enabled,
+      position: data.position.present ? data.position.value : this.position,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BookFolderRow(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('kind: $kind, ')
+          ..write('location: $location, ')
+          ..write('display: $display, ')
+          ..write('username: $username, ')
+          ..write('enabled: $enabled, ')
+          ..write('position: $position')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    kind,
+    location,
+    display,
+    username,
+    enabled,
+    position,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BookFolderRow &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.kind == this.kind &&
+          other.location == this.location &&
+          other.display == this.display &&
+          other.username == this.username &&
+          other.enabled == this.enabled &&
+          other.position == this.position);
+}
+
+class BookFolderCompanion extends UpdateCompanion<BookFolderRow> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String> kind;
+  final Value<String?> location;
+  final Value<String?> display;
+  final Value<String?> username;
+  final Value<bool> enabled;
+  final Value<int> position;
+  final Value<int> rowid;
+  const BookFolderCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.location = const Value.absent(),
+    this.display = const Value.absent(),
+    this.username = const Value.absent(),
+    this.enabled = const Value.absent(),
+    this.position = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  BookFolderCompanion.insert({
+    required String id,
+    required String name,
+    required String kind,
+    this.location = const Value.absent(),
+    this.display = const Value.absent(),
+    this.username = const Value.absent(),
+    this.enabled = const Value.absent(),
+    required int position,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       kind = Value(kind),
+       position = Value(position);
+  static Insertable<BookFolderRow> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? kind,
+    Expression<String>? location,
+    Expression<String>? display,
+    Expression<String>? username,
+    Expression<bool>? enabled,
+    Expression<int>? position,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (kind != null) 'kind': kind,
+      if (location != null) 'location': location,
+      if (display != null) 'display': display,
+      if (username != null) 'username': username,
+      if (enabled != null) 'enabled': enabled,
+      if (position != null) 'position': position,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  BookFolderCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<String>? kind,
+    Value<String?>? location,
+    Value<String?>? display,
+    Value<String?>? username,
+    Value<bool>? enabled,
+    Value<int>? position,
+    Value<int>? rowid,
+  }) {
+    return BookFolderCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      kind: kind ?? this.kind,
+      location: location ?? this.location,
+      display: display ?? this.display,
+      username: username ?? this.username,
+      enabled: enabled ?? this.enabled,
+      position: position ?? this.position,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (location.present) {
+      map['location'] = Variable<String>(location.value);
+    }
+    if (display.present) {
+      map['display'] = Variable<String>(display.value);
+    }
+    if (username.present) {
+      map['username'] = Variable<String>(username.value);
+    }
+    if (enabled.present) {
+      map['enabled'] = Variable<bool>(enabled.value);
+    }
+    if (position.present) {
+      map['position'] = Variable<int>(position.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BookFolderCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('kind: $kind, ')
+          ..write('location: $location, ')
+          ..write('display: $display, ')
+          ..write('username: $username, ')
+          ..write('enabled: $enabled, ')
+          ..write('position: $position, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -6844,6 +7323,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     this,
   );
   late final $LocalVolumeTable localVolume = $LocalVolumeTable(this);
+  late final $BookFolderTable bookFolder = $BookFolderTable(this);
   late final $SettingTable setting = $SettingTable(this);
   late final $ChapterTable chapter = $ChapterTable(this);
   late final $DownloadTable download = $DownloadTable(this);
@@ -6909,6 +7389,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     repository,
     installedPlugin,
     localVolume,
+    bookFolder,
     setting,
     chapter,
     download,
@@ -10335,6 +10816,7 @@ typedef $$InstalledPluginTableProcessedTableManager =
     >;
 typedef $$LocalVolumeTableCreateCompanionBuilder =
     LocalVolumeCompanion Function({
+      Value<String> folderId,
       required String novelFolder,
       required String fileName,
       required int size,
@@ -10346,6 +10828,7 @@ typedef $$LocalVolumeTableCreateCompanionBuilder =
     });
 typedef $$LocalVolumeTableUpdateCompanionBuilder =
     LocalVolumeCompanion Function({
+      Value<String> folderId,
       Value<String> novelFolder,
       Value<String> fileName,
       Value<int> size,
@@ -10365,6 +10848,11 @@ class $$LocalVolumeTableFilterComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
+  ColumnFilters<String> get folderId => $composableBuilder(
+    column: $table.folderId,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get novelFolder => $composableBuilder(
     column: $table.novelFolder,
     builder: (column) => ColumnFilters(column),
@@ -10410,6 +10898,11 @@ class $$LocalVolumeTableOrderingComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
+  ColumnOrderings<String> get folderId => $composableBuilder(
+    column: $table.folderId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get novelFolder => $composableBuilder(
     column: $table.novelFolder,
     builder: (column) => ColumnOrderings(column),
@@ -10455,6 +10948,9 @@ class $$LocalVolumeTableAnnotationComposer
     super.$addJoinBuilderToRootComposer,
     super.$removeJoinBuilderFromRootComposer,
   });
+  GeneratedColumn<String> get folderId =>
+      $composableBuilder(column: $table.folderId, builder: (column) => column);
+
   GeneratedColumn<String> get novelFolder => $composableBuilder(
     column: $table.novelFolder,
     builder: (column) => column,
@@ -10512,6 +11008,7 @@ class $$LocalVolumeTableTableManager
               $$LocalVolumeTableAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
+                Value<String> folderId = const Value.absent(),
                 Value<String> novelFolder = const Value.absent(),
                 Value<String> fileName = const Value.absent(),
                 Value<int> size = const Value.absent(),
@@ -10521,6 +11018,7 @@ class $$LocalVolumeTableTableManager
                 Value<bool> missing = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LocalVolumeCompanion(
+                folderId: folderId,
                 novelFolder: novelFolder,
                 fileName: fileName,
                 size: size,
@@ -10532,6 +11030,7 @@ class $$LocalVolumeTableTableManager
               ),
           createCompanionCallback:
               ({
+                Value<String> folderId = const Value.absent(),
                 required String novelFolder,
                 required String fileName,
                 required int size,
@@ -10541,6 +11040,7 @@ class $$LocalVolumeTableTableManager
                 Value<bool> missing = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LocalVolumeCompanion.insert(
+                folderId: folderId,
                 novelFolder: novelFolder,
                 fileName: fileName,
                 size: size,
@@ -10582,6 +11082,272 @@ typedef $$LocalVolumeTableProcessedTableManager =
         BaseReferences<_$AppDatabase, $LocalVolumeTable, LocalVolumeRow>,
       ),
       LocalVolumeRow,
+      PrefetchHooks Function()
+    >;
+typedef $$BookFolderTableCreateCompanionBuilder =
+    BookFolderCompanion Function({
+      required String id,
+      required String name,
+      required String kind,
+      Value<String?> location,
+      Value<String?> display,
+      Value<String?> username,
+      Value<bool> enabled,
+      required int position,
+      Value<int> rowid,
+    });
+typedef $$BookFolderTableUpdateCompanionBuilder =
+    BookFolderCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<String> kind,
+      Value<String?> location,
+      Value<String?> display,
+      Value<String?> username,
+      Value<bool> enabled,
+      Value<int> position,
+      Value<int> rowid,
+    });
+
+class $$BookFolderTableFilterComposer
+    extends Composer<_$AppDatabase, $BookFolderTable> {
+  $$BookFolderTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get location => $composableBuilder(
+    column: $table.location,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get display => $composableBuilder(
+    column: $table.display,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get username => $composableBuilder(
+    column: $table.username,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get enabled => $composableBuilder(
+    column: $table.enabled,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get position => $composableBuilder(
+    column: $table.position,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$BookFolderTableOrderingComposer
+    extends Composer<_$AppDatabase, $BookFolderTable> {
+  $$BookFolderTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get location => $composableBuilder(
+    column: $table.location,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get display => $composableBuilder(
+    column: $table.display,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get username => $composableBuilder(
+    column: $table.username,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get enabled => $composableBuilder(
+    column: $table.enabled,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get position => $composableBuilder(
+    column: $table.position,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$BookFolderTableAnnotationComposer
+    extends Composer<_$AppDatabase, $BookFolderTable> {
+  $$BookFolderTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get location =>
+      $composableBuilder(column: $table.location, builder: (column) => column);
+
+  GeneratedColumn<String> get display =>
+      $composableBuilder(column: $table.display, builder: (column) => column);
+
+  GeneratedColumn<String> get username =>
+      $composableBuilder(column: $table.username, builder: (column) => column);
+
+  GeneratedColumn<bool> get enabled =>
+      $composableBuilder(column: $table.enabled, builder: (column) => column);
+
+  GeneratedColumn<int> get position =>
+      $composableBuilder(column: $table.position, builder: (column) => column);
+}
+
+class $$BookFolderTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $BookFolderTable,
+          BookFolderRow,
+          $$BookFolderTableFilterComposer,
+          $$BookFolderTableOrderingComposer,
+          $$BookFolderTableAnnotationComposer,
+          $$BookFolderTableCreateCompanionBuilder,
+          $$BookFolderTableUpdateCompanionBuilder,
+          (
+            BookFolderRow,
+            BaseReferences<_$AppDatabase, $BookFolderTable, BookFolderRow>,
+          ),
+          BookFolderRow,
+          PrefetchHooks Function()
+        > {
+  $$BookFolderTableTableManager(_$AppDatabase db, $BookFolderTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$BookFolderTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$BookFolderTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$BookFolderTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String?> location = const Value.absent(),
+                Value<String?> display = const Value.absent(),
+                Value<String?> username = const Value.absent(),
+                Value<bool> enabled = const Value.absent(),
+                Value<int> position = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => BookFolderCompanion(
+                id: id,
+                name: name,
+                kind: kind,
+                location: location,
+                display: display,
+                username: username,
+                enabled: enabled,
+                position: position,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                required String kind,
+                Value<String?> location = const Value.absent(),
+                Value<String?> display = const Value.absent(),
+                Value<String?> username = const Value.absent(),
+                Value<bool> enabled = const Value.absent(),
+                required int position,
+                Value<int> rowid = const Value.absent(),
+              }) => BookFolderCompanion.insert(
+                id: id,
+                name: name,
+                kind: kind,
+                location: location,
+                display: display,
+                username: username,
+                enabled: enabled,
+                position: position,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$BookFolderTable, BookFolderRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $BookFolderTable,
+                    BookFolderRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$BookFolderTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $BookFolderTable,
+      BookFolderRow,
+      $$BookFolderTableFilterComposer,
+      $$BookFolderTableOrderingComposer,
+      $$BookFolderTableAnnotationComposer,
+      $$BookFolderTableCreateCompanionBuilder,
+      $$BookFolderTableUpdateCompanionBuilder,
+      (
+        BookFolderRow,
+        BaseReferences<_$AppDatabase, $BookFolderTable, BookFolderRow>,
+      ),
+      BookFolderRow,
       PrefetchHooks Function()
     >;
 typedef $$SettingTableCreateCompanionBuilder =
@@ -13127,6 +13893,8 @@ class $AppDatabaseManager {
       $$InstalledPluginTableTableManager(_db, _db.installedPlugin);
   $$LocalVolumeTableTableManager get localVolume =>
       $$LocalVolumeTableTableManager(_db, _db.localVolume);
+  $$BookFolderTableTableManager get bookFolder =>
+      $$BookFolderTableTableManager(_db, _db.bookFolder);
   $$SettingTableTableManager get setting =>
       $$SettingTableTableManager(_db, _db.setting);
   $$ChapterTableTableManager get chapter =>
