@@ -49,7 +49,7 @@ jobs:
         run: tool/ci_check.sh packages/plugin_host "Analysis (lints and type errors)" flutter analyze
       - name: "plugin_host: tests (JS engine, plugin calls, recorded sites)"
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: tool/ci_check.sh packages/plugin_host "Tests: JS engine, plugin calls, recorded sites" tool/test.sh
+        run: tool/ci_check.sh packages/plugin_host "Tests (JS engine, plugin calls, recorded sites)" tool/test.sh
 
       # plugin_services: HTTP, cookies and storage for plugins
       - name: "plugin_services: analysis (lints and type errors)"
@@ -57,7 +57,7 @@ jobs:
         run: tool/ci_check.sh packages/plugin_services "Analysis (lints and type errors)" flutter analyze
       - name: "plugin_services: tests (HTTP, cookies, session mirroring, charsets)"
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: tool/ci_check.sh packages/plugin_services "Tests: HTTP, cookies, session mirroring, charsets" tool/test.sh
+        run: tool/ci_check.sh packages/plugin_services "Tests (HTTP, cookies, session mirroring, charsets)" tool/test.sh
 
       # storage: the database
       - name: "storage: analysis (lints and type errors)"
@@ -68,7 +68,7 @@ jobs:
         run: tool/ci_check.sh packages/storage "Generated database code matches the tables (build_runner)" bash -c 'dart run build_runner build && git diff --exit-code -- lib'
       - name: "storage: tests (queries, schema migrations)"
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: tool/ci_check.sh packages/storage "Tests: queries, schema migrations" dart test
+        run: tool/ci_check.sh packages/storage "Tests (queries, schema migrations)" dart test
 
       # app: the Flutter app
       - name: "app: analysis (lints and type errors)"
@@ -76,7 +76,7 @@ jobs:
         run: tool/ci_check.sh app "Analysis (lints and type errors)" flutter analyze
       - name: "app: tests (screens, reader, TTS, library, book folders)"
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
-        run: tool/ci_check.sh app "Tests: screens, reader, TTS, library, book folders" tool/test.sh
+        run: tool/ci_check.sh app "Tests (screens, reader, TTS, library, book folders)" tool/test.sh
 
       - name: Summary
         if: ${{ !cancelled() }}
