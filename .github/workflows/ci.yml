@@ -29,8 +29,6 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      CI_RESULTS: ${{ runner.temp }}/ci-results.md
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -41,7 +39,9 @@ jobs:
 
       - name: Fetch dependencies (whole workspace)
         id: deps
-        run: flutter pub get
+        run: |
+          echo "CI_RESULTS=$RUNNER_TEMP/ci-results.md" >> "$GITHUB_ENV"
+          flutter pub get
 
       # plugin_host: runs LNReader JavaScript plugins
       - name: "plugin_host: analysis (lints and type errors)"

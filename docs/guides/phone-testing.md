@@ -17,9 +17,11 @@ From the repository root, with Wireless debugging on:
 
 | Command | What it does |
 |---|---|
-| `dart run tool/phone.dart` | Finds the phone on the network and connects adb to it |
-| `dart run tool/phone.dart install` | Connects, then installs `app-arm64-v8a-release.apk` over the existing app (data kept) |
-| `dart run tool/phone.dart log` | Connects, then follows the app's log (Flutter's `print`/debug output) |
+| `dart run tool/phone.dart` | Finds the phones on the network and connects adb to each |
+| `dart run tool/phone.dart install` | Connects, then installs `app-arm64-v8a-release.apk` over the existing app (data kept) on **every** phone found |
+| `dart run tool/phone.dart log` | Connects, then follows the app's log (Flutter's `print`/debug output) on the first phone found |
+
+With several paired phones on the network (an old and a new one), `install` pushes to all of them and reports any that failed; to install on one only, turn Wireless debugging off on the others.
 
 Build the APK first as described in [working conventions](../conventions.md) (arm64 only). For hot reload on the phone: connect, then `flutter run -d <ip:port>` in `app/`.
 
