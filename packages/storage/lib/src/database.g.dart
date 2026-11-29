@@ -3588,12 +3588,12 @@ class InstalledPluginCompanion extends UpdateCompanion<InstalledPluginRow> {
   }
 }
 
-class $LocalVolumeTable extends LocalVolume
-    with TableInfo<$LocalVolumeTable, LocalVolumeRow> {
+class $BookFolderVolumeTable extends BookFolderVolume
+    with TableInfo<$BookFolderVolumeTable, BookFolderVolumeRow> {
   @override
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
-  $LocalVolumeTable(this.attachedDatabase, [this._alias]);
+  $BookFolderVolumeTable(this.attachedDatabase, [this._alias]);
   @override
   late final GeneratedColumn<String> folderId = GeneratedColumn<String>(
     'folder_id',
@@ -3678,13 +3678,13 @@ class $LocalVolumeTable extends LocalVolume
   String get aliasedName => _alias ?? actualTableName;
   @override
   String get actualTableName => $name;
-  static const String $name = 'local_volume';
+  static const String $name = 'book_folder_volume';
   @override
   Set<GeneratedColumn> get $primaryKey => {folderId, novelFolder, fileName};
   @override
-  LocalVolumeRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+  BookFolderVolumeRow map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return LocalVolumeRow(
+    return BookFolderVolumeRow(
       folderId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}folder_id'],
@@ -3721,12 +3721,13 @@ class $LocalVolumeTable extends LocalVolume
   }
 
   @override
-  $LocalVolumeTable createAlias(String alias) {
-    return $LocalVolumeTable(attachedDatabase, alias);
+  $BookFolderVolumeTable createAlias(String alias) {
+    return $BookFolderVolumeTable(attachedDatabase, alias);
   }
 }
 
-class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
+class BookFolderVolumeRow extends DataClass
+    implements Insertable<BookFolderVolumeRow> {
   /// The book folder (its source id): 'local' or 'folder:<uuid>' (v8).
   final String folderId;
   final String novelFolder;
@@ -3742,7 +3743,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
   /// The parsed book (JSON): spine, chapters, series position, cover.
   final String book;
   final bool missing;
-  const LocalVolumeRow({
+  const BookFolderVolumeRow({
     required this.folderId,
     required this.novelFolder,
     required this.fileName,
@@ -3768,8 +3769,8 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
     return map;
   }
 
-  LocalVolumeCompanion toCompanion(bool nullToAbsent) {
-    return LocalVolumeCompanion(
+  BookFolderVolumeCompanion toCompanion(bool nullToAbsent) {
+    return BookFolderVolumeCompanion(
       folderId: Value(folderId),
       novelFolder: Value(novelFolder),
       fileName: Value(fileName),
@@ -3783,12 +3784,12 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
     );
   }
 
-  factory LocalVolumeRow.fromJson(
+  factory BookFolderVolumeRow.fromJson(
     Map<String, dynamic> json, {
     ValueSerializer? serializer,
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
-    return LocalVolumeRow(
+    return BookFolderVolumeRow(
       folderId: serializer.fromJson<String>(json['folderId']),
       novelFolder: serializer.fromJson<String>(json['novelFolder']),
       fileName: serializer.fromJson<String>(json['fileName']),
@@ -3814,7 +3815,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
     };
   }
 
-  LocalVolumeRow copyWith({
+  BookFolderVolumeRow copyWith({
     String? folderId,
     String? novelFolder,
     String? fileName,
@@ -3823,7 +3824,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
     String? sha256,
     String? book,
     bool? missing,
-  }) => LocalVolumeRow(
+  }) => BookFolderVolumeRow(
     folderId: folderId ?? this.folderId,
     novelFolder: novelFolder ?? this.novelFolder,
     fileName: fileName ?? this.fileName,
@@ -3833,8 +3834,8 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
     book: book ?? this.book,
     missing: missing ?? this.missing,
   );
-  LocalVolumeRow copyWithCompanion(LocalVolumeCompanion data) {
-    return LocalVolumeRow(
+  BookFolderVolumeRow copyWithCompanion(BookFolderVolumeCompanion data) {
+    return BookFolderVolumeRow(
       folderId: data.folderId.present ? data.folderId.value : this.folderId,
       novelFolder: data.novelFolder.present
           ? data.novelFolder.value
@@ -3852,7 +3853,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
 
   @override
   String toString() {
-    return (StringBuffer('LocalVolumeRow(')
+    return (StringBuffer('BookFolderVolumeRow(')
           ..write('folderId: $folderId, ')
           ..write('novelFolder: $novelFolder, ')
           ..write('fileName: $fileName, ')
@@ -3879,7 +3880,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      (other is LocalVolumeRow &&
+      (other is BookFolderVolumeRow &&
           other.folderId == this.folderId &&
           other.novelFolder == this.novelFolder &&
           other.fileName == this.fileName &&
@@ -3890,7 +3891,7 @@ class LocalVolumeRow extends DataClass implements Insertable<LocalVolumeRow> {
           other.missing == this.missing);
 }
 
-class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
+class BookFolderVolumeCompanion extends UpdateCompanion<BookFolderVolumeRow> {
   final Value<String> folderId;
   final Value<String> novelFolder;
   final Value<String> fileName;
@@ -3900,7 +3901,7 @@ class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
   final Value<String> book;
   final Value<bool> missing;
   final Value<int> rowid;
-  const LocalVolumeCompanion({
+  const BookFolderVolumeCompanion({
     this.folderId = const Value.absent(),
     this.novelFolder = const Value.absent(),
     this.fileName = const Value.absent(),
@@ -3911,7 +3912,7 @@ class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
     this.missing = const Value.absent(),
     this.rowid = const Value.absent(),
   });
-  LocalVolumeCompanion.insert({
+  BookFolderVolumeCompanion.insert({
     this.folderId = const Value.absent(),
     required String novelFolder,
     required String fileName,
@@ -3926,7 +3927,7 @@ class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
        size = Value(size),
        sha256 = Value(sha256),
        book = Value(book);
-  static Insertable<LocalVolumeRow> custom({
+  static Insertable<BookFolderVolumeRow> custom({
     Expression<String>? folderId,
     Expression<String>? novelFolder,
     Expression<String>? fileName,
@@ -3950,7 +3951,7 @@ class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
     });
   }
 
-  LocalVolumeCompanion copyWith({
+  BookFolderVolumeCompanion copyWith({
     Value<String>? folderId,
     Value<String>? novelFolder,
     Value<String>? fileName,
@@ -3961,7 +3962,7 @@ class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
     Value<bool>? missing,
     Value<int>? rowid,
   }) {
-    return LocalVolumeCompanion(
+    return BookFolderVolumeCompanion(
       folderId: folderId ?? this.folderId,
       novelFolder: novelFolder ?? this.novelFolder,
       fileName: fileName ?? this.fileName,
@@ -4009,7 +4010,7 @@ class LocalVolumeCompanion extends UpdateCompanion<LocalVolumeRow> {
 
   @override
   String toString() {
-    return (StringBuffer('LocalVolumeCompanion(')
+    return (StringBuffer('BookFolderVolumeCompanion(')
           ..write('folderId: $folderId, ')
           ..write('novelFolder: $novelFolder, ')
           ..write('fileName: $fileName, ')
@@ -7322,7 +7323,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $InstalledPluginTable installedPlugin = $InstalledPluginTable(
     this,
   );
-  late final $LocalVolumeTable localVolume = $LocalVolumeTable(this);
+  late final $BookFolderVolumeTable bookFolderVolume = $BookFolderVolumeTable(
+    this,
+  );
   late final $BookFolderTable bookFolder = $BookFolderTable(this);
   late final $SettingTable setting = $SettingTable(this);
   late final $ChapterTable chapter = $ChapterTable(this);
@@ -7388,7 +7391,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     novelCategory,
     repository,
     installedPlugin,
-    localVolume,
+    bookFolderVolume,
     bookFolder,
     setting,
     chapter,
@@ -10814,8 +10817,8 @@ typedef $$InstalledPluginTableProcessedTableManager =
       InstalledPluginRow,
       PrefetchHooks Function()
     >;
-typedef $$LocalVolumeTableCreateCompanionBuilder =
-    LocalVolumeCompanion Function({
+typedef $$BookFolderVolumeTableCreateCompanionBuilder =
+    BookFolderVolumeCompanion Function({
       Value<String> folderId,
       required String novelFolder,
       required String fileName,
@@ -10826,8 +10829,8 @@ typedef $$LocalVolumeTableCreateCompanionBuilder =
       Value<bool> missing,
       Value<int> rowid,
     });
-typedef $$LocalVolumeTableUpdateCompanionBuilder =
-    LocalVolumeCompanion Function({
+typedef $$BookFolderVolumeTableUpdateCompanionBuilder =
+    BookFolderVolumeCompanion Function({
       Value<String> folderId,
       Value<String> novelFolder,
       Value<String> fileName,
@@ -10839,9 +10842,9 @@ typedef $$LocalVolumeTableUpdateCompanionBuilder =
       Value<int> rowid,
     });
 
-class $$LocalVolumeTableFilterComposer
-    extends Composer<_$AppDatabase, $LocalVolumeTable> {
-  $$LocalVolumeTableFilterComposer({
+class $$BookFolderVolumeTableFilterComposer
+    extends Composer<_$AppDatabase, $BookFolderVolumeTable> {
+  $$BookFolderVolumeTableFilterComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -10889,9 +10892,9 @@ class $$LocalVolumeTableFilterComposer
   );
 }
 
-class $$LocalVolumeTableOrderingComposer
-    extends Composer<_$AppDatabase, $LocalVolumeTable> {
-  $$LocalVolumeTableOrderingComposer({
+class $$BookFolderVolumeTableOrderingComposer
+    extends Composer<_$AppDatabase, $BookFolderVolumeTable> {
+  $$BookFolderVolumeTableOrderingComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -10939,9 +10942,9 @@ class $$LocalVolumeTableOrderingComposer
   );
 }
 
-class $$LocalVolumeTableAnnotationComposer
-    extends Composer<_$AppDatabase, $LocalVolumeTable> {
-  $$LocalVolumeTableAnnotationComposer({
+class $$BookFolderVolumeTableAnnotationComposer
+    extends Composer<_$AppDatabase, $BookFolderVolumeTable> {
+  $$BookFolderVolumeTableAnnotationComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -10977,35 +10980,41 @@ class $$LocalVolumeTableAnnotationComposer
       $composableBuilder(column: $table.missing, builder: (column) => column);
 }
 
-class $$LocalVolumeTableTableManager
+class $$BookFolderVolumeTableTableManager
     extends
         RootTableManager<
           _$AppDatabase,
-          $LocalVolumeTable,
-          LocalVolumeRow,
-          $$LocalVolumeTableFilterComposer,
-          $$LocalVolumeTableOrderingComposer,
-          $$LocalVolumeTableAnnotationComposer,
-          $$LocalVolumeTableCreateCompanionBuilder,
-          $$LocalVolumeTableUpdateCompanionBuilder,
+          $BookFolderVolumeTable,
+          BookFolderVolumeRow,
+          $$BookFolderVolumeTableFilterComposer,
+          $$BookFolderVolumeTableOrderingComposer,
+          $$BookFolderVolumeTableAnnotationComposer,
+          $$BookFolderVolumeTableCreateCompanionBuilder,
+          $$BookFolderVolumeTableUpdateCompanionBuilder,
           (
-            LocalVolumeRow,
-            BaseReferences<_$AppDatabase, $LocalVolumeTable, LocalVolumeRow>,
+            BookFolderVolumeRow,
+            BaseReferences<
+              _$AppDatabase,
+              $BookFolderVolumeTable,
+              BookFolderVolumeRow
+            >,
           ),
-          LocalVolumeRow,
+          BookFolderVolumeRow,
           PrefetchHooks Function()
         > {
-  $$LocalVolumeTableTableManager(_$AppDatabase db, $LocalVolumeTable table)
-    : super(
+  $$BookFolderVolumeTableTableManager(
+    _$AppDatabase db,
+    $BookFolderVolumeTable table,
+  ) : super(
         TableManagerState(
           db: db,
           table: table,
           createFilteringComposer: () =>
-              $$LocalVolumeTableFilterComposer($db: db, $table: table),
+              $$BookFolderVolumeTableFilterComposer($db: db, $table: table),
           createOrderingComposer: () =>
-              $$LocalVolumeTableOrderingComposer($db: db, $table: table),
+              $$BookFolderVolumeTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
-              $$LocalVolumeTableAnnotationComposer($db: db, $table: table),
+              $$BookFolderVolumeTableAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
                 Value<String> folderId = const Value.absent(),
@@ -11017,7 +11026,7 @@ class $$LocalVolumeTableTableManager
                 Value<String> book = const Value.absent(),
                 Value<bool> missing = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
-              }) => LocalVolumeCompanion(
+              }) => BookFolderVolumeCompanion(
                 folderId: folderId,
                 novelFolder: novelFolder,
                 fileName: fileName,
@@ -11039,7 +11048,7 @@ class $$LocalVolumeTableTableManager
                 required String book,
                 Value<bool> missing = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
-              }) => LocalVolumeCompanion.insert(
+              }) => BookFolderVolumeCompanion.insert(
                 folderId: folderId,
                 novelFolder: novelFolder,
                 fileName: fileName,
@@ -11053,11 +11062,13 @@ class $$LocalVolumeTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable<$LocalVolumeTable, LocalVolumeRow>(table),
+                  e.readTable<$BookFolderVolumeTable, BookFolderVolumeRow>(
+                    table,
+                  ),
                   BaseReferences<
                     _$AppDatabase,
-                    $LocalVolumeTable,
-                    LocalVolumeRow
+                    $BookFolderVolumeTable,
+                    BookFolderVolumeRow
                   >(db, table, e),
                 ),
               )
@@ -11067,21 +11078,25 @@ class $$LocalVolumeTableTableManager
       );
 }
 
-typedef $$LocalVolumeTableProcessedTableManager =
+typedef $$BookFolderVolumeTableProcessedTableManager =
     ProcessedTableManager<
       _$AppDatabase,
-      $LocalVolumeTable,
-      LocalVolumeRow,
-      $$LocalVolumeTableFilterComposer,
-      $$LocalVolumeTableOrderingComposer,
-      $$LocalVolumeTableAnnotationComposer,
-      $$LocalVolumeTableCreateCompanionBuilder,
-      $$LocalVolumeTableUpdateCompanionBuilder,
+      $BookFolderVolumeTable,
+      BookFolderVolumeRow,
+      $$BookFolderVolumeTableFilterComposer,
+      $$BookFolderVolumeTableOrderingComposer,
+      $$BookFolderVolumeTableAnnotationComposer,
+      $$BookFolderVolumeTableCreateCompanionBuilder,
+      $$BookFolderVolumeTableUpdateCompanionBuilder,
       (
-        LocalVolumeRow,
-        BaseReferences<_$AppDatabase, $LocalVolumeTable, LocalVolumeRow>,
+        BookFolderVolumeRow,
+        BaseReferences<
+          _$AppDatabase,
+          $BookFolderVolumeTable,
+          BookFolderVolumeRow
+        >,
       ),
-      LocalVolumeRow,
+      BookFolderVolumeRow,
       PrefetchHooks Function()
     >;
 typedef $$BookFolderTableCreateCompanionBuilder =
@@ -13891,8 +13906,8 @@ class $AppDatabaseManager {
       $$RepositoryTableTableManager(_db, _db.repository);
   $$InstalledPluginTableTableManager get installedPlugin =>
       $$InstalledPluginTableTableManager(_db, _db.installedPlugin);
-  $$LocalVolumeTableTableManager get localVolume =>
-      $$LocalVolumeTableTableManager(_db, _db.localVolume);
+  $$BookFolderVolumeTableTableManager get bookFolderVolume =>
+      $$BookFolderVolumeTableTableManager(_db, _db.bookFolderVolume);
   $$BookFolderTableTableManager get bookFolder =>
       $$BookFolderTableTableManager(_db, _db.bookFolder);
   $$SettingTableTableManager get setting =>

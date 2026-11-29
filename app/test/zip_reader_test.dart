@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yx_reader/local/zip_reader.dart';
+import 'package:yx_reader/book_folders/zip_reader.dart';
 
 /// Counts what was asked of the source, to show that only pieces are read.
 class _Counting extends MemoryRangeSource {

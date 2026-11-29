@@ -198,7 +198,7 @@ void editScreenTests() {
     await settle(tester);
     final tile = find.text('Group chapters by section (online sources)');
     await tester.scrollUntilVisible(tile, 200, scrollable: find.byType(Scrollable).first);
-    expect(find.textContaining('Local books are always grouped'), findsOneWidget);
+    expect(find.textContaining('Book folder novels are always grouped'), findsOneWidget);
     await tester.tap(tile);
     await settle(tester, 4);
     expect(ChapterListSettings.fromJson(await tester.runAsync<Object?>(() => services.db.settingsDao.getSetting(chapterListSettingsKey))).groupOnlineBySection, isTrue);

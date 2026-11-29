@@ -5,9 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/core/services.dart';
-import 'package:yx_reader/local/folder_access.dart';
-import 'package:yx_reader/local/local_files_screen.dart';
-import 'package:yx_reader/local/local_source.dart';
+import 'package:yx_reader/book_folders/folder_access.dart';
+import 'package:yx_reader/book_folders/book_folder_files_screen.dart';
+import 'package:yx_reader/book_folders/book_folder_source.dart';
 import 'package:yx_reader/router.dart';
 import 'support/book_folder.dart';
 
@@ -49,7 +49,7 @@ void main() {
     });
     await tester.pumpWidget(ProviderScope(
       overrides: [servicesProvider.overrideWithValue(services)],
-      child: const MaterialApp(home: LocalFilesScreen(sourceId: 'local')),
+      child: const MaterialApp(home: BookFolderFilesScreen(sourceId: 'local')),
     ));
     await settle(tester);
   }
@@ -109,13 +109,13 @@ void main() {
   });
 
   test('locations: the file navigator and a volume or chapter of a book', () {
-    expect(localFilesLocation('folder:1'), '/local/files?folder=folder%3A1');
+    expect(bookFolderFilesLocation('folder:1'), '/book-folder/files?folder=folder%3A1');
     final uri = Uri.parse(viewOriginalLocation('local', 'Over lord', 'Vol 1.epub', key: 'OEBPS/c.xhtml#a'));
     expect(uri.path, '/original');
     expect({...uri.queryParameters}, {'folder': 'local', 'novel': 'Over lord', 'file': 'Vol 1.epub', 'key': 'OEBPS/c.xhtml#a'});
     expect(Uri.parse(viewOriginalLocation('local', 'N', 'V.epub')).queryParameters.containsKey('key'), isFalse);
-    final parts = LocalSource.parseChapterPath('Over lord/Vol 1.epub|OEBPS/c.xhtml#a')!;
+    final parts = BookFolderSource.parseChapterPath('Over lord/Vol 1.epub|OEBPS/c.xhtml#a')!;
     expect((parts.novel, parts.file, parts.key), ('Over lord', 'Vol 1.epub', 'OEBPS/c.xhtml#a'));
-    expect(LocalSource.parseChapterPath('/online/chapter'), isNull);
+    expect(BookFolderSource.parseChapterPath('/online/chapter'), isNull);
   });
 }

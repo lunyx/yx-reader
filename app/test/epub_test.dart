@@ -4,8 +4,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yx_reader/local/epub.dart';
-import 'package:yx_reader/local/zip_reader.dart';
+import 'package:yx_reader/book_folders/epub.dart';
+import 'package:yx_reader/book_folders/zip_reader.dart';
 
 import 'support/epub_builder.dart';
 

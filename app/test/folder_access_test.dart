@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yx_reader/local/folder_access.dart';
-import 'package:yx_reader/local/saf_folder_access.dart';
+import 'package:yx_reader/book_folders/folder_access.dart';
+import 'package:yx_reader/book_folders/saf_folder_access.dart';
 
 void main() {
   late Directory dir;

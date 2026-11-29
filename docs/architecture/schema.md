@@ -155,8 +155,8 @@ CREATE TABLE book_folder (
   position  INTEGER NOT NULL
 );
 
--- What a book folder last read of each EPUB (v7; folder_id added in v8): fingerprint and parsed book.
-CREATE TABLE local_volume (
+-- What a book folder last read of each EPUB (v7 as local_volume; renamed with folder_id in v8): fingerprint and parsed book.
+CREATE TABLE book_folder_volume (
   folder_id    TEXT NOT NULL DEFAULT 'local', -- the book folder (v8)
   novel_folder TEXT NOT NULL,
   file_name    TEXT NOT NULL,

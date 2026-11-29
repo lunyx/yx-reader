@@ -6,7 +6,7 @@ import 'package:plugin_host/plugin_host.dart';
 import '../core/app_log.dart';
 import '../core/services.dart';
 import '../core/widgets.dart';
-import '../local/local_source.dart' show isBookFolder;
+import '../book_folders/book_folder_source.dart' show isBookFolder;
 import '../router.dart';
 
 /// A source's popular / latest list or search results, with endless scrolling.
@@ -29,6 +29,10 @@ class _BrowseSourceScreenState extends ConsumerState<BrowseSourceScreen> {
   String? _search;
   Object? _error;
   var _generation = 0;
+
+  /// A server book folder that can't be reached: the novels it was last seen
+  /// with show, under this quiet line.
+  String? _folderNote;
 
   @override
   void initState() {
@@ -54,10 +58,15 @@ class _BrowseSourceScreenState extends ConsumerState<BrowseSourceScreen> {
     try {
       _meta ??= await services.plugins.ensureLoaded(widget.pluginId);
       final page = _page + 1;
+      final note = page == 1 && isBookFolder(widget.pluginId)
+          ? services.bookFolders.serverUnavailable(widget.pluginId, online: services.network.online)
+          : Future<String?>.value(_folderNote);
       final items = _search != null
           ? await services.sources.searchNovels(widget.pluginId, _search!, page)
           : await services.sources.popularNovels(widget.pluginId, page, showLatest: _latest);
+      final folderNote = await note;
       if (generation != _generation || !mounted) return;
+      _folderNote = folderNote;
       final fresh = items.where((n) => _seen.add(n.path)).toList();
       setState(() {
         _page = page;
@@ -90,7 +99,7 @@ class _BrowseSourceScreenState extends ConsumerState<BrowseSourceScreen> {
               icon: const Icon(Icons.public),
               // Local has no site: its web view is the file navigator.
               tooltip: isBookFolder(widget.pluginId) ? 'Files' : 'Open in browser',
-              onPressed: () => context.push(isBookFolder(widget.pluginId) ? localFilesLocation(widget.pluginId) : webViewLocation(_meta!.site, pluginId: widget.pluginId)),
+              onPressed: () => context.push(isBookFolder(widget.pluginId) ? bookFolderFilesLocation(widget.pluginId) : webViewLocation(_meta!.site, pluginId: widget.pluginId)),
             ),
         ],
       ),
@@ -116,7 +125,7 @@ class _BrowseSourceScreenState extends ConsumerState<BrowseSourceScreen> {
                   extra: _meta == null
                       ? null
                       : OutlinedButton(
-                          onPressed: () => context.push(isBookFolder(widget.pluginId) ? localFilesLocation(widget.pluginId) : webViewLocation(_meta!.site, pluginId: widget.pluginId)),
+                          onPressed: () => context.push(isBookFolder(widget.pluginId) ? bookFolderFilesLocation(widget.pluginId) : webViewLocation(_meta!.site, pluginId: widget.pluginId)),
                           child: Text(isBookFolder(widget.pluginId) ? 'Files' : 'Open in browser'),
                         ),
                 )
@@ -127,6 +136,21 @@ class _BrowseSourceScreenState extends ConsumerState<BrowseSourceScreen> {
                       return false;
                     },
                     child: CustomScrollView(slivers: [
+                      if (_folderNote != null)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            key: const ValueKey('folder-note'),
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                            child: Row(children: [
+                              Icon(Icons.cloud_off_outlined, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text('$_folderNote Showing the novels it had last time.',
+                                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                              ),
+                            ]),
+                          ),
+                        ),
                       SliverPadding(
                         padding: const EdgeInsets.all(8),
                         sliver: SliverNovelGrid(

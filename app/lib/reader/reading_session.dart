@@ -5,7 +5,7 @@ import 'package:storage/storage.dart';
 
 import '../core/app_log.dart';
 import '../core/services.dart';
-import '../local/local_source.dart' show isBookFolder;
+import '../book_folders/book_folder_source.dart' show isBookFolder;
 import '../novel/sections.dart';
 import '../settings/app_settings.dart';
 import 'content.dart';
@@ -46,7 +46,7 @@ class ReadingSession {
   static Future<bool> groupedBySection(AppServices services, NovelRow novel, List<ChapterWithState> chapters) async {
     final mode = groupModeFromJson((await services.db.settingsDao.novelSettings(novel.id))[groupModeKey]);
     final defaultOn = ChapterListSettings.fromJson(await services.db.settingsDao.getSetting(chapterListSettingsKey)).groupOnlineBySection;
-    return isGrouped(sectionCount: sectionsOf(chapters).length, local: isBookFolder(novel.pluginId), mode: mode, defaultOn: defaultOn);
+    return isGrouped(sectionCount: sectionsOf(chapters).length, bookFolder: isBookFolder(novel.pluginId), mode: mode, defaultOn: defaultOn);
   }
 
   final AppServices services;

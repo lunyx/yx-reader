@@ -103,7 +103,7 @@ void main() {
   });
 
   test("a local book's image comes from the Local source", () async {
-    final s = store()..localBytes = (ref) async => Uint8List.fromList([9, 9, 9]);
+    final s = store()..bookImageBytes = (ref) async => Uint8List.fromList([9, 9, 9]);
     expect(await s.load('epub-image:Book/Vol 1.epub|OEBPS/a.png'), [9, 9, 9]);
     expect(hits, isEmpty);
   });
@@ -114,7 +114,7 @@ void main() {
     setUp(() async {
       data = await Directory.systemTemp.createTemp('yx_images_app');
       services = await AppServices.create(db: AppDatabase.memory(), dataDir: data, cookies: MemoryCookieStore(), scheduleCleanup: false);
-      services.images.localBytes = (_) async => _png;
+      services.images.bookImageBytes = (_) async => _png;
     });
     tearDown(() async {
       await services.dispose();

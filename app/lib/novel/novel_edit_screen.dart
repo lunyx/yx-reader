@@ -6,7 +6,7 @@ import '../core/services.dart';
 import '../core/widgets.dart';
 import '../library/categories.dart';
 import '../sources/browse_source_screen.dart' show coverAspectRatio;
-import '../local/local_source.dart' show isBookFolder;
+import '../book_folders/book_folder_source.dart' show isBookFolder;
 import 'sections.dart';
 
 /// Whether [text] is usable as a cover address: empty (use the source's cover)
@@ -224,7 +224,7 @@ class _NovelEditScreenState extends ConsumerState<NovelEditScreen> {
           )
         else
           _categoryField(categories),
-        // Only online novels that have sections; local books are always grouped.
+        // Only online novels that have sections; book folder novels are always grouped.
         if (_sectionCount >= 2 && !isBookFolder(novel.pluginId)) ...[
           const SizedBox(height: 24),
           DropdownButtonFormField<GroupMode>(

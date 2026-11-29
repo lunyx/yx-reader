@@ -29,7 +29,7 @@ class _CoverState extends ConsumerState<Cover> {
     if (url == _for) return;
     _for = url;
     _file = null;
-    // A web address, or a picture inside a local book (read by the cover cache).
+    // A web address, or a picture inside a book folder's book (read by the cover cache).
     if (url == null || !(url.startsWith('http') || url.startsWith('epub-image:'))) return;
     final covers = ref.read(servicesProvider).covers;
     _file = covers.cachedSync(url);

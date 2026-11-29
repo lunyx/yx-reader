@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/app_log.dart';
 import '../core/services.dart';
-import '../local/local_source.dart' show isBookFolder;
+import '../book_folders/book_folder_source.dart' show isBookFolder;
 
 /// Asks before uninstalling a source, naming the library novels that come
 /// from it. Returns whether to go ahead.

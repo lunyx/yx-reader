@@ -4,23 +4,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/services.dart';
 import '../settings/storage_screen.dart' show formatBytes;
 import 'folder_access.dart';
-import 'local_source.dart';
+import 'book_folder_source.dart';
 
 /// A book folder's web view: a read-only file navigator. It starts in the
 /// book folder and lists everything in each folder, including files that have
 /// nothing to do with any novel. You can go down into folders and back up as
 /// far as the book folder; files are not opened from here.
-class LocalFilesScreen extends ConsumerStatefulWidget {
-  const LocalFilesScreen({super.key, required this.sourceId});
+class BookFolderFilesScreen extends ConsumerStatefulWidget {
+  const BookFolderFilesScreen({super.key, required this.sourceId});
 
   /// The book folder's id.
   final String sourceId;
 
   @override
-  ConsumerState<LocalFilesScreen> createState() => _LocalFilesScreenState();
+  ConsumerState<BookFolderFilesScreen> createState() => _BookFolderFilesScreenState();
 }
 
-class _LocalFilesScreenState extends ConsumerState<LocalFilesScreen> {
+class _BookFolderFilesScreenState extends ConsumerState<BookFolderFilesScreen> {
   final _trail = <({String id, String name})>[]; // the book folder first
   List<FolderEntry>? _entries;
   Object? _error;
@@ -38,7 +38,7 @@ class _LocalFilesScreenState extends ConsumerState<LocalFilesScreen> {
     final f = await folders.byId(widget.sourceId);
     if (!mounted) return;
     if (f == null || !f.enabled || f.location == null) {
-      setState(() => _error = LocalFolderUnavailable('The book folder "${f?.name ?? 'Book folder'}" is not set up.'));
+      setState(() => _error = BookFolderUnavailable('The book folder "${f?.name ?? 'Book folder'}" is not set up.'));
       return;
     }
     _access = (await folders.sourceFor(widget.sourceId)).access;
@@ -55,7 +55,7 @@ class _LocalFilesScreenState extends ConsumerState<LocalFilesScreen> {
     try {
       final here = _trail.last.id;
       // The granted permission is for the chosen folder only; what is inside it is covered by that.
-      if (_trail.length == 1 && !await _access.canOpen(here)) throw const LocalFolderUnavailable('This folder can\'t be opened. It may have been removed, or access was revoked.');
+      if (_trail.length == 1 && !await _access.canOpen(here)) throw const BookFolderUnavailable('This folder can\'t be opened. It may have been removed, or access was revoked.');
       final list = await _access.list(here);
       list.sort((a, b) => a.isDir != b.isDir ? (a.isDir ? -1 : 1) : compareNatural(a.name, b.name));
       if (mounted) setState(() => _entries = list);

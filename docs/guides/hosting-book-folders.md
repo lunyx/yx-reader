@@ -1,6 +1,6 @@
 # Hosting book folders on a server
 
-> **Status:** adding a server folder works (Browse > Repositories > Add book folder > WebDAV server). The quiet behaviour away from home described at the end is planned (see [book folders](../architecture/book-folders.md#book-folders-on-the-device-or-a-server)).
+> **Status:** built: Browse > Repositories > Add book folder > WebDAV server (see [book folders](../architecture/book-folders.md#book-folders-on-the-device-or-a-server)).
 
 A book folder on a server is a WebDAV address the app can read: the same layout as on the device, one subfolder per novel and one EPUB per volume.
 

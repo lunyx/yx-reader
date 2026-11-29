@@ -72,7 +72,7 @@ class ReaderSettings {
   /// preview). Off by default; only matters while [saveChaptersAsRead] is on.
   final bool saveChaptersOutsideLibrary;
 
-  /// Images in chapters: shown, a tap-to-show link, or hidden. For every source, local books included.
+  /// Images in chapters: shown, a tap-to-show link, or hidden. For every source, book folders included.
   final ImageMode imageMode;
 
   /// Keys and buttons turn pages (see [shortcutGroups]) while

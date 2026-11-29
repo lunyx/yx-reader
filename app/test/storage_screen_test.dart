@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/core/services.dart';
-import 'package:yx_reader/local/folder_access.dart';
+import 'package:yx_reader/book_folders/folder_access.dart';
 import 'package:yx_reader/settings/storage_screen.dart';
 
 import 'support/epub_builder.dart';

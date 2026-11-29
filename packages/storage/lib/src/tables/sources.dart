@@ -14,12 +14,12 @@ class Repository extends Table {
   Set<Column> get primaryKey => {url};
 }
 
-/// What the Local source remembers about each EPUB in a novel's folder: the
+/// What a book folder remembers about each EPUB in a novel's folder: the
 /// fingerprint it was last read at (size, modified time, SHA-256 of the
 /// content) and the chapter structure read from it, so an unchanged file is
 /// not opened again. Kept when the file goes missing, so progress is not lost.
-@DataClassName('LocalVolumeRow')
-class LocalVolume extends Table {
+@DataClassName('BookFolderVolumeRow')
+class BookFolderVolume extends Table {
   /// The book folder (its source id): 'local' or 'folder:<uuid>' (v8).
   TextColumn get folderId => text().withDefault(const Constant('local'))();
   TextColumn get novelFolder => text()();

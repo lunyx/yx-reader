@@ -14,11 +14,11 @@ void main() {
         reason: 'list order, not alphabetical');
   });
 
-  test('grouping: never with fewer than two sections; local always; online by its own choice, else the default', () {
-    bool g(int n, {bool local = false, GroupMode m = GroupMode.followDefault, bool def = false}) =>
-        isGrouped(sectionCount: n, local: local, mode: m, defaultOn: def);
-    expect(g(1, local: true, m: GroupMode.on, def: true), isFalse);
-    expect(g(3, local: true, m: GroupMode.off), isTrue);
+  test('grouping: never with fewer than two sections; book folders always; online by its own choice, else the default', () {
+    bool g(int n, {bool bookFolder = false, GroupMode m = GroupMode.followDefault, bool def = false}) =>
+        isGrouped(sectionCount: n, bookFolder: bookFolder, mode: m, defaultOn: def);
+    expect(g(1, bookFolder: true, m: GroupMode.on, def: true), isFalse);
+    expect(g(3, bookFolder: true, m: GroupMode.off), isTrue);
     expect(g(3), isFalse, reason: 'online: off by default');
     expect(g(3, def: true), isTrue);
     expect(g(3, m: GroupMode.on), isTrue);

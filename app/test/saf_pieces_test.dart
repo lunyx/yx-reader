@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yx_reader/local/saf_folder_access.dart';
+import 'package:yx_reader/book_folders/saf_folder_access.dart';
 
 void main() {
   test('a big range is read in pieces of a megabyte, with the event loop turning between them, and stops at the end of the file', () async {

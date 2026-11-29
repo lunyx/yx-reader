@@ -18,7 +18,7 @@ import '../core/widgets.dart';
 import '../settings/app_settings.dart';
 import '../novel/novel_screen.dart' show findChapter;
 import '../novel/novel_service.dart' show isLockedChapter;
-import '../local/local_source.dart' show isBookFolder;
+import '../book_folders/book_folder_source.dart' show isBookFolder;
 import '../novel/sections.dart';
 import '../router.dart';
 import '../tts/pronunciations.dart';
@@ -1315,7 +1315,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> with WidgetsBinding
                           child: _EndCard(
                             key: _endKey,
                             color: theme.text,
-                            // A local book just ends; an online novel says where the source stands.
+                            // A book folder novel just ends; an online novel says where the source stands.
                             text: nextSection < 0 && !isBookFolder(_novel!.pluginId)
                                 ? endOfNovelText(_novel!.status)
                                 : 'End of ${sectionName(_chapters[last].chapter.section)}',

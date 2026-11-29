@@ -40,7 +40,7 @@ String _uuidV7() => _uuid.v7();
     NovelCategory,
     Repository,
     InstalledPlugin,
-    LocalVolume,
+    BookFolderVolume,
     BookFolder,
     Setting,
     Chapter,
@@ -116,15 +116,18 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(chapterImage);
           }
           if (from < 7) {
-            // v7: the Local source's fingerprints and parsed books.
-            await m.createTable(localVolume);
+            // v7: the Local source's fingerprints and parsed books (the table is
+            // created as it is now; v8 renamed it and added the folder).
+            await m.createTable(bookFolderVolume);
           }
           if (from < 8) {
             // v8: book folders. The Local folder's setting becomes the
             // 'local' row, and each scanned volume says which folder it is in.
             await m.createTable(bookFolder);
             if (from == 7) {
-              await m.alterTable(TableMigration(localVolume, newColumns: [localVolume.folderId]));
+              // local_volume becomes book_folder_volume, with the folder in its key.
+              await m.database.customStatement('ALTER TABLE local_volume RENAME TO book_folder_volume');
+              await m.alterTable(TableMigration(bookFolderVolume, newColumns: [bookFolderVolume.folderId]));
             }
             await _moveLocalSetting();
           }

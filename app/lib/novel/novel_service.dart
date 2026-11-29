@@ -5,8 +5,8 @@ import 'dart:io';
 import 'package:plugin_host/plugin_host.dart';
 import 'package:storage/storage.dart';
 
-import '../local/book_folders.dart';
-import '../local/local_source.dart' show isBookFolder;
+import '../book_folders/book_folders.dart';
+import '../book_folders/book_folder_source.dart' show isBookFolder;
 import '../reader/content.dart' show imageSourcesOf;
 import '../settings/app_settings.dart';
 import 'image_store.dart';
@@ -20,7 +20,7 @@ bool isLockedChapter(String name) => name.contains('🔒');
 /// Fetching novels and chapters from plugins into the database and the
 /// download store.
 class NovelService {
-  NovelService({required this.db, required this.plugins, required this.sources, this.local, required this.images, required this.downloadsDir});
+  NovelService({required this.db, required this.plugins, required this.sources, this.bookFolders, required this.images, required this.downloadsDir});
 
   final AppDatabase db;
 
@@ -29,11 +29,11 @@ class NovelService {
   Future<bool> Function(String pluginId)? prepareSource;
   final PluginManager plugins;
 
-  /// Where chapter lists and text come from: plugins, or the Local source.
+  /// Where chapter lists and text come from: plugins, or a book folder.
   final SourceCalls sources;
 
-  /// The Local source, to learn which of its volumes changed.
-  final BookFolders? local;
+  /// The book folders, to learn which of its volumes changed.
+  final BookFolders? bookFolders;
 
   /// Chapter images, kept with saved chapters.
   final ImageStore images;
@@ -105,15 +105,15 @@ class NovelService {
         for (var i = 0; i < pages.length; i++) ...pages[i].chapters.map((c) => _withPage(c, '${i + 2}')),
       ];
     }
-    // A local book's volumes are already in their own order.
+    // A book folder novel's volumes are already in their own order.
     if (!meta.hasParsePage && !isBookFolder(pluginId)) chapters = sideStoriesLast(chapters);
     final existing = await db.libraryDao.novelBySource(pluginId, path);
     final before = existing == null ? const <ChapterWithState>[] : await db.libraryDao.watchChapters(existing.id).first;
     final oldPaths = {for (final c in before) c.chapter.path};
     final wasLocked = {for (final c in before) if (isLockedChapter(c.chapter.name)) c.chapter.path};
-    // Chapters of a local novel found again under a new path (a renamed file, a rebuilt book):
+    // Chapters of a book folder novel found again under a new path (a renamed file, a rebuilt book):
     // their progress and saved copies follow them, and they are not new chapters.
-    final remap = isBookFolder(pluginId) ? (await local?.takeRemapped(pluginId, path) ?? const <String, String>{}) : const <String, String>{};
+    final remap = isBookFolder(pluginId) ? (await bookFolders?.takeRemapped(pluginId, path) ?? const <String, String>{}) : const <String, String>{};
     if (remap.isNotEmpty && existing != null) {
       await db.libraryDao.remapChapterPaths(existing.id, remap);
       oldPaths.addAll(remap.values);
@@ -154,7 +154,7 @@ class NovelService {
     }
     final fresh = await _recordNew(existing, id, oldPaths, chapters);
     // Chapters of a local volume whose file changed: the saved copy is of the old text, so it is dropped.
-    final changedFiles = isBookFolder(pluginId) ? (await local?.takeChanged(pluginId, path) ?? const <String>{}) : const <String>{};
+    final changedFiles = isBookFolder(pluginId) ? (await bookFolders?.takeChanged(pluginId, path) ?? const <String>{}) : const <String>{};
     final rewritten = [
       for (final c in chapters)
         if (changedFiles.any((f) => c.path.startsWith('$path/$f|'))) c.path,

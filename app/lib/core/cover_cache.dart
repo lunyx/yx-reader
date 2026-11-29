@@ -15,8 +15,8 @@ class CoverCache {
   final Directory dir;
   final PluginHttpClient http;
 
-  /// Reads a cover that is inside a local book ("epub-image:…"); set by the app.
-  Future<Uint8List> Function(String ref)? localBytes;
+  /// Reads a cover that is inside a book folder's book ("epub-image:…"); set by the app.
+  Future<Uint8List> Function(String ref)? bookImageBytes;
   final int maxBytes;
   final _present = <String>{}; // file names known to exist
   final _inFlight = <String, Future<File?>>{};
@@ -62,7 +62,7 @@ class CoverCache {
   Future<File?> _download(String url, Map<String, String> headers, String? pluginId) async {
     try {
       if (url.startsWith('epub-image:')) {
-        final bytes = await localBytes?.call(url);
+        final bytes = await bookImageBytes?.call(url);
         if (bytes == null || bytes.isEmpty) return null;
         final file = _file(url);
         await file.writeAsBytes(bytes, flush: true);

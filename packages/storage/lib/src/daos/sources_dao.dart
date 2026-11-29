@@ -6,7 +6,7 @@ import '../tables/sources.dart';
 part 'sources_dao.g.dart';
 
 /// Plugin repositories and installed plugins.
-@DriftAccessor(tables: [Repository, InstalledPlugin, LocalVolume, BookFolder])
+@DriftAccessor(tables: [Repository, InstalledPlugin, BookFolderVolume, BookFolder])
 class SourcesDao extends DatabaseAccessor<AppDatabase> with _$SourcesDaoMixin {
   SourcesDao(super.db);
 
@@ -102,7 +102,7 @@ class SourcesDao extends DatabaseAccessor<AppDatabase> with _$SourcesDaoMixin {
   /// Removes a book folder and what was read of its files. Library entries
   /// and progress are not touched.
   Future<void> deleteBookFolder(String id) => transaction(() async {
-        await (delete(localVolume)..where((v) => v.folderId.equals(id))).go();
+        await (delete(bookFolderVolume)..where((v) => v.folderId.equals(id))).go();
         await (delete(bookFolder)..where((f) => f.id.equals(id))).go();
       });
 
@@ -112,22 +112,29 @@ class SourcesDao extends DatabaseAccessor<AppDatabase> with _$SourcesDaoMixin {
 
   // --- Book folders: volumes seen in a novel's folder ---
 
-  Future<List<LocalVolumeRow>> localVolumes(String folderId, String novelFolder) =>
-      (select(localVolume)..where((v) => v.folderId.equals(folderId) & v.novelFolder.equals(novelFolder))).get();
+  Future<List<BookFolderVolumeRow>> bookFolderVolumes(String folderId, String novelFolder) =>
+      (select(bookFolderVolume)..where((v) => v.folderId.equals(folderId) & v.novelFolder.equals(novelFolder))).get();
 
-  Future<void> saveLocalVolume(LocalVolumeRow row) => into(localVolume).insertOnConflictUpdate(row);
+  /// The novel folders a book folder has read volumes of, in no order.
+  Future<List<String>> bookFolderNovelFolders(String folderId) async => [
+        for (final r in await customSelect('SELECT DISTINCT novel_folder FROM book_folder_volume WHERE folder_id = ?',
+            variables: [Variable.withString(folderId)], readsFrom: {bookFolderVolume}).get())
+          r.read<String>('novel_folder'),
+      ];
 
-  Future<int> localVolumeCount() async =>
-      (await customSelect('SELECT COUNT(*) AS n FROM local_volume', readsFrom: {localVolume}).getSingle()).read<int>('n');
+  Future<void> saveBookFolderVolume(BookFolderVolumeRow row) => into(bookFolderVolume).insertOnConflictUpdate(row);
+
+  Future<int> bookFolderVolumeCount() async =>
+      (await customSelect('SELECT COUNT(*) AS n FROM book_folder_volume', readsFrom: {bookFolderVolume}).getSingle()).read<int>('n');
 
   /// Forgets every volume any book folder has read (fingerprints and parsed books).
-  Future<void> clearLocalVolumes() => delete(localVolume).go();
+  Future<void> clearBookFolderVolumes() => delete(bookFolderVolume).go();
 
-  Future<void> deleteLocalVolume(String folderId, String novelFolder, String fileName) =>
-      (delete(localVolume)..where((v) => v.folderId.equals(folderId) & v.novelFolder.equals(novelFolder) & v.fileName.equals(fileName))).go();
+  Future<void> deleteBookFolderVolume(String folderId, String novelFolder, String fileName) =>
+      (delete(bookFolderVolume)..where((v) => v.folderId.equals(folderId) & v.novelFolder.equals(novelFolder) & v.fileName.equals(fileName))).go();
 
   /// Marks volumes missing (their file is gone) or present again; the rows stay.
-  Future<void> setLocalVolumesMissing(String folderId, String novelFolder, Iterable<String> fileNames, {required bool missing}) =>
-      (update(localVolume)..where((v) => v.folderId.equals(folderId) & v.novelFolder.equals(novelFolder) & v.fileName.isIn(fileNames)))
-          .write(LocalVolumeCompanion(missing: Value(missing)));
+  Future<void> setBookFolderVolumesMissing(String folderId, String novelFolder, Iterable<String> fileNames, {required bool missing}) =>
+      (update(bookFolderVolume)..where((v) => v.folderId.equals(folderId) & v.novelFolder.equals(novelFolder) & v.fileName.isIn(fileNames)))
+          .write(BookFolderVolumeCompanion(missing: Value(missing)));
 }

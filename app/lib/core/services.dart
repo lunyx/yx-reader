@@ -22,10 +22,10 @@ import 'keep_alive.dart';
 import 'network_status.dart';
 import 'storage_manager.dart';
 import '../settings/app_settings.dart';
-import '../local/book_folders.dart';
-import '../local/folder_access.dart';
+import '../book_folders/book_folders.dart';
+import '../book_folders/folder_access.dart';
 import '../novel/image_store.dart';
-import '../local/local_source.dart';
+import '../book_folders/book_folder_source.dart';
 import '../sources/plugin_manager.dart';
 import 'user_agent.dart';
 import 'webview_cookie_store.dart';
@@ -172,9 +172,9 @@ class AppServices {
         onLog: (m) => appLog.info(LogSource.app, m),
         onDebug: (m) => appLog.debug(LogSource.app, m),
         onWarn: (m) => appLog.warn(LogSource.app, m));
-    final sources = SourceRouter(plugins: host, local: bookFolders);
-    final images = ImageStore(db: db, dir: Directory('${dataDir.path}/images'), http: http, log: appLog)..localBytes = bookFolders.imageBytes;
-    final novels = NovelService(db: db, plugins: plugins, sources: sources, local: bookFolders, images: images, downloadsDir: Directory('${dataDir.path}/downloads'));
+    final sources = SourceRouter(plugins: host, bookFolders: bookFolders);
+    final images = ImageStore(db: db, dir: Directory('${dataDir.path}/images'), http: http, log: appLog)..bookImageBytes = bookFolders.imageBytes;
+    final novels = NovelService(db: db, plugins: plugins, sources: sources, bookFolders: bookFolders, images: images, downloadsDir: Directory('${dataDir.path}/downloads'));
     final downloads = DownloadQueue(
         download: novels.downloadChapter, log: appLog, isOnline: () => networkStatus.online, onlineChanges: networkStatus.changes);
     final alive = keepAlive ?? BackgroundKeepAlive.forPlatform();
@@ -192,6 +192,8 @@ class AppServices {
       refresh: novels.refreshAndCount,
       log: appLog,
       isOnline: () => networkStatus.online,
+      // A server book folder away from home, offline or on mobile data is left out quietly.
+      skipSource: (id) async => isBookFolder(id) ? bookFolders.updateSkipReason(id, online: networkStatus.online, metered: networkStatus.metered) : null,
       // The app's own check: a login that can't be renewed is a notification, once.
       prepareSource: (id) async {
         if (await renewer.renewIfNeeded(id) == Renewal.failed) await loginNotifier.expired(id);
@@ -209,7 +211,7 @@ class AppServices {
       if (downloadable.isNotEmpty) downloads.enqueue(novel, downloadable);
     };
     final activity = ActivityNotification(downloads, updater, alive, appLog);
-    final covers = CoverCache(dir: Directory('${dataDir.path}/covers'), http: http)..localBytes = bookFolders.imageBytes;
+    final covers = CoverCache(dir: Directory('${dataDir.path}/covers'), http: http)..bookImageBytes = bookFolders.imageBytes;
     await covers.warm();
     final storage = StorageManager(db: db, novels: novels, covers: covers, images: images, databaseFile: databaseFile, log: appLog);
     novels.onLog = (m) => appLog.info(LogSource.app, m);

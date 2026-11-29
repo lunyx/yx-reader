@@ -19,7 +19,7 @@ import 'novel_categories_line.dart';
 import 'download_queue.dart';
 import '../core/login.dart';
 import 'novel_service.dart' show isLockedChapter;
-import '../local/local_source.dart' show LocalSource, isBookFolder;
+import '../book_folders/book_folder_source.dart' show BookFolderUnavailable, BookFolderSource, isBookFolder;
 import 'sections.dart';
 
 final _novelProvider = StreamProvider.family<NovelRow?, String>(
@@ -42,6 +42,10 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
   String? _novelId;
   Object? _error;
   var _refreshing = false;
+
+  /// Why a book folder novel's folder can't be read now ("NAS can't be
+  /// reached"): a quiet line instead of an error; the stored list shows.
+  String? _folderNote;
   var _descending = false;
   final _scroll = ScrollController();
   final _listKey = GlobalKey(debugLabel: 'chapter-list');
@@ -190,8 +194,16 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
         // The folder is checked on every open: reading it needs no network, and
         // an unchanged file is only compared by size and time.
         if (await services.db.sourcesDao.installedPluginById(novel.pluginId) == null) return;
+        // A server folder away from home: say so quietly and show the stored list.
+        final note = await services.bookFolders.serverUnavailable(novel.pluginId, online: services.network.online);
+        if (!mounted) return;
+        if (note != null) {
+          setState(() => _folderNote = note);
+          return;
+        }
         setState(() => _refreshing = true);
         await services.novels.refreshNovel(novel.pluginId, novel.path);
+        if (mounted && _folderNote != null) setState(() => _folderNote = null);
         return;
       }
       final settings = UpdateSettings.fromJson(await services.db.settingsDao.getSetting(updateSettingsKey));
@@ -208,6 +220,9 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
       if (await services.db.sourcesDao.installedPluginById(novel.pluginId) == null) return; // nothing to ask
       setState(() => _refreshing = true);
       await services.novels.refreshNovel(novel.pluginId, novel.path);
+    } on BookFolderUnavailable catch (e) {
+      services.log.info(LogSource.app, '${widget.pluginId}: ${e.reason}');
+      if (mounted) setState(() => _folderNote = e.reason);
     } catch (e, st) {
       services.log.warn(LogSource.plugin, '${widget.pluginId}: refreshing ${widget.path} on open failed', details: '$e\n$st');
     } finally {
@@ -219,6 +234,13 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     setState(() => _refreshing = true);
     try {
       await ref.read(servicesProvider).novels.refreshNovel(widget.pluginId, widget.path);
+      if (mounted && _folderNote != null) setState(() => _folderNote = null);
+    } on BookFolderUnavailable catch (e) {
+      // A book folder that can't be read now: the quiet line, and the reason once.
+      if (mounted) {
+        setState(() => _folderNote = e.reason);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.reason)));
+      }
     } catch (e, st) {
       ref.read(servicesProvider).log.error(LogSource.plugin, '${widget.pluginId}: refreshing ${widget.path} failed', error: e, stack: st);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(describeError(e))));
@@ -257,7 +279,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     final sections = sectionsOf(chapters);
     final grouped = isGrouped(
       sectionCount: sections.length,
-      local: isBookFolder(novel.pluginId),
+      bookFolder: isBookFolder(novel.pluginId),
       mode: ref.watch(groupModeProvider(id)).value ?? GroupMode.followDefault,
       defaultOn: ref.watch(chapterListSettingsProvider).value?.groupOnlineBySection ?? false,
     );
@@ -312,7 +334,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                     case _More.original:
                       // The volume of the selected section (or the first), from the start of the book.
                       final path = (current?.chapters ?? chapters).firstOrNull?.chapter.path;
-                      final parts = path == null ? null : LocalSource.parseChapterPath(path);
+                      final parts = path == null ? null : BookFolderSource.parseChapterPath(path);
                       if (parts != null && context.mounted) context.push(viewOriginalLocation(novel.pluginId, parts.novel, parts.file));
                     case _More.browser:
                       final url = await services.sources.resolveUrl(novel.pluginId, novel.path, isNovel: true);
@@ -329,7 +351,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                     value: _More.edit,
                     child: _MenuRow(Icons.edit_outlined, 'Edit'),
                   ),
-                  // A local novel has no web page: it shows the original EPUB instead.
+                  // A book folder novel has no web page: it shows the original EPUB instead.
                   if (isBookFolder(novel.pluginId))
                     const PopupMenuItem(
                       value: _More.original,
@@ -345,6 +367,20 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
             ],
           ),
           SliverToBoxAdapter(child: _Header(novel: novel)),
+          if (_folderNote != null)
+            SliverToBoxAdapter(
+              child: Padding(
+                key: const ValueKey('folder-note'),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: Row(children: [
+                  Icon(Icons.cloud_off_outlined, size: 16, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(_folderNote!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                  ),
+                ]),
+              ),
+            ),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -434,7 +470,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
                   if (c.read) const Icon(Icons.check_circle_outline, size: 18),
                 ]),
                 onTap: () => context.push(readerLocation(id, c.chapter.path)),
-                onLongPress: () => _chapterMenu(context, id, novel.pluginId, c, local: isBookFolder(novel.pluginId)),
+                onLongPress: () => _chapterMenu(context, id, novel.pluginId, c, bookFolder: isBookFolder(novel.pluginId)),
               );
             },
           ),
@@ -445,7 +481,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
     );
   }
 
-  Future<void> _chapterMenu(BuildContext context, String novelId, String pluginId, ChapterWithState c, {bool local = false}) async {
+  Future<void> _chapterMenu(BuildContext context, String novelId, String pluginId, ChapterWithState c, {bool bookFolder = false}) async {
     final lib = ref.read(servicesProvider).db.libraryDao;
     final action = await showModalBottomSheet<String>(
       context: context,
@@ -469,7 +505,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
             ListTile(leading: const Icon(Icons.refresh), title: const Text('Download again'), onTap: () => Navigator.pop(c2, 'again')),
           if (c.downloaded)
             ListTile(leading: const Icon(Icons.delete_outline), title: const Text('Delete download'), onTap: () => Navigator.pop(c2, 'delete')),
-          if (local)
+          if (bookFolder)
             ListTile(leading: const Icon(Icons.menu_book_outlined), title: const Text('View original'), onTap: () => Navigator.pop(c2, 'original')),
         ]),
       ),
@@ -487,7 +523,7 @@ class _NovelScreenState extends ConsumerState<NovelScreen> {
       case 'delete':
         await ref.read(servicesProvider).novels.deleteDownloads(novelId, [c.chapter.path]);
       case 'original':
-        final parts = LocalSource.parseChapterPath(c.chapter.path);
+        final parts = BookFolderSource.parseChapterPath(c.chapter.path);
         if (parts != null && context.mounted) context.push(viewOriginalLocation(pluginId, parts.novel, parts.file, key: parts.key));
       case 'again':
         if (!context.mounted) return;

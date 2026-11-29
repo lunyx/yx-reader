@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:storage/storage.dart';
 
 import '../core/app_log.dart';
-import '../local/local_source.dart' show isBookFolder;
+import '../book_folders/book_folder_source.dart' show isBookFolder;
 import '../settings/app_settings.dart';
 import '../sources/plugin_manager.dart' show SourceNotInstalled;
 
@@ -17,6 +17,7 @@ class LibraryUpdateResult {
     required this.novelsWithNew,
     required this.cancelled,
     this.notInstalled = 0,
+    this.skipped = 0,
     this.offline = false,
     this.manual = false,
   });
@@ -24,6 +25,9 @@ class LibraryUpdateResult {
 
   /// Novels left out because their source isn't installed (not failures).
   final int notInstalled;
+
+  /// Novels left out quietly this time (a server book folder that can't be reached), not failures.
+  final int skipped;
 
   /// Nothing was checked: the device has no network.
   final bool offline;
@@ -48,6 +52,7 @@ class LibraryUpdater extends ChangeNotifier {
     required AppLog log,
     this.maxConsecutiveFailures = 3,
     this.prepareSource,
+    this.skipSource,
     bool Function()? isOnline,
     DateTime Function()? now,
   })  : _isOnline = isOnline ?? (() => true),
@@ -59,6 +64,12 @@ class LibraryUpdater extends ChangeNotifier {
 
   /// Called once per source, before its novels are checked (e.g. to renew its login). Failures don't stop the check.
   final Future<void> Function(String pluginId)? prepareSource;
+
+  /// Asked once per source before its novels are checked: a reason to leave
+  /// them out quietly this time (a server book folder that can't be reached,
+  /// or mobile data), or null to check them. Left-out novels are not
+  /// failures, aren't counted, and are checked again at the next update.
+  final Future<String?> Function(String pluginId)? skipSource;
   final bool Function() _isOnline;
   final NovelRefresher _refresh;
   final AppLog _log;
@@ -74,7 +85,7 @@ class LibraryUpdater extends ChangeNotifier {
   var _running = false;
   var _cancelled = false;
   var _disposed = false;
-  int total = 0, done = 0, failed = 0, newChapters = 0, _novelsWithNew = 0, _notInstalled = 0;
+  int total = 0, done = 0, failed = 0, newChapters = 0, _novelsWithNew = 0, _notInstalled = 0, _skipped = 0;
   String? currentName;
 
   bool get running => _running;
@@ -124,13 +135,13 @@ class LibraryUpdater extends ChangeNotifier {
   /// starts and when it comes back to the front.
   Future<void> runIfDue(UpdateSettings settings) async {
     if (!settings.automatic || _running) return;
-    if (!_isOnline() && !await _hasLocalNovels()) return; // offline: run when the network is back (local novels need none)
+    if (!_isOnline() && !await _hasBookFolderNovels()) return; // offline: run when the network is back (device book folders need none)
     final last = await lastRun();
     if (last != null && _now().difference(last) < settings.interval) return;
     await run(settings);
   }
 
-  Future<bool> _hasLocalNovels() async => (await db.libraryDao.watchLibrary().first).any((n) => isBookFolder(n.novel.pluginId));
+  Future<bool> _hasBookFolderNovels() async => (await db.libraryDao.watchLibrary().first).any((n) => isBookFolder(n.novel.pluginId));
 
   void cancel() {
     if (_running) _cancelled = true;
@@ -142,7 +153,7 @@ class LibraryUpdater extends ChangeNotifier {
   Future<LibraryUpdateResult?> run(UpdateSettings settings, {bool manual = false}) async {
     if (_running) return null;
     final offline = !_isOnline();
-    if (offline && !await _hasLocalNovels()) {
+    if (offline && !await _hasBookFolderNovels()) {
       // Nothing to try (airplane mode): say so, and don't count it as a check.
       _log.info(LogSource.app, 'Library update skipped: no network');
       final r = LibraryUpdateResult(checked: 0, failed: 0, newChapters: 0, novelsWithNew: 0, cancelled: false, offline: true, manual: manual);
@@ -151,10 +162,10 @@ class LibraryUpdater extends ChangeNotifier {
     }
     _running = true;
     _cancelled = false;
-    total = done = failed = newChapters = _novelsWithNew = _notInstalled = 0;
+    total = done = failed = newChapters = _novelsWithNew = _notInstalled = _skipped = 0;
     currentName = null;
     final installed = {for (final p in await db.sourcesDao.watchInstalledPlugins().first) p.pluginId};
-    // Offline, only local novels can be checked: they need no network.
+    // Offline, only book folders can be checked (a device folder needs no network; server folders are left out by skipSource).
     final candidates = [for (final n in select(await db.libraryDao.watchLibrary().first, settings)) if (!offline || isBookFolder(n.pluginId)) n];
     // A novel whose source isn't installed (uninstalled, or gone from its repository)
     // can't be checked; that isn't a failure of the source, so it isn't attempted or counted as one.
@@ -172,13 +183,13 @@ class LibraryUpdater extends ChangeNotifier {
     await Future.wait([for (final group in bySource.values) _runSource(group)]);
 
     final result = LibraryUpdateResult(
-        checked: done, failed: failed, newChapters: newChapters, novelsWithNew: _novelsWithNew, cancelled: _cancelled, notInstalled: _notInstalled, manual: manual);
+        checked: done, failed: failed, newChapters: newChapters, novelsWithNew: _novelsWithNew, cancelled: _cancelled, notInstalled: _notInstalled, skipped: _skipped, manual: manual);
     _running = false;
     currentName = null;
     if (!_disposed) {
       // A check where every attempt failed (no usable network) isn't a check: the next one stays due.
       final allFailed = result.failed > 0 && result.failed >= result.checked;
-      // An offline run only looked at local novels: the online ones are still due.
+      // An offline run only looked at book folder novels: the online ones are still due.
       if (!allFailed && !offline) await db.settingsDao.setSetting(lastRunKey, _now().millisecondsSinceEpoch);
       _log.info(LogSource.app,
           'Library update ${result.cancelled ? 'cancelled' : 'finished'}: ${result.checked} checked, ${result.failed} failed, '
@@ -190,6 +201,22 @@ class LibraryUpdater extends ChangeNotifier {
   }
 
   Future<void> _runSource(List<NovelRow> novels) async {
+    final skip = skipSource;
+    if (skip != null && novels.isNotEmpty) {
+      String? reason;
+      try {
+        reason = await skip(novels.first.pluginId);
+      } on Object catch (e) {
+        _log.warn(LogSource.app, 'Checking whether ${novels.first.pluginId} can be updated failed', details: e);
+      }
+      if (reason != null) {
+        total -= novels.length;
+        _skipped += novels.length;
+        _log.info(LogSource.app, 'Library update: left out ${novels.length} novel${novels.length == 1 ? '' : 's'} from ${novels.first.pluginId}: $reason');
+        notifyListeners();
+        return;
+      }
+    }
     final prepare = prepareSource;
     if (prepare != null && novels.isNotEmpty && !_cancelled) {
       final pluginId = novels.first.pluginId;

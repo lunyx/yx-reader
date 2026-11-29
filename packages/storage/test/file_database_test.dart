@@ -181,19 +181,19 @@ void main() {
     db = AppDatabase.open(file); // upgrades
     expect((await db.customSelect('PRAGMA user_version').getSingle()).data.values.single, 8);
     final d = db.sourcesDao;
-    await d.saveLocalVolume(const LocalVolumeRow(folderId: 'local', novelFolder: 'Overlord', fileName: 'Vol 1.epub', size: 1000, modifiedMs: 5, sha256: 'abc', book: '{}', missing: false));
-    await d.saveLocalVolume(const LocalVolumeRow(folderId: 'local', novelFolder: 'Overlord', fileName: 'Vol 2.epub', size: -1, modifiedMs: null, sha256: 'def', book: '{}', missing: false));
-    await d.saveLocalVolume(const LocalVolumeRow(folderId: 'local', novelFolder: 'Other', fileName: 'x.epub', size: 1, modifiedMs: 1, sha256: 'x', book: '{}', missing: false));
-    expect(await d.localVolumeCount(), 3);
-    await d.setLocalVolumesMissing('local', 'Overlord', ['Vol 2.epub'], missing: true);
-    final rows = {for (final r in await d.localVolumes('local', 'Overlord')) r.fileName: r};
+    await d.saveBookFolderVolume(const BookFolderVolumeRow(folderId: 'local', novelFolder: 'Overlord', fileName: 'Vol 1.epub', size: 1000, modifiedMs: 5, sha256: 'abc', book: '{}', missing: false));
+    await d.saveBookFolderVolume(const BookFolderVolumeRow(folderId: 'local', novelFolder: 'Overlord', fileName: 'Vol 2.epub', size: -1, modifiedMs: null, sha256: 'def', book: '{}', missing: false));
+    await d.saveBookFolderVolume(const BookFolderVolumeRow(folderId: 'local', novelFolder: 'Other', fileName: 'x.epub', size: 1, modifiedMs: 1, sha256: 'x', book: '{}', missing: false));
+    expect(await d.bookFolderVolumeCount(), 3);
+    await d.setBookFolderVolumesMissing('local', 'Overlord', ['Vol 2.epub'], missing: true);
+    final rows = {for (final r in await d.bookFolderVolumes('local', 'Overlord')) r.fileName: r};
     expect(rows.keys, {'Vol 1.epub', 'Vol 2.epub'}, reason: 'only this folder\'s volumes');
     expect((rows['Vol 2.epub']!.missing, rows['Vol 2.epub']!.sha256, rows['Vol 2.epub']!.size, rows['Vol 2.epub']!.modifiedMs), (true, 'def', -1, null), reason: 'kept, only marked');
     expect(rows['Vol 1.epub']!.missing, isFalse);
-    await d.saveLocalVolume(rows['Vol 1.epub']!.copyWith(sha256: 'new'));
-    expect((await d.localVolumes('local', 'Overlord')).firstWhere((r) => r.fileName == 'Vol 1.epub').sha256, 'new', reason: 'saving again replaces');
-    await d.clearLocalVolumes();
-    expect(await d.localVolumeCount(), 0, reason: 'forgotten');
+    await d.saveBookFolderVolume(rows['Vol 1.epub']!.copyWith(sha256: 'new'));
+    expect((await d.bookFolderVolumes('local', 'Overlord')).firstWhere((r) => r.fileName == 'Vol 1.epub').sha256, 'new', reason: 'saving again replaces');
+    await d.clearBookFolderVolumes();
+    expect(await d.bookFolderVolumeCount(), 0, reason: 'forgotten');
     await db.close();
   });
 
@@ -219,19 +219,19 @@ void main() {
         ('local', 'Local', 'device', 'content://tree/primary%3ABooks', 'primary:Books', null, true, 0));
     expect(await db.settingsDao.getSetting('localSource'), isNull, reason: 'the old setting is gone');
     expect(await db.settingsDao.getSetting('other'), 1, reason: 'other settings untouched');
-    final rows = {for (final r in await d.localVolumes('local', 'Overlord')) r.fileName: r};
+    final rows = {for (final r in await d.bookFolderVolumes('local', 'Overlord')) r.fileName: r};
     expect((rows['Vol 1.epub']!.sha256, rows['Vol 1.epub']!.book, rows['Vol 1.epub']!.size, rows['Vol 1.epub']!.missing), ('abc', '{"x":1}', 1000, false));
     expect((rows['Vol 2.epub']!.modifiedMs, rows['Vol 2.epub']!.missing), (null, true));
 
     // Two folders can hold novels with the same name.
     await d.saveBookFolder(BookFolderCompanion.insert(id: 'folder:1', name: 'NAS', kind: 'webdav', location: const Value('https://nas/books/'), position: await d.nextBookFolderPosition()));
-    await d.saveLocalVolume(const LocalVolumeRow(folderId: 'folder:1', novelFolder: 'Overlord', fileName: 'Vol 1.epub', size: 1, modifiedMs: 1, sha256: 'nas', book: '{}', missing: false));
-    expect((await d.localVolumes('folder:1', 'Overlord')).single.sha256, 'nas');
-    expect((await d.localVolumes('local', 'Overlord')), hasLength(2));
+    await d.saveBookFolderVolume(const BookFolderVolumeRow(folderId: 'folder:1', novelFolder: 'Overlord', fileName: 'Vol 1.epub', size: 1, modifiedMs: 1, sha256: 'nas', book: '{}', missing: false));
+    expect((await d.bookFolderVolumes('folder:1', 'Overlord')).single.sha256, 'nas');
+    expect((await d.bookFolderVolumes('local', 'Overlord')), hasLength(2));
     expect((await d.bookFolders()).map((f) => (f.id, f.position)), [('local', 0), ('folder:1', 1)]);
     await d.deleteBookFolder('folder:1');
     expect((await d.bookFolders()).map((f) => f.id), ['local']);
-    expect(await d.localVolumeCount(), 2, reason: "only the deleted folder's volumes go");
+    expect(await d.bookFolderVolumeCount(), 2, reason: "only the deleted folder's volumes go");
     await db.close();
   });
 
@@ -275,7 +275,7 @@ Future<void> asVersion6(AppDatabase db) async {
 /// Puts back what version 8 changed: no book folders, volumes keyed without a folder.
 Future<void> asVersion7(AppDatabase db) async {
   await db.customStatement('DROP TABLE book_folder');
-  await db.customStatement('DROP TABLE local_volume');
+  await db.customStatement('DROP TABLE book_folder_volume');
   await db.customStatement('CREATE TABLE local_volume (novel_folder TEXT NOT NULL, file_name TEXT NOT NULL, size INTEGER NOT NULL, '
       'modified_ms INTEGER NULL, sha256 TEXT NOT NULL, book TEXT NOT NULL, '
       'missing INTEGER NOT NULL DEFAULT 0 CHECK ("missing" IN (0, 1)), PRIMARY KEY (novel_folder, file_name))');

@@ -35,7 +35,7 @@ void main() {
     await tester.runAsync(() async {
       dir = await Directory.systemTemp.createTemp('yx_reader_images');
       services = await AppServices.create(db: AppDatabase.memory(), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false);
-      services.images.localBytes = (_) async => (await completer.future)!;
+      services.images.bookImageBytes = (_) async => (await completer.future)!;
       final lib = services.db.libraryDao;
       id = await lib.upsertNovel(const NovelInput(pluginId: 'test', path: '/n', name: 'N'));
       await lib.replaceChapters(id, [const ChapterInput(path: '/c/0', name: 'Chapter 1', position: 0)]);

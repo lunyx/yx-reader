@@ -17,8 +17,8 @@ import 'settings/storage_screen.dart';
 import 'sources/browse_source_screen.dart';
 import 'sources/source_preview_screen.dart';
 import 'sources/sources_screen.dart';
-import 'local/epub_viewer_screen.dart';
-import 'local/local_files_screen.dart';
+import 'book_folders/epub_viewer_screen.dart';
+import 'book_folders/book_folder_files_screen.dart';
 import 'webview/webview_screen.dart';
 
 final rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -83,7 +83,7 @@ final routerProvider = Provider<GoRouter>((ref) => GoRouter(
               ? SourcePreviewScreen(args: s.extra! as SourcePreviewArgs)
               : const Scaffold(body: Center(child: Text('Nothing to show.'))),
         ),
-        GoRoute(path: '/local/files', builder: (_, s) => LocalFilesScreen(sourceId: s.uri.queryParameters['folder'] ?? 'local')),
+        GoRoute(path: '/book-folder/files', builder: (_, s) => BookFolderFilesScreen(sourceId: s.uri.queryParameters['folder'] ?? 'local')),
         GoRoute(
           path: '/original',
           builder: (_, s) => EpubViewerScreen(
@@ -136,7 +136,7 @@ String readerLocation(String novelId, String chapterPath, {bool fromStart = fals
     path: '/reader/$novelId',
     queryParameters: {'chapter': chapterPath, if (fromStart) 'from': 'start', if (atTts) 'at': 'tts'}).toString();
 /// A book folder's file navigator.
-String localFilesLocation(String sourceId) => Uri(path: '/local/files', queryParameters: {'folder': sourceId}).toString();
+String bookFolderFilesLocation(String sourceId) => Uri(path: '/book-folder/files', queryParameters: {'folder': sourceId}).toString();
 
 /// A book folder novel's EPUB as the publisher made it, at [key] (a chapter's place in the file) or the start.
 String viewOriginalLocation(String sourceId, String novelFolder, String fileName, {String? key}) =>

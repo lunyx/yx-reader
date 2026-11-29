@@ -50,6 +50,33 @@ void main() {
     expect(result.newChapters, 1);
   });
 
+  test('a source left out quietly (a server book folder away from home) is not asked, not a failure, not counted, and not for long', () async {
+    await addNovel('folder:nas', 'On the NAS 1', read: 1);
+    await addNovel('folder:nas', 'On the NAS 2', read: 1);
+    await addNovel('here', 'Fine', read: 1);
+    final asked = <String>[];
+    var reachable = false;
+    LibraryUpdater make() => LibraryUpdater(
+          db: db,
+          log: AppLog(),
+          now: () => clock,
+          skipSource: (id) async => id == 'folder:nas' && !reachable ? "can't be reached" : null,
+          refresh: (plugin, path) async {
+            asked.add(path);
+            return (id: 'x', newChapters: 0, newPaths: <String>[]);
+          },
+        );
+    final result = await make().run(const UpdateSettings());
+    expect(asked, ['/Fine']);
+    expect((result!.checked, result.failed, result.skipped), (1, 0, 2));
+    reachable = true;
+    clock = clock.add(const Duration(days: 1));
+    asked.clear();
+    final again = await make().run(const UpdateSettings());
+    expect(asked, unorderedEquals(['/Fine', '/On the NAS 1', '/On the NAS 2']), reason: 'checked again at the next update');
+    expect(again!.skipped, 0);
+  });
+
   test('novels in a category that is left out of updates are not checked, by every rule that decides', () async {
     final a = await addNovel('p', 'Kept', read: 1);
     final b = await addNovel('p', 'Dropped one', read: 1);

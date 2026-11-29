@@ -61,11 +61,11 @@ const groupModeKey = 'groupBySection';
 GroupMode groupModeFromJson(Object? json) => GroupMode.values.where((m) => m.name == json).firstOrNull ?? GroupMode.followDefault;
 
 /// Whether the chapter list is grouped: never with fewer than two sections;
-/// local novels always are (they are volumes); online novels follow their own
+/// book folder novels always are (they are volumes); online novels follow their own
 /// choice, else the global default.
-bool isGrouped({required int sectionCount, required bool local, required GroupMode mode, required bool defaultOn}) {
+bool isGrouped({required int sectionCount, required bool bookFolder, required GroupMode mode, required bool defaultOn}) {
   if (sectionCount < 2) return false;
-  if (local) return true;
+  if (bookFolder) return true;
   return switch (mode) { GroupMode.on => true, GroupMode.off => false, GroupMode.followDefault => defaultOn };
 }
 
@@ -97,8 +97,8 @@ final groupModesProvider = StreamProvider<Map<String, GroupMode>>((ref) => ref
 /// A chapter's name for use outside the chapter list: "Volume 2 · Chapter 3"
 /// when its novel is grouped, because a bare "Chapter 3" is ambiguous there.
 String chapterLabel(String name, String? section,
-    {required int sectionCount, required GroupMode? mode, required bool defaultOn, bool local = false}) {
-  if (section == null || !isGrouped(sectionCount: sectionCount, local: local, mode: mode ?? GroupMode.followDefault, defaultOn: defaultOn)) {
+    {required int sectionCount, required GroupMode? mode, required bool defaultOn, bool bookFolder = false}) {
+  if (section == null || !isGrouped(sectionCount: sectionCount, bookFolder: bookFolder, mode: mode ?? GroupMode.followDefault, defaultOn: defaultOn)) {
     return name;
   }
   return '${sectionName(section)} · $name';

@@ -5,9 +5,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/core/services.dart';
-import 'package:yx_reader/local/book_folders.dart';
-import 'package:yx_reader/local/local_source.dart';
-import 'package:yx_reader/local/webdav_folder_access.dart';
+import 'package:yx_reader/book_folders/book_folders.dart';
+import 'package:yx_reader/book_folders/book_folder_source.dart';
+import 'package:yx_reader/book_folders/webdav_folder_access.dart';
 
 import 'support/epub_builder.dart';
 import 'support/fake_dav.dart';
@@ -138,11 +138,11 @@ void main() {
       ));
     }
     final (dav, access) = await serve(style: Style.apache, login: null);
-    final source = LocalSource(access: access, settings: () async => LocalSettings(enabled: true, folderId: access.root.toString(), display: access.display));
-    expect((await source.popularNovels(localPluginId, 1)).map((n) => n.name), ['Mushoku Tensei', 'Re Zero']);
-    final novel = await source.parseNovel(localPluginId, 'Mushoku Tensei');
+    final source = BookFolderSource(access: access, settings: () async => BookFolderSettings(enabled: true, folderId: access.root.toString(), display: access.display));
+    expect((await source.popularNovels(localFolderId, 1)).map((n) => n.name), ['Mushoku Tensei', 'Re Zero']);
+    final novel = await source.parseNovel(localFolderId, 'Mushoku Tensei');
     expect([for (final c in novel.chapters) '${c.page} · ${c.name}'], ['Vol 1 · Beginning', 'Vol 1 · Ending', 'Vol 2 · Beginning', 'Vol 2 · Ending']);
-    final text = await source.parseChapter(localPluginId, novel.chapters[3].path);
+    final text = await source.parseChapter(localFolderId, novel.chapters[3].path);
     expect(text, contains('End of Vol 2.'));
     expect(dav.requests.where((r) => r.startsWith('PUT') || r.startsWith('DELETE')), isEmpty);
   });
@@ -188,5 +188,41 @@ void main() {
     expect((await services.db.sourcesDao.installedPluginById(ok.id!))!.name, 'Home NAS');
     await f.delete(ok.id!);
     expect(secrets.values, isEmpty, reason: 'deleting the folder forgets its password');
+  });
+
+  test('a WebDAV folder that can\'t be reached: Browse lists the novels it last had, updates leave it out quietly, and why', () async {
+    final dir = await Directory.systemTemp.createTemp('yx_dav_away');
+    final root = await Directory.systemTemp.createTemp('yx_dav_root');
+    addTearDown(() async {
+      await dir.delete(recursive: true);
+      await root.delete(recursive: true);
+    });
+    await Directory('${root.path}/Mushoku Tensei').create();
+    File('${root.path}/Mushoku Tensei/Vol 1.epub').writeAsBytesSync(buildEpub(docs: [Doc('a.xhtml', '<p>${'Text. ' * 20}</p>')], toc: tocOf([('One', 'a.xhtml')])));
+    await Directory('${root.path}/Re Zero').create();
+    final dav = FakeDav(root);
+    await dav.start();
+    final port = dav.root.port;
+    WebDavFolderAccess factory(Uri u, {String? username, String? password}) => WebDavFolderAccess(
+        root: u.replace(scheme: 'http', port: port, host: '127.0.0.1'), username: username, password: password, responseTimeout: const Duration(milliseconds: 500));
+    final services = await AppServices.create(
+        db: AppDatabase.memory(), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false, secrets: MemorySecretStore(), webDav: factory);
+    addTearDown(services.dispose);
+    final f = services.bookFolders;
+    final id = (await f.addWebDav('NAS', 'https://nas.example/books/')).id!;
+    await services.sources.parseNovel(id, 'Mushoku Tensei'); // read once, at home
+    expect(await f.serverUnavailable(id), isNull);
+    expect(await f.updateSkipReason(id, online: true, metered: false), isNull, reason: 'at home on Wi-Fi: checked');
+    expect(await f.updateSkipReason(id, online: true, metered: true), contains('mobile data'));
+    expect(await f.updateSkipReason(id, online: false, metered: false), 'no network');
+
+    await dav.stop(); // away from home
+    expect(await f.serverUnavailable(id), contains('"NAS" can\'t be reached'));
+    expect(await f.serverUnavailable(id, online: false), contains('No network'));
+    expect(await f.updateSkipReason(id, online: true, metered: false), "can't be reached");
+    expect((await services.sources.popularNovels(id, 1)).map((n) => n.name), ['Mushoku Tensei'], reason: 'the novels it had, read before');
+    await expectLater(services.sources.parseNovel(id, 'Mushoku Tensei'), throwsA(isA<BookFolderUnavailable>()));
+    final device = (await services.db.sourcesDao.bookFolders()).where((r) => r.kind == 'device');
+    expect(device, isEmpty);
   });
 }

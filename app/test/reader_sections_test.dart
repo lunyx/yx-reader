@@ -6,8 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
 import 'package:yx_reader/core/services.dart';
-import 'package:yx_reader/local/folder_access.dart';
-import 'package:yx_reader/local/local_source.dart';
+import 'package:yx_reader/book_folders/folder_access.dart';
+import 'package:yx_reader/book_folders/book_folder_source.dart';
 import 'package:yx_reader/novel/sections.dart';
 import 'package:yx_reader/reader/reader_screen.dart';
 
@@ -145,7 +145,7 @@ void main() {
       services = await AppServices.create(
           db: AppDatabase.memory(), dataDir: dir, cookies: MemoryCookieStore(), scheduleCleanup: false, folderAccess: _PickFolder(root.path));
       await enableLocalFolder(services);
-      novelId = await services.novels.openNovel(localPluginId, 'Book');
+      novelId = await services.novels.openNovel(localFolderId, 'Book');
       lastChapter = (await services.db.libraryDao.watchChapters(novelId).first).last.chapter.path;
     });
     id = novelId;

@@ -7,7 +7,7 @@ import 'package:storage/storage.dart';
 
 import 'epub.dart';
 import 'folder_access.dart';
-import 'local_source.dart';
+import 'book_folder_source.dart';
 import 'webdav_folder_access.dart';
 
 /// Where a book folder's files are.
@@ -25,7 +25,7 @@ class BookFolderInfo {
   factory BookFolderInfo.fromRow(BookFolderRow r) => BookFolderInfo(
       id: r.id, name: r.name, kind: BookFolderKind.parse(r.kind), location: r.location, display: r.display, username: r.username, enabled: r.enabled, position: r.position);
 
-  /// Also its source id: [localPluginId] or `folder:<uuid>`.
+  /// Also its source id: [localFolderId] or `folder:<uuid>`.
   final String id;
   final String name;
   final BookFolderKind kind;
@@ -120,7 +120,7 @@ class BookFolders implements SourceCalls {
   final void Function(String message)? onWarn;
 
   /// Each folder's source, with what it was made from, so a changed address or login makes a new one.
-  final _sources = <String, ({String key, LocalSource source})>{};
+  final _sources = <String, ({String key, BookFolderSource source})>{};
 
   static String _passwordKey(String id) => 'book_folder_password:$id';
 
@@ -134,9 +134,9 @@ class BookFolders implements SourceCalls {
   }
 
   /// The source of one book folder.
-  Future<LocalSource> sourceFor(String id) async {
+  Future<BookFolderSource> sourceFor(String id) async {
     final f = await byId(id);
-    if (f == null) throw const LocalFolderUnavailable('This book folder was removed. Add it again in Browse > Repositories.');
+    if (f == null) throw const BookFolderUnavailable('This book folder was removed. Add it again in Browse > Repositories.');
     final password = f.kind == BookFolderKind.webdav ? await secrets.read(_passwordKey(id)) : null;
     final key = '${f.kind.name}|${f.location}|${f.username}|${password.hashCode}';
     final cached = _sources[id];
@@ -145,16 +145,16 @@ class BookFolders implements SourceCalls {
     final FolderAccess access = f.kind == BookFolderKind.webdav && f.location != null
         ? _webDav(Uri.parse(f.location!), username: f.username, password: password)
         : deviceAccess;
-    final source = LocalSource(
+    final source = BookFolderSource(
       access: access,
       sourceId: id,
       settings: () async {
         final now = await byId(id);
         // A server folder is listed from the address its connection was made for.
         final location = access is WebDavFolderAccess && now?.location != null ? access.root.toString() : now?.location;
-        return LocalSettings(enabled: now?.enabled ?? false, folderId: location, display: now?.display, name: now?.name ?? 'Book folder');
+        return BookFolderSettings(enabled: now?.enabled ?? false, folderId: location, display: now?.display, name: now?.name ?? 'Book folder');
       },
-      store: DbLocalVolumeStore(db, folderId: id),
+      store: DbBookFolderVolumeStore(db, folderId: id),
       onLog: onLog,
       onDebug: onDebug,
       onWarn: onWarn,
@@ -163,13 +163,36 @@ class BookFolders implements SourceCalls {
     return source;
   }
 
-  static void _close(LocalSource? s) {
+  static void _close(BookFolderSource? s) {
     final a = s?.access;
     if (a is WebDavFolderAccess) a.close();
   }
 
+  /// Whether a server folder can be used now; null for a device folder or
+  /// one that can (see [BookFolderSource.unavailableReason]). [online] false
+  /// answers without asking the server.
+  Future<String?> serverUnavailable(String id, {bool online = true}) async {
+    final f = await byId(id);
+    if (f == null || f.kind != BookFolderKind.webdav) return null;
+    if (!online) return "No network, so ${f.name} can't be reached.";
+    return (await sourceFor(id)).unavailableReason();
+  }
+
+  /// Why a library update leaves a book folder's novels out this time, or
+  /// null to check them. Only server folders are ever left out: offline, on
+  /// mobile data (a new or changed volume is downloaded whole), or when the
+  /// server can't be reached. A device folder is always checked.
+  Future<String?> updateSkipReason(String id, {required bool online, required bool metered}) async {
+    final f = await byId(id);
+    if (f == null || f.kind != BookFolderKind.webdav) return null;
+    if (!online) return 'no network';
+    if (metered) return 'on mobile data; checked on Wi-Fi';
+    final reason = await serverUnavailable(id);
+    return reason == null ? null : "can't be reached";
+  }
+
   /// The metadata of a book folder's source; named after the folder.
-  Future<PluginMetadata> metadata(String id) async => LocalSource.metadataFor(id, (await byId(id))?.name ?? 'Book folder');
+  Future<PluginMetadata> metadata(String id) async => BookFolderSource.metadataFor(id, (await byId(id))?.name ?? 'Book folder');
 
   // --- Source calls, by source id ---
 
@@ -194,26 +217,26 @@ class BookFolders implements SourceCalls {
 
   /// The bytes of an image inside a book (`epub-image:…`), from whichever folder it is in.
   Future<Uint8List> imageBytes(String ref) async {
-    final parts = LocalSource.parseImageRef(ref);
+    final parts = BookFolderSource.parseImageRef(ref);
     if (parts == null) throw FormatException('Not a book image: $ref');
     return (await sourceFor(parts.sourceId)).imageBytes(ref);
   }
 
-  /// See [LocalSource.takeChanged].
+  /// See [BookFolderSource.takeChanged].
   Future<Set<String>> takeChanged(String id, String novelFolder) async => (await sourceFor(id)).takeChanged(novelFolder);
 
-  /// See [LocalSource.takeRemapped].
+  /// See [BookFolderSource.takeRemapped].
   Future<Map<String, String>> takeRemapped(String id, String novelFolder) async => (await sourceFor(id)).takeRemapped(novelFolder);
 
   /// A volume's book, for View original.
   Future<EpubBook> originalBook(String id, String novel, String fileName) async => (await sourceFor(id)).originalBook(novel, fileName);
 
   /// How many volumes are remembered, in every book folder.
-  Future<int> rememberedCount() => db.sourcesDao.localVolumeCount();
+  Future<int> rememberedCount() => db.sourcesDao.bookFolderVolumeCount();
 
-  /// Forgets what every book folder has read (see [LocalSource.forgetScanned]).
+  /// Forgets what every book folder has read (see [BookFolderSource.forgetScanned]).
   Future<void> forgetScanned() async {
-    await db.sourcesDao.clearLocalVolumes();
+    await db.sourcesDao.clearBookFolderVolumes();
     for (final s in _sources.values) {
       await s.source.forgetScanned();
     }

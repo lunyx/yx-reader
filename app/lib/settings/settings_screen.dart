@@ -42,7 +42,7 @@ class SettingsScreen extends ConsumerWidget {
         SwitchListTile(
           title: const Text('Group chapters by section (online sources)'),
           subtitle: const Text(
-              'For online sources that split their chapters into sections, such as volumes or side stories. Local books are always grouped. You can change it for one novel when editing it.'),
+              'For online sources that split their chapters into sections, such as volumes or side stories. Book folder novels are always grouped. You can change it for one novel when editing it.'),
           value: ref.watch(chapterListSettingsProvider).value?.groupOnlineBySection ?? false,
           onChanged: (v) => saveChapterListSettings(ref, ChapterListSettings(groupOnlineBySection: v)),
         ),

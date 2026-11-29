@@ -9,6 +9,10 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 abstract class NetworkStatus {
   bool get online;
 
+  /// On mobile data only (no Wi-Fi or Ethernet): big downloads wait for
+  /// another connection. False when unknown.
+  bool get metered;
+
   /// Emits when [online] changes.
   Stream<bool> get changes;
 
@@ -17,8 +21,11 @@ abstract class NetworkStatus {
 
 /// A status set by hand (tests, platforms without a connectivity plugin).
 class ManualNetworkStatus implements NetworkStatus {
-  ManualNetworkStatus({bool online = true}) : _online = online;
+  ManualNetworkStatus({bool online = true, this.metered = false}) : _online = online;
   bool _online;
+
+  @override
+  bool metered;
   final _changes = StreamController<bool>.broadcast();
 
   @override
@@ -48,6 +55,10 @@ class PlatformNetworkStatus implements NetworkStatus {
   final _changes = StreamController<bool>.broadcast();
   StreamSubscription<List<ConnectivityResult>>? _sub;
   var _online = true;
+  var _metered = false;
+
+  @override
+  bool get metered => _metered;
 
   Future<void> _start() async {
     try {
@@ -60,6 +71,8 @@ class PlatformNetworkStatus implements NetworkStatus {
 
   void _apply(List<ConnectivityResult> results) {
     final online = !(results.isNotEmpty && results.every((r) => r == ConnectivityResult.none));
+    _metered = results.contains(ConnectivityResult.mobile) &&
+        !results.any((r) => r == ConnectivityResult.wifi || r == ConnectivityResult.ethernet);
     if (online == _online) return;
     _online = online;
     if (!_changes.isClosed) _changes.add(online);

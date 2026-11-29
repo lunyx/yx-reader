@@ -12,7 +12,7 @@ import '../core/app_log.dart';
 
 /// Chapter images. Shown from here when a copy is saved, else fetched (a web
 /// address through the plugin's HTTP client, or a book's image through the
-/// Local source) and kept in memory for a while. Images of saved chapters are
+/// book folders) and kept in memory for a while. Images of saved chapters are
 /// kept as files, named by a hash of where they came from, stored once and
 /// shared between chapters; an image no chapter uses any more is deleted.
 class ImageStore {
@@ -24,8 +24,8 @@ class ImageStore {
   final AppLog log;
   final int maxMemoryBytes;
 
-  /// Reads an image of the Local source ("epub-image:…"); set by the app.
-  Future<Uint8List> Function(String ref)? localBytes;
+  /// Reads an image inside a book folder's book ("epub-image:…"); set by the app.
+  Future<Uint8List> Function(String ref)? bookImageBytes;
 
   final _memory = <String, Uint8List>{}; // insertion order: most recently used last
   var _memoryBytes = 0;
@@ -35,7 +35,7 @@ class ImageStore {
 
   File _file(String key) => File('${dir.path}/$key');
 
-  static bool isLocalRef(String src) => src.startsWith('epub-image:');
+  static bool isBookImageRef(String src) => src.startsWith('epub-image:');
 
   /// The image's bytes: a saved copy, else fetched now. Null if it can't be had.
   Future<Uint8List?> load(String src, {String? pluginId}) {
@@ -69,7 +69,7 @@ class ImageStore {
 
   Future<Uint8List?> _fetch(String src, String? pluginId) async {
     try {
-      if (isLocalRef(src)) return await localBytes?.call(src);
+      if (isBookImageRef(src)) return await bookImageBytes?.call(src);
       final res = await http.send(
         BridgeRequest(url: src, method: 'GET', headers: const {'accept': 'image/avif,image/webp,image/*,*/*;q=0.8'}),
         pluginId: pluginId,
