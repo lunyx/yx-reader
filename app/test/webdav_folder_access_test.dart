@@ -122,6 +122,32 @@ void main() {
     await expectLater(access.list(access.root.toString()), throwsA(isA<WebDavException>().having((e) => e.message, 'message', contains('did not answer'))));
   });
 
+  test('a connection that breaks partway through an answer counts as unreachable, not as an error', () async {
+    // Sends the headers and part of the body, then drops the connection.
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((socket) {
+      var answered = false;
+      socket.listen((data) {
+        if (answered) return; // the rest of the request
+        answered = true;
+        final request = String.fromCharCodes(data).toLowerCase();
+        // bytes=0-9 gets a ranged answer; any other range is ignored (the whole file), as some servers do.
+        final status = request.startsWith('propfind') ? '207 Multi-Status' : request.contains('range: bytes=0-9\r') ? '206 Partial Content' : '200 OK';
+        socket.add('HTTP/1.1 $status\r\nContent-Length: 1000\r\n\r\n<?xml version="1.0"?><D:multistatus'.codeUnits);
+        socket.flush().then((_) => socket.destroy());
+      }, onError: (_) {});
+    });
+    addTearDown(server.close);
+    final access = WebDavFolderAccess(root: Uri.parse('http://127.0.0.1:${server.port}/books/'));
+    addTearDown(access.close);
+    final file = '${access.root}a.epub';
+    expect(await access.check(), WebDavStatus.unreachable);
+    await expectLater(access.list(access.root.toString()), throwsA(isA<WebDavException>()));
+    await expectLater(access.readRange(file, 0, 10), throwsA(isA<WebDavException>()));
+    await expectLater(access.readRange(file, 100, 500), throwsA(isA<WebDavException>()), reason: 'a server that ignores ranges');
+    await expectLater(access.openRead(file).drain<void>(), throwsA(isA<WebDavException>()));
+  });
+
   test('the login only goes to the book folder\'s own server', () async {
     final (dav, access) = await serve(user: 'reader', password: 'secret', login: 'reader', loginPassword: 'secret');
     await expectLater(access.readRange('http://example.com/books/x.epub', 0, 10), throwsA(isA<WebDavException>()));

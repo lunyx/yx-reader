@@ -161,31 +161,36 @@ class LibraryUpdater extends ChangeNotifier {
       return r;
     }
     _running = true;
-    _cancelled = false;
-    total = done = failed = newChapters = _novelsWithNew = _notInstalled = _skipped = 0;
-    currentName = null;
-    final installed = {for (final p in await db.sourcesDao.watchInstalledPlugins().first) p.pluginId};
-    // Offline, only book folders can be checked (a device folder needs no network; server folders are left out by skipSource).
-    final candidates = [for (final n in select(await db.libraryDao.watchLibrary().first, settings)) if (!offline || isBookFolder(n.pluginId)) n];
-    // A novel whose source isn't installed (uninstalled, or gone from its repository)
-    // can't be checked; that isn't a failure of the source, so it isn't attempted or counted as one.
-    final novels = [for (final n in candidates) if (installed.contains(n.pluginId)) n];
-    _notInstalled = candidates.length - novels.length;
-    total = novels.length;
-    notifyListeners();
-    _log.info(LogSource.app,
-        'Library update: checking ${novels.length} novels${_notInstalled > 0 ? ' ($_notInstalled skipped: source not installed)' : ''}');
+    final LibraryUpdateResult result;
+    try {
+      _cancelled = false;
+      total = done = failed = newChapters = _novelsWithNew = _notInstalled = _skipped = 0;
+      currentName = null;
+      final installed = {for (final p in await db.sourcesDao.watchInstalledPlugins().first) p.pluginId};
+      // Offline, only book folders can be checked (a device folder needs no network; server folders are left out by skipSource).
+      final candidates = [for (final n in select(await db.libraryDao.watchLibrary().first, settings)) if (!offline || isBookFolder(n.pluginId)) n];
+      // A novel whose source isn't installed (uninstalled, or gone from its repository)
+      // can't be checked; that isn't a failure of the source, so it isn't attempted or counted as one.
+      final novels = [for (final n in candidates) if (installed.contains(n.pluginId)) n];
+      _notInstalled = candidates.length - novels.length;
+      total = novels.length;
+      notifyListeners();
+      _log.info(LogSource.app,
+          'Library update: checking ${novels.length} novels${_notInstalled > 0 ? ' ($_notInstalled skipped: source not installed)' : ''}');
 
-    final bySource = <String, List<NovelRow>>{};
-    for (final n in novels) {
-      bySource.putIfAbsent(n.pluginId, () => []).add(n);
+      final bySource = <String, List<NovelRow>>{};
+      for (final n in novels) {
+        bySource.putIfAbsent(n.pluginId, () => []).add(n);
+      }
+      await Future.wait([for (final group in bySource.values) _runSource(group)]);
+
+      result = LibraryUpdateResult(
+          checked: done, failed: failed, newChapters: newChapters, novelsWithNew: _novelsWithNew, cancelled: _cancelled, notInstalled: _notInstalled, skipped: _skipped, manual: manual);
+    } finally {
+      // A throw (a database read, say) must not leave updates blocked until the app restarts.
+      _running = false;
+      currentName = null;
     }
-    await Future.wait([for (final group in bySource.values) _runSource(group)]);
-
-    final result = LibraryUpdateResult(
-        checked: done, failed: failed, newChapters: newChapters, novelsWithNew: _novelsWithNew, cancelled: _cancelled, notInstalled: _notInstalled, skipped: _skipped, manual: manual);
-    _running = false;
-    currentName = null;
     if (!_disposed) {
       // A check where every attempt failed (no usable network) isn't a check: the next one stays due.
       final allFailed = result.failed > 0 && result.failed >= result.checked;

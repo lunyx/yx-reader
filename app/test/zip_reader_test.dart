@@ -63,6 +63,22 @@ void main() {
     await expectLater(ZipReader.open(MemoryRangeSource(Uint8List.sublistView(bytes, 0, bytes.length - 30))), throwsA(isA<ZipFormatError>()));
   });
 
+  test('a central directory entry whose name runs past the end says so', () async {
+    final bytes = Uint8List.fromList(zip({'a.txt': utf8.encode('x')}));
+    var cd = -1;
+    for (var i = bytes.length - 4; i >= 0; i--) {
+      if (bytes[i] == 0x50 && bytes[i + 1] == 0x4b && bytes[i + 2] == 1 && bytes[i + 3] == 2) {
+        cd = i;
+        break;
+      }
+    }
+    expect(cd, greaterThanOrEqualTo(0));
+    bytes[cd + 28] = 0xFF; // name length 65535
+    bytes[cd + 29] = 0xFF;
+    await expectLater(ZipReader.open(MemoryRangeSource(bytes)),
+        throwsA(isA<ZipFormatError>().having((e) => '$e', 'message', contains('damaged central directory'))));
+  });
+
   test('the start of an entry can be read without the rest: stored and deflated, small ones whole', () async {
     final random = Random(5);
     final noise = List.generate(400000, (_) => random.nextInt(256));

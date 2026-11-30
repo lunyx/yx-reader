@@ -324,10 +324,11 @@ class PluginHttpClient {
     } on _ConnectionLost catch (e) {
       // A reused connection had died (common on mobile networks). Safe
       // requests are retried once on a fresh connection, as browsers do.
-      onLog?.call(HttpLogEntry(pluginId: pluginId, method: method, url: url, duration: sw.elapsed, error: '${e.message} (retrying)'));
       if (!_idempotent.contains(method)) {
+        onLog?.call(HttpLogEntry(pluginId: pluginId, method: method, url: url, duration: sw.elapsed, error: e.message));
         throw NetworkFailure(e.message);
       }
+      onLog?.call(HttpLogEntry(pluginId: pluginId, method: method, url: url, duration: sw.elapsed, error: '${e.message} (retrying)'));
       sw
         ..reset()
         ..start();

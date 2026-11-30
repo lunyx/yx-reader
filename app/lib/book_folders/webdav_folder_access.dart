@@ -157,7 +157,7 @@ class WebDavFolderAccess implements FolderAccess {
     yield* res.timeout(responseTimeout, onTimeout: (sink) {
       sink.addError(WebDavException('Reading ${_short(url)} stalled'));
       sink.close();
-    });
+    }).handleError((Object e) => throw _cutOff(e as IOException), test: (e) => e is IOException);
   }
 
   /// Closes the connections; the access can't be used afterwards.
@@ -196,13 +196,21 @@ class WebDavFolderAccess implements FolderAccess {
   /// Only the book folder's own server gets the login.
   bool _sameServer(Uri u) => u.scheme == root.scheme && u.host == root.host && u.port == root.port;
 
+  /// The connection broke while an answer was arriving: the server can't be
+  /// reached, like any other network failure (quiet, not an error).
+  WebDavException _cutOff(IOException e) => WebDavException('${root.host} stopped answering ($e)');
+
   Future<Uint8List> _readBody(HttpClientResponse res) async {
     final b = BytesBuilder(copy: false);
-    await for (final chunk in res.timeout(responseTimeout, onTimeout: (sink) {
-      sink.addError(WebDavException('${root.host} stopped answering'));
-      sink.close();
-    })) {
-      b.add(chunk);
+    try {
+      await for (final chunk in res.timeout(responseTimeout, onTimeout: (sink) {
+        sink.addError(WebDavException('${root.host} stopped answering'));
+        sink.close();
+      })) {
+        b.add(chunk);
+      }
+    } on IOException catch (e) {
+      throw _cutOff(e);
     }
     return b.takeBytes();
   }
@@ -227,7 +235,13 @@ class WebDavFolderAccess implements FolderAccess {
         unawaited(sub.cancel());
       }
     }, onError: (Object e) {
-      if (!done.isCompleted) done.completeError(e is TimeoutException ? WebDavException('${root.host} stopped answering') : e);
+      if (!done.isCompleted) {
+        done.completeError(switch (e) {
+          TimeoutException() => WebDavException('${root.host} stopped answering'),
+          IOException() => _cutOff(e),
+          _ => e,
+        });
+      }
     }, onDone: () {
       if (!done.isCompleted) done.complete();
     }, cancelOnError: true);

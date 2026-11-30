@@ -187,6 +187,12 @@ class DownloadQueue extends ChangeNotifier {
         }
         if (_disposed) return;
         _current = null;
+        if (error != null && !_isOnline() && _cancelled.contains(novel.id) && !(_queued[novel.id]?.isNotEmpty ?? false)) {
+          // Cancelled while this chapter was downloading: the network dropping doesn't bring it back.
+          _finish(novel.id);
+          notifyListeners();
+          continue;
+        }
         if (error != null && !_isOnline()) {
           // The network went away mid-chapter: not a failure of the chapter or the site. Back to the front.
           _pending.addFirst((novel, path));

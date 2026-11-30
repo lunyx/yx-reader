@@ -81,6 +81,7 @@ class ZipReader {
       final nameLength = d.getUint16(p + 28, Endian.little);
       final extraLength = d.getUint16(p + 30, Endian.little);
       final commentLength = d.getUint16(p + 32, Endian.little);
+      if (p + 46 + nameLength + extraLength + commentLength > cd.length) throw const ZipFormatError('damaged central directory');
       final nameBytes = cd.sublist(p + 46, p + 46 + nameLength);
       final name = (flags & 0x800) != 0 ? utf8.decode(nameBytes, allowMalformed: true) : _legacyName(nameBytes);
       if ((flags & 1) != 0) throw const ZipFormatError('encrypted entries are not supported');

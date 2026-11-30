@@ -247,4 +247,12 @@ void main() {
     expect(calls, 3, reason: 'and every 6 hours is due 7 hours later');
     u.dispose();
   });
+
+  test('a run that throws does not block later runs', () async {
+    await db.customStatement('DROP TABLE installed_plugin'); // the first read of a run now throws
+    final u = updater((plugin, path) async => (id: 'x', newChapters: 0, newPaths: const <String>[]));
+    addTearDown(u.dispose);
+    await expectLater(u.run(everything), throwsA(anything));
+    await expectLater(u.run(everything), throwsA(anything), reason: 'tried again, not skipped as "already running"');
+  });
 }

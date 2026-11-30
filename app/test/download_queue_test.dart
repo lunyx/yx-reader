@@ -197,6 +197,43 @@ void main() {
     expect(events.single.cancelled, isTrue);
     expect(keepAlive.finished, isEmpty);
   });
+
+  test('a cancelled chapter that fails because the network dropped is not queued again', () async {
+    var online = true;
+    final onlineChanges = StreamController<bool>();
+    final gate = Completer<void>();
+    final calls = <String>[];
+    final q = DownloadQueue(
+      log: AppLog(),
+      isOnline: () => online,
+      onlineChanges: onlineChanges.stream,
+      download: (n, p) async {
+        calls.add(p);
+        await gate.future;
+        return true;
+      },
+    );
+    addTearDown(() {
+      q.dispose();
+      onlineChanges.close();
+    });
+    final events = <DownloadsFinished>[];
+    q.events.listen(events.add);
+    q.enqueue(novel('a'), ['/1', '/2', '/3']);
+    await Future<void>.delayed(Duration.zero);
+    q.cancel('a');
+    online = false;
+    gate.completeError(Exception('connection lost'));
+    while (events.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    expect(events.single.cancelled, isTrue);
+    expect(q.statusOf('a', '/1'), ChapterDownloadStatus.none);
+    online = true;
+    onlineChanges.add(true);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(calls, ['/1'], reason: 'nothing is downloaded once the network is back');
+  });
 }
 
 class _FakeKeepAlive implements BackgroundKeepAlive {

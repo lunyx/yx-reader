@@ -476,10 +476,15 @@ void main() {
       final socket = await r.response.detachSocket(writeHeaders: false);
       socket.destroy();
     };
+    final logs = <HttpLogEntry>[];
+    final c = PluginHttpClient(cookies: MemoryCookieStore(), userAgent: () => 'UA', onLog: logs.add);
+    addTearDown(c.close);
     await expectLater(
-        client.send(BridgeRequest(url: server.url('/flaky-post'), method: 'POST', headers: const {}, body: Uint8List.fromList([1]))),
+        c.send(BridgeRequest(url: server.url('/flaky-post'), method: 'POST', headers: const {}, body: Uint8List.fromList([1]))),
         throwsA(isA<NetworkFailure>()));
     expect(hits, 1);
+    expect(logs, isNotEmpty);
+    expect(logs.where((e) => (e.error ?? '').contains('retrying')), isEmpty, reason: 'the log does not claim a retry that never happens');
   });
 
   test('a request with no response within the first-byte timeout is retried on a fresh connection', () async {
