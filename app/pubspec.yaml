@@ -1,0 +1,49 @@
+name: yx_reader
+description: A light novel reader compatible with LNReader plugins.
+publish_to: none
+version: 0.1.36+37
+
+environment:
+  sdk: ^3.11.0
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.10.0
+  flutter_riverpod: ^3.5.0
+  go_router: ^18.1.3
+  html: ^0.15.7
+  path_provider: ^2.1.6
+  webview_all: 1.4.12
+  plugin_host:
+    path: ../packages/plugin_host
+  plugin_services:
+    path: ../packages/plugin_services
+  storage:
+    path: ../packages/storage
+  share_plus: ^13.3.1
+  file_selector: ^1.1.0
+  connectivity_plus: ^7.3.2
+  # Android folder access (Storage Access Framework) for the Local source.
+  saf_util: ^3.1.1
+  saf_stream: ^4.0.3
+  # EPUB files (Local source): package file and table of contents.
+  xml: ^6.5.0
+  crypto: ^3.0.6
+  convert: ^3.1.2
+  flutter_tts: ^4.2.5
+  flutter_edge_tts: 0.0.3
+  audioplayers: ^6.8.1
+  # Fork with Android Auto support (wyrindev/flutter-media-session#65); back to pub.dev once released.
+  flutter_media_session: 3.3.0-pre.1
+  flutter_secure_storage: ^11.2.0
+
+dev_dependencies:
+  archive: ^4.0.0 # builds EPUBs for tests
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

@@ -1,0 +1,20 @@
+name: storage
+description: The app's local database (drift on SQLite).
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  drift: ^2.35.4
+  meta: ^1.15.0
+  # sqlite3 3.x bundles SQLite for every platform through build hooks.
+  sqlite3: ^3.9.1
+  uuid: ^4.6.0
+
+dev_dependencies:
+  build_runner: ">=2.10.0 <2.16.2"
+  drift_dev: ^2.30.0
+  lints: ^6.0.0
+  test: ^1.25.0

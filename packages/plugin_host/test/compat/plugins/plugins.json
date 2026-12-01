@@ -1,0 +1,18 @@
+{
+  "source": "https://github.com/LNReader/lnreader-plugins (MIT License, Copyright (c) 2021 Rajarshee Chatterjee)",
+  "index": "https://raw.githubusercontent.com/lnreader/lnreader-plugins/plugins/v3.0.0/.dist/plugins.min.json",
+  "plugins": [
+    {
+      "id": "anf.net",
+      "file": "anf.net.js",
+      "version": "2.3.5",
+      "url": "https://raw.githubusercontent.com/lnreader/lnreader-plugins/plugins/v3.0.0/.js/src/plugins/english/AllNovelFull[readnovelfull].js"
+    },
+    {
+      "id": "wuxiaworld",
+      "file": "wuxiaworld.js",
+      "version": "0.5.1",
+      "url": "https://raw.githubusercontent.com/lnreader/lnreader-plugins/plugins/v3.0.0/.js/src/plugins/english/wuxiaworld.js"
+    }
+  ]
+}

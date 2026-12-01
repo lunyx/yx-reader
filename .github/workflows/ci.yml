@@ -1,0 +1,94 @@
+# Checks every package in one job: static analysis and tests, plus the storage
+# package's generated code. One job pays for checkout and Flutter setup once.
+#
+# Each check runs even when an earlier one failed, so one run shows every
+# problem; the summary on the run's page lists them all (tool/ci_check.sh).
+#
+# What each package is:
+#   packages/plugin_host      runs LNReader JavaScript plugins (jsf engine)
+#   packages/plugin_services  what plugins call: HTTP, cookies, charsets, storage
+#   packages/storage          the app's database (drift on SQLite)
+#   app                       the Flutter app
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to a pull request cancels its older run; runs on main always finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Analyze and test all packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - name: Fetch dependencies (whole workspace)
+        id: deps
+        run: |
+          echo "CI_RESULTS=$RUNNER_TEMP/ci-results.md" >> "$GITHUB_ENV"
+          flutter pub get
+
+      # plugin_host: runs LNReader JavaScript plugins
+      - name: "plugin_host: analysis (lints and type errors)"
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: tool/ci_check.sh packages/plugin_host "Analysis (lints and type errors)" flutter analyze
+      - name: "plugin_host: tests (JS engine, plugin calls, recorded sites)"
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: tool/ci_check.sh packages/plugin_host "Tests (JS engine, plugin calls, recorded sites)" tool/test.sh
+
+      # plugin_services: HTTP, cookies and storage for plugins
+      - name: "plugin_services: analysis (lints and type errors)"
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: tool/ci_check.sh packages/plugin_services "Analysis (lints and type errors)" flutter analyze
+      - name: "plugin_services: tests (HTTP, cookies, session mirroring, charsets)"
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: tool/ci_check.sh packages/plugin_services "Tests (HTTP, cookies, session mirroring, charsets)" tool/test.sh
+
+      # storage: the database
+      - name: "storage: analysis (lints and type errors)"
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: tool/ci_check.sh packages/storage "Analysis (lints and type errors)" dart analyze
+      - name: "storage: generated database code matches the tables"
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: tool/ci_check.sh packages/storage "Generated database code matches the tables (build_runner)" bash -c 'dart run build_runner build && git diff --exit-code -- lib'
+      - name: "storage: tests (queries, schema migrations)"
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: tool/ci_check.sh packages/storage "Tests (queries, schema migrations)" dart test
+
+      # app: the Flutter app
+      - name: "app: analysis (lints and type errors)"
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: tool/ci_check.sh app "Analysis (lints and type errors)" flutter analyze
+      - name: "app: tests (screens, reader, TTS, library, book folders)"
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: tool/ci_check.sh app "Tests (screens, reader, TTS, library, book folders)" tool/test.sh
+
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "## Checks"
+            echo
+            if [[ -s "$CI_RESULTS" ]]; then
+              echo "| | Package | Check | Result | Time |"
+              echo "|---|---|---|---|---|"
+              cat "$CI_RESULTS"
+            else
+              echo "No checks ran: setup or fetching dependencies failed (see the steps above)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

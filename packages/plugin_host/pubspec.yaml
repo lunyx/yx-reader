@@ -1,0 +1,21 @@
+name: plugin_host
+description: Runs LNReader-compatible JavaScript plugins behind a typed Dart API.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+  flutter: ">=3.35.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Pinned exactly: only lib/src/engine/jsf_engine.dart may import it.
+  jsf: 1.2.1
+  meta: ^1.15.0
+
+dev_dependencies:
+  crypto: ^3.0.3
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
