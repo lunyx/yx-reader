@@ -13,8 +13,44 @@ Keep this list current as features are built:
 | Tombstones | Kept forever for now; cleanup doesn't purge them | Purge once the server has confirmed them |
 | Accounts | Single local database | One database file per signed-in account. On first sign-in, local data is merged into the account. Sign-out keeps or clears the file (user choice). |
 | Plugins on a new device | `installed_plugin` keeps the list; code is device-local | After pulling the list, reinstall each plugin from its repository |
-| Scope | Not decided: reading state of non-library novels | Decide whether history for non-library novels syncs |
+| Scope | Decided, see [what syncs](#what-syncs-user-nov-30-2026) | `book_folder` and `book_folder_volume` become synced tables (they need `updated_at`/`deleted_at`); chapter-list snapshots, chapter content and covers go to object storage |
 | Settings | `setting` table | Allowlist of keys that sync (reader preferences yes; device-specific ones no) |
+
+## What syncs (user, Nov 30 2026)
+
+Sync is also the backup. The test: **after losing a device, or a source going dark, another device can still read what you had.** That puts more on the server than the reading-state rows: anything that can't be fetched again once a source is gone. Sizes from the user's phone (Nov 30 2026) for scale: downloaded and auto-saved chapters 13 MB (thousands of chapters, gzip), library database 36 MB (mostly cached chapter lists), cover cache 70 MB (originals).
+
+**Database rows (Postgres):**
+
+- `novel`, `chapter_state`, `novel_setting`, `category`, `novel_category`, `repository`, `installed_plugin` without `code` (each device reinstalls plugins from their repositories).
+- `book_folder`: every folder's id and name, so the `folder:<uuid>` source ids its novels carry mean the same on every device (ids are generated per device, so without this a second device's progress would point at a source it doesn't have). WebDAV folders sync the address and user name too; the password stays in each device's secure storage, entered once per device. Device folders sync without their location: another device shows "choose this folder on this device", keeping the id, and progress follows if the same EPUBs are there.
+- `book_folder_volume` for synced folders: the parsed books. A second device whose listing matches a volume's size and modified time uses the parsed book instead of downloading the whole EPUB to parse it (one series was 370 MB).
+- **Proposed, to confirm when sync is built:** history of novels outside the library syncs (it's only `chapter_state` plus a thin `novel` row, and History would look broken without it); plugin settings sync, taken from `plugin_storage` by the keys the plugin declares (`pluginSettings`), since the rest of that storage can hold tokens; settings sync by a deny-list of device-specific keys rather than an allow-list, so new settings sync unless marked device-only.
+
+**Object storage (Supabase Storage), library novels:**
+
+- **Chapter lists**, one compressed snapshot per novel, uploaded when its content hash changes. Not row by row: a refresh replaces the whole local list, which would mark thousands of rows changed each time. The local `chapter` table stays as it is.
+- **Chapter content:** downloaded and auto-saved chapters as their existing `.gz` files, with their images, from online sources and book folders alike.
+- **Covers**, scaled to 600 px wide JPEG (see [covers](#covers)).
+
+**The server copy is not tied to each device's downloads.** Freeing space on one device (storage cleanup, Delete read chapters, Delete auto-saved chapters) only deletes that device's copy; if those deletions synced, they would wipe the copy another device or a dead source depends on. The server copy is removed only when the novel is deleted, when it's removed explicitly, or when a volume is replaced by a newly parsed version. Other devices fetch a chapter from the server when it's opened (or downloaded), rather than mirroring everything; the order is local copy, then server copy, then the source.
+
+**Device folders become readable everywhere:** a novel from a folder on one device can be read on another without copying the EPUB, for the chapters downloaded on the first device (the reader already reads a saved copy before touching the folder). On a device without the folder's location, update checks skip it quietly, like a WebDAV server away from home; a chapter without a saved copy says it's only available on the device that has the folder.
+
+**Not synced:** credentials (`site_session`, `plugin_web_storage`, cookies, WebView data); plugin code; and caches that don't help read after a source dies: chapter lists of novels outside the library, `update_log`, `chapter_list_fetch`. EPUB files themselves are never uploaded: a folder's chapters reach the server as downloaded chapters.
+
+### Covers
+
+The full image is never shown. The largest place is a grid tile: about 210 dp on a phone (`gridColumns` targets 140 dp columns), so at most about 735 px on a 3.5× phone and about 550 px on the Fold's inner screen; on a 5120 px wide Windows window the 12-column cap makes tiles about 425 px. So covers are stored **600 px wide as JPEG** (quality around 85), never scaled up (user, Nov 30 2026), in the local cache as well as on the server. PNG would be roughly as big as the originals for photo-like covers. Encoding uses `package:image` (pure Dart, every platform) in a background isolate. Not built yet.
+
+### Open: chapter images
+
+Illustrations are where the server size goes: an illustrated light-novel EPUB can carry 5 to 20 MB of images per volume, against a few KB per chapter of text. To think through before building (user, Nov 30 2026):
+
+- Whether to cap their size, and at what: the reader shows them at most full width, but may need room for zooming.
+- Whether to re-encode: JPEG suits photos and painted art but blurs line art and text in images, and drops transparency; keeping originals avoids that at the cost of size. Animated GIFs.
+- Whether images sync for every novel, or can be turned off per novel or overall.
+- Storage limits and cost per user. Images are already keyed by a hash of their address or place in a book, which deduplicates them.
 
 ## Offline for long periods
 
@@ -51,7 +87,7 @@ The app is offline-first: every user action writes to the local database immedia
 
 - **Leading candidate: Supabase** (Postgres + auth + generated API + row-level security, good Flutter SDK). The alternative is Auth0; it would require building and hosting a separate API. Not decided.
 - The app **never connects to Postgres directly** and never ships DB credentials.
-- Proposed sync scope: library, categories, novel-category links, chapter read state / bookmarks / progress, history, repositories, installed plugin list, selected settings. **Chapter content is not synced** (large, re-downloadable).
+- Sync scope: see [what syncs](#what-syncs-user-nov-30-2026). It replaced the earlier proposal, which left chapter content out as re-downloadable: a source can go dark, so it isn't.
 - Proposed conflict rules: per-record `updated_at`, last write wins (including reading position); the `read` flag is sticky (read on either side stays read). Sync runs in the background in batches after local writes.
 - Synced tables need stable UUIDs and tombstones; see [local data](local-data.md).
 - Keep local export/import (JSON + optional downloaded files, zip) as a safety net. Optionally support importing LNReader backups.

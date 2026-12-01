@@ -243,6 +243,7 @@ CREATE TABLE chapter_list_fetch (
 
 ## Notes
 
+- **Sync scope (Nov 30 2026)** moves `book_folder` and `book_folder_volume` from device-local to synced (they'll need `updated_at`/`deleted_at`); a schema change for when sync is built. See [what syncs](sync.md#what-syncs-user-nov-30-2026).
 - **Cookies** aren't stored here. The WebView already persists them; the HTTP client reads them from the WebView's cookie store.
 - **Credentials** (`site_session`, `plugin_web_storage`) are kept in the app's private data, like the WebView's own cookie database, and are never synced or included in exports. Moving them to the OS keychain/keystore is an option if we want them encrypted at rest.
 - **Counts** (unread, downloaded, total chapters) come from indexed queries, not stored counters.

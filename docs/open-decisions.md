@@ -23,6 +23,9 @@ Ask the user before committing to any open item, and record the outcome under **
 
 - **Book folders: EPUB folders on the device or a WebDAV server** (user, Nov 28 2026). "Local" becomes one kind of location of a *book folder*; any number can be added, each its own source under its own name. Servers are reached over WebDAV (what NAS boxes, Nextcloud, rclone and nginx serve), one address per folder (no away-from-home fallback), and an unreachable server is skipped quietly like an offline source. A password, when a server needs one, is kept in the platform's secure storage through `flutter_secure_storage` (user, Nov 28 2026), not the database. See [book folders](architecture/book-folders.md#book-folders-on-the-device-or-a-server).
 
+- **Sync scope: sync is also the backup** (user, Nov 30 2026). Beyond the reading-state rows, the server keeps what can't be fetched again once a source goes dark: book folder definitions and their parsed volumes, and in object storage the chapter lists, downloaded chapter content and covers of library novels. The server copy isn't tied to each device's downloads, and a device folder's downloaded novels are readable on other devices without the EPUB. Chapter images are still open. Sync itself is still deferred. See [what syncs](architecture/sync.md#what-syncs-user-nov-30-2026).
+- **Covers stored 600 px wide as JPEG** (user, Nov 30 2026), locally and for sync; the largest place a cover is shown needs at most about that. Encoded with `package:image` (not added yet). See [covers](architecture/sync.md#covers).
+
 ## Open
 
 ### Technology
@@ -30,7 +33,7 @@ Ask the user before committing to any open item, and record the outcome under **
 - Plugin host design: interfaces, isolate model (see [plugin host](architecture/plugin-host.md)). Proposal awaiting review.
 - Bundling cheerio/htmlparser2 into the JS runtime vs other HTML-parsing approaches.
 - Sync backend: Supabase vs Auth0 + custom API, or something else (see [sync](architecture/sync.md)).
-- Sync conflict rules and scope.
+- Sync conflict rules (scope is decided). Chapter images on the server: size cap, re-encoding, opt-out ([open](architecture/sync.md#open-chapter-images)).
 - HTTP client for plugin requests. **Recommendation:** Dart's own `HttpClient` behind our interface, since it passed the Cloudflare test on Android; switch per platform to native stacks (`cronet_http`, `cupertino_http`) only if a site rejects it. Nov 20 2026: AllNovelFull challenged it from a home address only because it claimed to be Chrome; an honest user agent passes, so a challenged request now retries with one ([webview](architecture/webview.md#cloudflare-solver-byparr)) rather than needing another client.
 - Windows packaging: MSIX or a traditional installer. It decides how the app gets its ID and name in the Windows media overlay (see [TTS](architecture/tts.md)); until then the overlay shows "Unknown Application" (user, Nov 23 2026).
 
