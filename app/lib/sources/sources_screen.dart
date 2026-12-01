@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:storage/storage.dart';
@@ -229,6 +230,14 @@ class _Repositories extends ConsumerWidget {
     }
   }
 
+  Future<void> _copyUrl(BuildContext context, String url) async {
+    await Clipboard.setData(ClipboardData(text: url));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Address copied'), duration: Duration(seconds: 2)));
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final repos = ref.watch(repositoriesProvider).value ?? const <RepositoryRow>[];
@@ -250,13 +259,17 @@ class _Repositories extends ConsumerWidget {
             ),
           ),
         for (final r in repos)
-          SwitchListTile(
-            title: Text(repositoryLabel(r.url)),
-            isThreeLine: true,
-            subtitle: Text(r.url),
-            value: r.enabled,
-            onChanged: (v) => dao.setRepositoryEnabled(r.url, v),
-            secondary: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => dao.removeRepository(r.url)),
+          // Only the switch turns it on or off. Long press (or right-click) copies the address.
+          GestureDetector(
+            onSecondaryTap: () => _copyUrl(context, r.url),
+            child: ListTile(
+              title: Text(repositoryLabel(r.url)),
+              isThreeLine: true,
+              subtitle: Text(r.url),
+              onLongPress: () => _copyUrl(context, r.url),
+              trailing: Switch(value: r.enabled, onChanged: (v) => dao.setRepositoryEnabled(r.url, v)),
+              leading: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => dao.removeRepository(r.url)),
+            ),
           ),
       ]),
     );

@@ -16,18 +16,29 @@ class BookFoldersSection extends ConsumerWidget {
     final folders = ref.watch(bookFoldersProvider).value ?? const <BookFolderInfo>[];
     final service = ref.read(servicesProvider).bookFolders;
     return Column(mainAxisSize: MainAxisSize.min, children: [
+      ListTile(
+        key: const ValueKey('add-book-folder'),
+        // As wide as the buttons that lead the rows below it, so the icons and text line up.
+        leading: const SizedBox(width: 48, child: Icon(Icons.create_new_folder_outlined)),
+        title: const Text('Add book folder'),
+        subtitle: const Text('Novels from a folder of EPUB files, one subfolder per novel, on this device or a WebDAV server'),
+        onTap: () => addBookFolder(context, ref),
+      ),
       for (final f in folders)
-        SwitchListTile(
+        // Only the switch turns it on or off; a tap elsewhere on the row does nothing.
+        ListTile(
           key: ValueKey('book-folder-${f.id}'),
           title: Text(f.name),
           subtitle: Text(f.where, maxLines: 2, overflow: TextOverflow.ellipsis),
-          value: f.enabled,
-          onChanged: (on) async {
-            if (!await service.setEnabled(f.id, on) && on && context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${f.name} stays off until you choose a folder')));
-            }
-          },
-          secondary: PopupMenuButton<String>(
+          trailing: Switch(
+            value: f.enabled,
+            onChanged: (on) async {
+              if (!await service.setEnabled(f.id, on) && on && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${f.name} stays off until you choose a folder')));
+              }
+            },
+          ),
+          leading: PopupMenuButton<String>(
             tooltip: 'Book folder options',
             onSelected: (choice) => _menu(context, ref, f, choice),
             itemBuilder: (_) => [
@@ -37,13 +48,6 @@ class BookFoldersSection extends ConsumerWidget {
             ],
           ),
         ),
-      ListTile(
-        key: const ValueKey('add-book-folder'),
-        leading: const Icon(Icons.create_new_folder_outlined),
-        title: const Text('Add book folder'),
-        subtitle: const Text('Novels from a folder of EPUB files, one subfolder per novel, on this device or a WebDAV server'),
-        onTap: () => addBookFolder(context, ref),
-      ),
       const Divider(height: 1),
     ]);
   }

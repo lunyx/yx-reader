@@ -11,10 +11,14 @@
 #   app                       the Flutter app
 name: CI
 
+# Changes that only touch documentation don't run it: nothing here reads docs/
+# or Markdown files. A push that also touches anything else still runs.
 on:
   push:
     branches: [main]
+    paths-ignore: ['docs/**', '**.md']
   pull_request:
+    paths-ignore: ['docs/**', '**.md']
 
 # A newer push to a pull request cancels its older run; runs on main always finish.
 concurrency:

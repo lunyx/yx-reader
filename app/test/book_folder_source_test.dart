@@ -184,7 +184,9 @@ void main() {
     await settle();
     expect(access.picks, 1);
     final id = (await tester.runAsync(() => services.bookFolders.all()))!.single.id;
-    expect(tester.widget<SwitchListTile>(find.byKey(ValueKey('book-folder-$id'))).value, isTrue);
+    Switch switchOf(String id) =>
+        tester.widget<Switch>(find.descendant(of: find.byKey(ValueKey('book-folder-$id')), matching: find.byType(Switch)));
+    expect(switchOf(id).value, isTrue);
     expect(find.text('On this device · primary:Books'), findsOneWidget);
 
     await tester.tap(find.text('Installed'));
@@ -194,9 +196,14 @@ void main() {
 
     await tester.tap(find.text('Repositories'));
     await settle();
-    await tester.tap(find.byKey(ValueKey('book-folder-$id')));
+    expect(tester.getTopLeft(find.text('Add book folder')).dx, tester.getTopLeft(find.text('Phone')).dx,
+        reason: 'Add book folder lines up with the folders below it');
+    await tester.tap(find.text('On this device · primary:Books'));
     await settle();
-    expect(tester.widget<SwitchListTile>(find.byKey(ValueKey('book-folder-$id'))).value, isFalse);
+    expect(switchOf(id).value, isTrue, reason: 'tapping the row is not the switch');
+    await tester.tap(find.descendant(of: find.byKey(ValueKey('book-folder-$id')), matching: find.byType(Switch)));
+    await settle();
+    expect(switchOf(id).value, isFalse);
     await tester.tap(find.byTooltip('Book folder options'));
     await settle();
     await tester.tap(find.text('Delete'));
