@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:storage/storage.dart';
@@ -57,6 +58,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('No repositories yet.'), findsOneWidget);
     expect(find.text('Add repository'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.runAsync(stop);
+  });
+
+  testWidgets('long-pressing a repository copies its address; only its switch turns it off', (tester) async {
+    await tester.runAsync(start);
+    const url = 'https://raw.githubusercontent.com/owner/plugins/main/plugins.min.json';
+    await tester.runAsync(() => services.db.sourcesDao.addRepository(url));
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [servicesProvider.overrideWithValue(services)],
+        child: const MaterialApp(home: SourcesScreen()),
+      ),
+    );
+    await tester.tap(find.text('Repositories'));
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final tile = find.text('owner/plugins');
+    expect(tile, findsOneWidget);
+    await tester.longPress(tile);
+    await tester.pump();
+    expect(copied, url);
+    expect(find.text('Address copied'), findsOneWidget);
+    Future<bool> enabled() async => (await tester.runAsync(() => services.db.sourcesDao.watchRepositories().first))!.single.enabled;
+    expect(await enabled(), isTrue, reason: 'a long press must not toggle it');
+
+    await tester.tap(tile);
+    await tester.pump();
+    expect(await enabled(), isTrue, reason: 'only the switch toggles it, not the row');
+    await tester.tap(find.byType(Switch));
+    await tester.pump();
+    expect(await enabled(), isFalse);
 
     await tester.pumpWidget(const SizedBox());
     for (var i = 0; i < 5; i++) {
