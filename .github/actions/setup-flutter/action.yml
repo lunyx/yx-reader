@@ -1,0 +1,14 @@
+# Flutter for CI and releases, in one place so both build with the same version.
+name: Set up Flutter
+description: Installs the project's Flutter version (cached) and fetches the workspace's dependencies.
+runs:
+  using: composite
+  steps:
+    - uses: subosito/flutter-action@v2
+      with:
+        flutter-version: 3.50.1
+        channel: stable
+        cache: true
+    - name: Fetch dependencies (whole workspace)
+      shell: bash
+      run: flutter pub get

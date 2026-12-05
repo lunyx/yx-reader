@@ -26,6 +26,7 @@ A ground-up Flutter rewrite of LNReader that stays compatible with existing LNRe
 - Guides
   - [Writing a plugin](docs/guides/writing-a-plugin.md): how plugins work, a single-novel skeleton, distributing your own
   - [Hosting book folders](docs/guides/hosting-book-folders.md): serving EPUBs over WebDAV with nginx or Synology, reading away from home
+  - [Releasing](docs/guides/releasing.md): `/release` (version bump, release notes for review, tag), the release workflow, Obtainium
   - [Testing on a phone](docs/guides/phone-testing.md): pairing over Wi-Fi, `tool/phone.dart` to connect, install and read the log, why installs can be refused (signing)
 - Ideas
   - [Reading companion](docs/ideas/reading-companion.md): remembering characters across thousands of chapters (not planned)

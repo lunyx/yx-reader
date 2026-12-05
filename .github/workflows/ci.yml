@@ -19,6 +19,8 @@ on:
     paths-ignore: ['docs/**', '**.md']
   pull_request:
     paths-ignore: ['docs/**', '**.md']
+  # The release workflow runs these checks itself when the tagged commit has no passing run.
+  workflow_call:
 
 # A newer push to a pull request cancels its older run; runs on main always finish.
 concurrency:
@@ -35,17 +37,10 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.50.1
-          channel: stable
-          cache: true
-
-      - name: Fetch dependencies (whole workspace)
+      - run: echo "CI_RESULTS=$RUNNER_TEMP/ci-results.md" >> "$GITHUB_ENV"
+      - name: Set up Flutter and fetch dependencies
         id: deps
-        run: |
-          echo "CI_RESULTS=$RUNNER_TEMP/ci-results.md" >> "$GITHUB_ENV"
-          flutter pub get
+        uses: ./.github/actions/setup-flutter
 
       # plugin_host: runs LNReader JavaScript plugins
       - name: "plugin_host: analysis (lints and type errors)"

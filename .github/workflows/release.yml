@@ -1,0 +1,127 @@
+# Builds the signed APK for a version tag (v0.1.37) and publishes it as a GitHub release,
+# which Obtainium follows. Tags are made by the /release skill (.claude/skills/release);
+# see docs/guides/releasing.md.
+#
+# The tagged commit must pass CI first. Usually it already has (CI runs on every push to
+# main), so this only looks the result up; when there is no run for the commit (CI skips
+# changes that only touch docs), it runs the same checks by calling ci.yml.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write # create the release
+  actions: read # look up CI runs
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  ci-status:
+    name: Find CI result for the tagged commit
+    runs-on: ubuntu-latest
+    outputs:
+      passed: ${{ steps.find.outputs.passed }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The newest CI run for this commit; wait for it if it's still going (the tag is
+          # usually pushed together with its commit).
+          run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" \
+            --event push --limit 1 --json databaseId,status,conclusion --jq '.[0] // empty')
+          if [[ -z "$run" ]]; then
+            echo "No CI run for $GITHUB_SHA: running the checks here."
+            echo "passed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          id=$(jq -r .databaseId <<<"$run")
+          if [[ $(jq -r .status <<<"$run") != completed ]]; then
+            echo "Waiting for CI run $id."
+            gh run watch -R "$GITHUB_REPOSITORY" "$id" --interval 30 > /dev/null || true
+          fi
+          conclusion=$(gh run view -R "$GITHUB_REPOSITORY" "$id" --json conclusion --jq .conclusion)
+          echo "CI run $id: $conclusion"
+          if [[ $conclusion == success ]]; then
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::CI failed for the tagged commit (run $id). Fix it and tag a new commit."
+            exit 1
+          fi
+
+  checks:
+    name: Run CI checks
+    needs: ci-status
+    if: needs.ci-status.outputs.passed != 'true'
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Build and publish
+    needs: [ci-status, checks]
+    # `checks` is skipped when CI had already passed.
+    if: ${{ !cancelled() && needs.ci-status.result == 'success' && contains(fromJSON('["success","skipped"]'), needs.checks.result) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ github.ref_name }}
+      APK: app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+      # The app's signing certificate (docs/guides/phone-testing.md#signing). An APK signed
+      # with any other key can't update the installed app, so it isn't published.
+      CERT_SHA256: 8ebc076bdeeefd449f75000b7ae70dfb6b2241ad7591f0bee5eb9d7de343d7e0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # checkout can leave the tag lightweight; fetch it again to get its message (the notes).
+      - run: git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+
+      - name: Tag matches the app version
+        run: |
+          version=$(sed -n 's/^version: *\([^+]*\).*/\1/p' app/pubspec.yaml)
+          if [[ "v$version" != "$TAG" ]]; then
+            echo "::error::Tag $TAG doesn't match app/pubspec.yaml version $version."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: ./.github/actions/setup-flutter
+      - uses: 1password/install-cli-action@v2
+
+      - name: Build the signed APK
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: dart run tool/signed.dart flutter build apk --release --split-per-abi --target-platform android-arm64
+
+      - name: Check the APK
+        run: |
+          # The native libraries the app can't run without (docs/conventions.md).
+          for lib in libapp libflutter libjsf libsqlite3 libdartjni; do
+            unzip -l "$APK" | grep -q "lib/arm64-v8a/$lib.so" || { echo "::error::$lib.so missing from the APK."; exit 1; }
+          done
+          apksigner="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner"
+          certs=$("$apksigner" verify --print-certs "$APK")
+          echo "$certs"
+          if [[ $(grep -c 'certificate SHA-256 digest' <<<"$certs") != 1 ]] || ! grep -q "certificate SHA-256 digest: $CERT_SHA256" <<<"$certs"; then
+            echo "::error::The APK isn't signed with the app's key alone."
+            exit 1
+          fi
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The tag's message: first line the title, the rest the notes.
+          title=$(git for-each-ref "refs/tags/$TAG" --format='%(contents:subject)')
+          git for-each-ref "refs/tags/$TAG" --format='%(contents:body)' > "$RUNNER_TEMP/notes.md"
+          version=${TAG#v}
+          cp "$APK" "$RUNNER_TEMP/yx-reader-$version-arm64.apk"
+          gh release create "$TAG" "$RUNNER_TEMP/yx-reader-$version-arm64.apk" \
+            --verify-tag --title "${title:-yx reader $version}" --notes-file "$RUNNER_TEMP/notes.md"
