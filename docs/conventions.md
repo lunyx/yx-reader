@@ -11,7 +11,7 @@ Act as the project's lead engineer. The user has asked for this explicitly.
 - Record each decision and its reasoning in [open decisions](open-decisions.md) once made, and update the affected docs, so they don't drift from the code.
 - Never present a proposal as decided.
 - **Don't build or send app builds (APKs etc.) until the user has confirmed the final set of changes** (user, Nov 9 2026). Commit and push work as usual.
-- **Phone builds are arm64 only:** `flutter build apk --release --split-per-abi --target-platform android-arm64` (the file is `app-arm64-v8a-release.apk`, about 27 MB). A plain `flutter build apk --release` also packs armv7 and x86_64 and triples the size (80 MB, as 0.1.26 and 0.1.27 were by mistake). Before sending, check the APK holds `libapp.so`, `libflutter.so`, `libjsf.so`, `libsqlite3.so` and `libdartjni.so` for arm64-v8a.
+- **Phone builds are arm64 only, signed with the app's key:** `dart run tool/signed.dart flutter build apk --release --split-per-abi --target-platform android-arm64` from the repository root (the key comes from 1Password, see [signing](guides/phone-testing.md#signing); the file is `app-arm64-v8a-release.apk`, about 27 MB). A plain `flutter build apk --release` also packs armv7 and x86_64 and triples the size (80 MB, as 0.1.26 and 0.1.27 were by mistake). Before sending, check the APK holds `libapp.so`, `libflutter.so`, `libjsf.so`, `libsqlite3.so` and `libdartjni.so` for arm64-v8a.
 
 ## Running tests
 

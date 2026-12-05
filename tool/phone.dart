@@ -25,7 +25,7 @@ Future<void> main(List<String> args) async {
   }
   if (command == 'install' && !File(_apk).existsSync()) {
     stderr.writeln('No APK at $_apk. Build it first: '
-        'cd app && flutter build apk --release --split-per-abi --target-platform android-arm64');
+        'dart run tool/signed.dart flutter build apk --release --split-per-abi --target-platform android-arm64');
     exit(1);
   }
   final adb = _findAdb();

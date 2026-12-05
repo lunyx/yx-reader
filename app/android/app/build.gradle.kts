@@ -1,20 +1,13 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Release signing with the app's own key, which stays out of the repository (docs/guides/phone-testing.md).
-// From android/key.properties (gitignored) or YX_SIGNING_* environment variables (CI, cloud sessions).
-// Without either, release builds use this machine's debug key, and can't update an install signed with the app's key.
-val signingProps = Properties().apply {
-    val f = rootProject.file("key.properties")
-    if (f.exists()) f.inputStream().use { load(it) }
-}
-fun signingValue(key: String, env: String): String? = signingProps.getProperty(key) ?: System.getenv(env)
-val releaseStoreFile = signingValue("storeFile", "YX_SIGNING_STORE_FILE")
+// Release signing with the app's own key, which stays out of the repository: YX_SIGNING_* environment
+// variables, set from 1Password by tool/signed.dart (docs/guides/phone-testing.md#signing).
+// Without them, release builds use this machine's debug key, and can't update an install signed with the app's key.
+val releaseStoreFile: String? = System.getenv("YX_SIGNING_STORE_FILE")
 
 // A test build (YX_DEV_BUILD=1 at build time) installs next to the stable app instead of replacing it:
 // its own application ID, name and data. See docs/guides/phone-testing.md.
@@ -51,9 +44,9 @@ android {
         if (releaseStoreFile != null) {
             create("release") {
                 storeFile = file(releaseStoreFile)
-                storePassword = signingValue("storePassword", "YX_SIGNING_STORE_PASSWORD")
-                keyAlias = signingValue("keyAlias", "YX_SIGNING_KEY_ALIAS")
-                keyPassword = signingValue("keyPassword", "YX_SIGNING_KEY_PASSWORD")
+                storePassword = System.getenv("YX_SIGNING_STORE_PASSWORD")
+                keyAlias = System.getenv("YX_SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("YX_SIGNING_KEY_PASSWORD")
             }
         }
     }
@@ -63,7 +56,7 @@ android {
             signingConfig = if (releaseStoreFile != null) {
                 signingConfigs.getByName("release")
             } else {
-                logger.warn("No release signing key (android/key.properties or YX_SIGNING_STORE_FILE): signing with this machine's debug key. The APK can't update an install signed with the app's key.")
+                logger.warn("No release signing key (YX_SIGNING_STORE_FILE; build through tool/signed.dart): signing with this machine's debug key. The APK can't update an install signed with the app's key.")
                 signingConfigs.getByName("debug")
             }
         }

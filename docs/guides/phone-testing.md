@@ -32,27 +32,39 @@ The phone picks a new port each time Wireless debugging is turned on or the phon
 A build made with `YX_DEV_BUILD=1` in the environment installs **alongside** the stable app instead of replacing it: application ID `net.lunyx.yxreader.dev`, name "yx reader dev", its own data (add a repository and open a novel there once). Normal builds, CI and other machines are unaffected.
 
 ```
-YX_DEV_BUILD=1 flutter build apk --release --split-per-abi --target-platform android-arm64
+YX_DEV_BUILD=1 dart run tool/signed.dart flutter build apk --release --split-per-abi --target-platform android-arm64
 dart run tool/phone.dart install
 ```
 
-(PowerShell: `$env:YX_DEV_BUILD=1` first.) It is signed with the same key, so the signing rules below apply to it too.
+(PowerShell: `$env:YX_DEV_BUILD=1` first.) It is signed with the same key, so [signing](#signing) applies to it too.
 
-## Signing: why an install can be refused
+## Signing
 
 Android only updates an app with an APK signed by the same key. Otherwise adb says `INSTALL_FAILED_UPDATE_INCOMPATIBLE: ... signatures do not match` and the phone says "App not installed"; the only way past it without the key is uninstalling, which deletes the app's data (library, reading positions, logins).
 
-Release builds are signed with the app's own key when one is configured, and with the machine's debug key otherwise (Gradle prints a warning). Every machine generates its own debug key, so a build without the app's key can't update the installed app. To configure it, put the keystore outside the repository and create `app/android/key.properties` (gitignored):
+### Building with the app's key
 
-```properties
-storeFile=C:/Users/you/.android/yx-reader-release.keystore
-storePassword=...
-keyAlias=...
-keyPassword=...
+The key lives in 1Password, never in the repository or in a file next to it. Build through `tool/signed.dart`, which reads the key from 1Password for that one command:
+
+```
+dart run tool/signed.dart flutter build apk --release --split-per-abi --target-platform android-arm64
 ```
 
-Or set `YX_SIGNING_STORE_FILE`, `YX_SIGNING_STORE_PASSWORD`, `YX_SIGNING_KEY_ALIAS` and `YX_SIGNING_KEY_PASSWORD` (CI, cloud sessions). Never commit the keystore or its passwords: anyone holding it can sign an update that replaces the app and reads its data. Keep a backup; losing it means the next install needs an uninstall. Check which key an APK has with `apksigner verify --print-certs <apk>` (Android SDK build-tools).
+- `tool/signing.env` lists what it reads, as 1Password references (`op://Dev/yx-reader-signing/...`). It holds no secrets and is committed.
+- The keystore is written to a temporary folder for the build and deleted afterwards; the passwords only exist as environment variables of the build (`YX_SIGNING_*`, which `build.gradle.kts` reads).
+- It needs the 1Password CLI (`op`). On a computer `op` signs in through the 1Password desktop app: one approval per run. In CI it uses the service account token in `OP_SERVICE_ACCOUNT_TOKEN`: the **GH CI** service account, which can only read the Dev vault. Its token is in Dev as "GH CI service account". Keep Dev for what CI may read.
+- Other environment variables pass through, so a test build is `YX_DEV_BUILD=1 dart run tool/signed.dart flutter build apk ...`.
 
+A release build without it is signed with this computer's debug key (Gradle prints a warning). Every computer has its own, so that APK can't update the installed app.
+
+Anyone holding the keystore and its password can sign an update that replaces the app and reads its data, so it stays in 1Password. Losing it means the next install needs an uninstall: keep the backup. Check which key an APK has with `apksigner verify --print-certs <apk>` (Android SDK build-tools).
+
+### Key history
+
+- **Until Dec 5 2026:** a copy of a computer's debug key (`CN=Android Debug`, SHA-256 `215c1ab8…af629`, alias `androiddebugkey`), with the well-known debug password.
+- **Since Dec 5 2026:** `CN=lunyx` (SHA-256 `8ebc076b…d7e0`, alias `yx-reader`, RSA 4096), in 1Password as `Dev/yx-reader-signing`.
+
+The phones moved over without losing data through key rotation (APK Signature Scheme v3, Android 9+): a proof-of-rotation record (a "lineage", signed by the old key) said the new key takes over. One bridge build was signed with both keys and the lineage (`apksigner sign ... --next-signer ... --lineage ...`); once every phone had installed it, builds are signed with the new key alone. A phone that never installed the bridge refuses new builds and needs an uninstall. The old keystore and the lineage are kept as backups only; nothing needs them now.
 ## Troubleshooting
 
 - **`adb mdns services` lists nothing, and `adb devices` doesn't pick the phone up by itself** (seen on Windows, Nov 2026). The phone did advertise and answered a direct query, but adb's own discovery never received a reply, even with the firewall allowing adb on all ports and nothing else on UDP 5353. Two things looked likely and weren't enough on their own: the Hyper-V "Default Switch" adapter having the lowest metric (so multicast left through it rather than the real network), and Apple's Bonjour service holding port 5353 on the LAN address. `tool/phone.dart` avoids all of it: it sends its query out of every LAN interface and asks for a direct reply.
