@@ -187,6 +187,21 @@ void main() {
       expect(await lib.continueChapter(id), '/c/4', reason: 'all read: the last chapter');
     });
 
+    test('marking a chapter unread forgets where it was read to, so Continue goes back', () async {
+      await lib.setRead(id, ['/c/0'], read: true);
+      await lib.savePosition(id, '/c/1', anchor); // reading here
+      await lib.setRead(id, ['/c/3'], read: true); // a later chapter marked read by mistake
+      await lib.savePosition(id, '/c/3', anchor); // and opened
+      expect(await lib.continueChapter(id), '/c/3');
+
+      await lib.setRead(id, ['/c/3'], read: false);
+      expect(await lib.continueChapter(id), '/c/1', reason: 'back to where reading really is');
+      final state = (await lib.stateOf(id, '/c/3'))!;
+      expect(state.posOffset, isNull);
+      expect(state.lastReadAt, isNull);
+      expect((await lib.stateOf(id, '/c/1'))!.posOffset, isNotNull, reason: 'other chapters keep their spot');
+    });
+
     test('reset progress forgets read marks, positions and history, keeps bookmarks', () async {
       await lib.setRead(id, ['/c/0', '/c/1'], read: true);
       await lib.savePosition(id, '/c/2', anchor);

@@ -212,8 +212,25 @@ class LibraryDao extends DatabaseAccessor<AppDatabase> with _$LibraryDaoMixin {
     });
   }
 
-  Future<void> setRead(String novelId, Iterable<String> paths, {required bool read}) =>
-      _upsertStates(novelId, paths, ChapterStateCompanion(read: Value(read)));
+  /// Marks chapters read or unread. Unread also forgets where the user stopped
+  /// in them (the saved spot and its latest-read stamp): otherwise a chapter
+  /// opened and then unmarked stays the furthest opened, and Continue keeps
+  /// going there.
+  Future<void> setRead(String novelId, Iterable<String> paths, {required bool read}) => _upsertStates(
+        novelId,
+        paths,
+        read
+            ? const ChapterStateCompanion(read: Value(true))
+            : const ChapterStateCompanion(
+                read: Value(false),
+                posOffset: Value(null),
+                posLength: Value(null),
+                posPrefix: Value(null),
+                posSuffix: Value(null),
+                posVersion: Value(null),
+                lastReadAt: Value(null),
+              ),
+      );
 
   Future<void> setBookmark(String novelId, String path, {required bool bookmarked}) =>
       _upsertStates(novelId, [path], ChapterStateCompanion(bookmark: Value(bookmarked)));
