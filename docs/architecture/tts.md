@@ -1,6 +1,6 @@
 # Text to speech (TTS)
 
-**Built** (Nov 22 2026, tested on Windows; Android build pending): reading in the reader with Microsoft's online voices, highlighting, following and navigation. Media controls, pause and resume added Nov 23 2026. TTS outside the reader and reusing fetched audio added Nov 23 2026. Android Auto (library, resuming, progress saved by TTS) added Nov 23 2026, not yet tried in a car. No sleep timer (user, Nov 23 2026). The voice decision is in [open decisions](../open-decisions.md#decided). Called "TTS" in the app (user, Nov 22 2026), not "read aloud".
+**Built** (Nov 22 2026, tested on Windows; Android build pending): reading in the reader with Microsoft's online voices, highlighting, following and navigation. Media controls, pause and resume added Nov 23 2026. TTS outside the reader and reusing fetched audio added Nov 23 2026. Android Auto (library, resuming, progress saved by TTS) added Nov 23 2026, tested in a car (user, Dec 5 2026). No sleep timer (user, Nov 23 2026). The voice decision is in [open decisions](../open-decisions.md#decided). Called "TTS" in the app (user, Nov 22 2026), not "read aloud".
 
 ## How it works
 
