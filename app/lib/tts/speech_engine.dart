@@ -347,8 +347,14 @@ class EdgeSpeechEngine implements SpeechEngine {
   late final _edge = FlutterEdgeTts(voice: voice, outputFormat: EdgeTtsOutputFormat.audio24Khz48KbitrateMonoMp3, enableWordBoundary: true);
   /// Asks for no audio focus on Android: the media controls (the media session plugin) own it,
   /// so calls pause TTS and navigation prompts pause it instead of ducking it.
+  ///
+  /// Its position (which word is being said) is followed with a timer, not the default frame
+  /// callbacks: with the app in the background there are no frames, so no sentence or word was
+  /// reported past the start of each part, and a pause there (a navigation prompt) went back to
+  /// the part's first paragraph.
   late final _player = () {
     final player = AudioPlayer();
+    player.positionUpdater = TimerPositionUpdater(getPosition: player.getCurrentPosition, interval: const Duration(milliseconds: 200));
     if (Platform.isAndroid) {
       unawaited(player.setAudioContext(AudioContext(android: const AudioContextAndroid(audioFocus: AndroidAudioFocus.none, contentType: AndroidContentType.speech))));
     }
