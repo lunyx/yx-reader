@@ -41,8 +41,8 @@ Show the user the version (old → new) and the notes, and **stop until they app
 
 After the user approves:
 
-1. Set the new version on the `version:` line of `app/pubspec.yaml`.
-2. Commit only that file: `Release <name>`, with the usual attribution trailer.
+1. Set the new version (`name+build`) in both places that hold it: the `version:` line of `app/pubspec.yaml`, and `appVersion` in `app/lib/core/app_info.dart` (what the app shows and logs; `app/test/app_version_test.dart` fails CI, and so the release, when they differ).
+2. Commit only those two files: `Release <name>`, with the usual attribution trailer.
 3. Write the tag message to a file in the scratchpad: first line `yx reader <name>`, a blank line, then the approved notes exactly. Tag with `git tag -a v<name> --cleanup=verbatim -F <file>` (verbatim keeps the `###` headings, which git would otherwise drop as comments).
 4. Push both at once: `git push --atomic origin main v<name>`.
 

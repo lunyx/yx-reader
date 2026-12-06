@@ -7,12 +7,12 @@ A release is a GitHub release with the APK attached. Obtainium on the phones fol
 Type `/release` in Claude Code (optionally with a version: `/release 0.2.0`; default the next patch version). The skill (`.claude/skills/release/SKILL.md`):
 
 1. checks that `main` is clean and pushed,
-2. bumps `version:` in `app/pubspec.yaml` (the build number always goes up by one),
+2. bumps the version in `app/pubspec.yaml` and `app/lib/core/app_info.dart` (the build number always goes up by one; a test fails when the two differ),
 3. drafts release notes from the commits since the last release, for you to review and edit,
 4. after you approve: commits `Release <version>`, creates the annotated tag `v<version>` with the notes as its message, and pushes both,
 5. follows the release workflow and links the release.
 
-By hand it's the same: bump the version and commit, then `git tag -a v0.1.37 --cleanup=verbatim -F notes.md` (first line the title, then a blank line and the notes) and `git push --atomic origin main v0.1.37`.
+By hand it's the same: bump the version in both files and commit, then `git tag -a v0.1.37 --cleanup=verbatim -F notes.md` (first line the title, then a blank line and the notes) and `git push --atomic origin main v0.1.37`.
 
 ## What the workflow does
 
