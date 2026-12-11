@@ -10,7 +10,7 @@
 - Fast bulk writes (a library update inserts thousands of chapters) **off the UI isolate**, which was LNReader's problem.
 - Relational data (novels, chapters, categories, history) with migrations as the schema evolves.
 - Reactive queries, so the UI updates when data changes.
-- Fits the later plans: importing LNReader backups (LNReader uses SQLite), and account sync with a Postgres-backed service (Supabase was the leading candidate).
+- Fits the later plans: importing LNReader backups (LNReader uses SQLite), and account sync with a Postgres-backed service (Supabase was the leading candidate). Superseded Dec 11 2026: sync goes through the user's own storage instead (see [sync](../architecture/sync.md)); drift is unaffected.
 
 ## Candidates
 

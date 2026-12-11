@@ -2,7 +2,7 @@
 
 A ground-up rewrite of [LNReader](https://github.com/LNReader/lnreader) (a Tachiyomi-style light novel reader) in **Flutter**. No LNReader app code is reused. The one hard requirement is **compatibility with existing LNReader plugins** (the JS extensions published via `plugins.min.json` repositories, e.g. `https://github.com/LNReader/lnreader-plugins`), so users can add the same repository URLs and install the same plugins unchanged.
 
-Motivation: the current React Native app has UI glitches and database problems (slow, effectively single-threaded updates). We also want desktop support and account-based sync across devices.
+Motivation: the current React Native app has UI glitches and database problems (slow, effectively single-threaded updates). We also want desktop support and sync across devices.
 
 ## Target platforms
 

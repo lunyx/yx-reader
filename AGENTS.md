@@ -13,7 +13,7 @@ A ground-up Flutter rewrite of LNReader that stays compatible with existing LNRe
   - [Plugin host](docs/architecture/plugin-host.md): layers, `JsEngine`/`PluginHost` interfaces, isolates, package layout, testing, plugin contract
   - [Local data](docs/architecture/local-data.md): database choice, write batching, concurrency, data model
   - [Database schema](docs/architecture/schema.md): v1 tables (implemented in `packages/storage`)
-  - [Accounts and sync](docs/architecture/sync.md): backend, sync scope, conflict rules
+  - [Sync](docs/architecture/sync.md): through the user's own storage (SMB, cloud drives, folders), not a server; sync scope, file layout, conflict rules
   - [Reader](docs/architecture/reader.md): native rendering of cleaned content, continuous cross-chapter scrolling, tap paging, read rule
   - [In-app WebView](docs/architecture/webview.md): Cloudflare, cookies, web storage capture
   - [Text to speech (TTS)](docs/architecture/tts.md): Edge online voices with system fallback, highlighting and following, navigation, settings, pronunciations; voices tried

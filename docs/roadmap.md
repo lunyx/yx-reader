@@ -18,7 +18,7 @@ Draft feature inventory by phase. The phasing is a proposal, not agreed.
 
 ## Phase 2 (daily driver)
 
-- Accounts + sync (deferred until later; early versions are local-only, see [sync touchpoints](architecture/sync.md#where-sync-will-plug-in-touchpoints)).
+- Sync through the user's own storage (NAS share, cloud drive or folder; deferred until later; early versions are local-only, see [sync touchpoints](architecture/sync.md#where-sync-will-plug-in-touchpoints)).
 - Global search across sources: done as part of library search (above). Later: search from the Browse tab, language filters.
 - Library update: background/scheduled, smart skip rules (completed, unstarted, has unread), category include/exclude, update on launch, auto-download new chapters, refresh metadata. Updates tab.
   - **Step 1 done** (while the app is open): Update library (Library and Updates tabs, pull to refresh), "Check automatically" (off by default; every 1, 3, 6, 12 or 24 hours, when the app starts or comes back to the front and the last check is older than that), skip completed (on) and not-started (off) novels, and an Updates tab listing new chapters by day. **Step 3 done:** "Download new chapters" (off by default) queues the new chapters of novels you've started (locked ones skipped) as normal downloads. Step 2 (background checks while the app is closed, with notifications) is next.

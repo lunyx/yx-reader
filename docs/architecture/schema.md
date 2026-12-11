@@ -243,7 +243,7 @@ CREATE TABLE chapter_list_fetch (
 
 ## Notes
 
-- **Sync scope (Nov 30 2026)** moves `book_folder` and `book_folder_volume` from device-local to synced (they'll need `updated_at`/`deleted_at`); a schema change for when sync is built. See [what syncs](sync.md#what-syncs-user-nov-30-2026).
+- **Sync scope (Nov 30 2026)** moves `book_folder` and `book_folder_volume` from device-local to synced (they'll need `updated_at`/`deleted_at`); a schema change for when sync is built. See [what syncs](sync.md#what-syncs).
 - **Cookies** aren't stored here. The WebView already persists them; the HTTP client reads them from the WebView's cookie store.
 - **Credentials** (`site_session`, `plugin_web_storage`) are kept in the app's private data, like the WebView's own cookie database, and are never synced or included in exports. Moving them to the OS keychain/keystore is an option if we want them encrypted at rest.
 - **Counts** (unread, downloaded, total chapters) come from indexed queries, not stored counters.
@@ -255,4 +255,4 @@ CREATE TABLE chapter_list_fetch (
   - Delete chapters saved as you read (`origin = 'read'`) of novels not in the library, saved more than 30 days ago, when the novel hasn't been read for 30 days either (done first, so a novel left with nothing saved can then be removed by the first rule). Library novels and manual downloads are never removed. Reading state (History) is kept; the text is fetched again if opened.
   - Remove download files with no `download` row, and vice versa.
   - There is no storage limit for saved-as-read chapters (removed Nov 11 2026: novels are small, a 7,000-chapter novel is under 10 MB; "Save chapters as you read" can be turned off, and Settings > Storage deletes them). Stray files are only removed when older than 10 minutes, so a save in progress is safe; startup cleanup is in `app/lib/core/storage_manager.dart`.
-  - Tombstones are kept for now; they get purged once sync exists and the server has confirmed them.
+  - Tombstones are kept for now; they get purged once sync exists and every active device has merged them (see [compaction](sync.md#compaction-and-tombstones)).
