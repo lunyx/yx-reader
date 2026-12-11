@@ -83,6 +83,49 @@ void main() {
           'After a long trek, he finally stopped.']);
     });
 
+    test('AllNovelFull ch 5098: a watermark id line after the notes is dropped, so the notes still pair', () {
+      final c = cleanChapter('''
+        <p>This turned the tide of the battle. [1]</p>
+        <p>More help arrived for The People. [2]</p>
+        <p>Last story line.</p>
+        <p>1. This is a tough one without more context. ☜</p>
+        <p>2. Usually Immortal Emperors have two words in their title. ☜</p>
+        <p>62e886631a93af4356fc7a46</p>''');
+      expect(markers(c), {'[1]': 'This is a tough one without more context.', '[2]': 'Usually Immortal Emperors have two words in their title.'});
+      expect(texts(c), ['This turned the tide of the battle. [1]', 'More help arrived for The People. [2]', 'Last story line.']);
+      expect(texts(c, hide: false).last, startsWith('2. '), reason: 'the id line is gone');
+    });
+
+    test('AllNovelFull ch 5100: an inline [Ref]…[/ref] note collapses to a [note] marker in place; the [1] keeps its own note', () {
+      final c = cleanChapter('''
+        <p>“Primal Ancestor.” Li Qiye told her after a short pause. [1]</p>
+        <p>She didn’t ask more questions. [Ref] The lore can be <i>often</i> vague. I will explain it in a footnote when necessary[/ref]</p>
+        <p>***</p>
+        <p>Meanwhile, the lower continents were still dealing with the aftermath.</p>
+        <p>1. Primal Ancestor is a title. ☜</p>
+        <p>62e886631a93af4356fc7a46</p>''');
+      expect(markers(c), {
+        '[1]': 'Primal Ancestor is a title.',
+        '[note]': 'The lore can be often vague. I will explain it in a footnote when necessary',
+      });
+      expect(texts(c), ['“Primal Ancestor.” Li Qiye told her after a short pause. [1]', 'She didn’t ask more questions. [note]', '',
+          'Meanwhile, the lower continents were still dealing with the aftermath.'], reason: 'the scene break is an empty block');
+      final note = c.notes.values.firstWhere((n) => n.label == '[note]').body.single;
+      expect(note.runs.map((r) => (r.text, r.italic)), [('The lore can be ', false), ('often', true), (' vague. I will explain it in a footnote when necessary', false)]);
+    });
+
+    test('inline [ref] notes: any case, several per chapter, an empty one dropped', () {
+      final c = cleanChapter('<p>He nodded[ref]A bow, really.[/ref] and left.</p><p>Then [REF]Second.[/REF] more.</p><p>Calm [ref] [/ref] again.</p>');
+      expect(c.notes.values.map((n) => (n.label, n.text)), [('[note]', 'A bow, really.'), ('[note]', 'Second.')]);
+      expect(texts(c), ['He nodded[note] and left.', 'Then [note] more.', 'Calm again.']);
+      expect(c.hideable, isEmpty);
+    });
+
+    test('a watermark id line is dropped; hex-looking words and numbers are kept', () {
+      final c = cleanChapter('<p>Text.</p><p>62e886631a93af4356fc7a46</p><p>deadbeefdeadbeefdeadbeef</p><p>123456789012345678901234</p>');
+      expect(c.blocks.map((b) => b.text), ['Text.', 'deadbeefdeadbeefdeadbeef', '123456789012345678901234']);
+    });
+
     test('a numbered list inside the story is never taken for notes', () {
       final c = cleanChapter('''
         <p>He listed his demands.[1]</p>

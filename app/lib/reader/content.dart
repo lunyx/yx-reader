@@ -80,7 +80,8 @@ class Note {
   /// The note's text, without its leading number.
   final List<TextBlock> body;
 
-  /// Where the note sits in the chapter ([start, end) block indices).
+  /// Where the note sits in the chapter ([start, end) block indices). Empty for an inline note
+  /// ("[ref]…[/ref]"), whose text was taken out of its paragraph and is only in [body].
   final (int, int) blocks;
 
   String get text => body.map((b) => b.text).join('\n');
@@ -149,6 +150,13 @@ final _noteLabel = RegExp(r'^\s*(\[\d{1,3}\]|\(\d{1,3}\)|\d{1,3}[.):]|\*{1,3}|[�
 /// A heading line for a notes section ("TL Note:", "Translator's Notes").
 final _notesHeading = RegExp(r"^(tl|t/n|tn|translator'?s?|author'?s?|editor'?s?)\s*notes?\s*:?$", caseSensitive: false);
 
+/// A paragraph that is only a long hex id, digits and letters mixed: a site's watermark, never
+/// story text. AllNovelFull ends Emperor's Domination chapters with one ("62e886631a93af4356fc7a46").
+final _idLine = RegExp(r'^(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{20,64}$', caseSensitive: false);
+
+/// A WordPress footnote shortcode left in the text: "[ref]note[/ref]" (any case).
+final _refNote = RegExp(r'\[ref(?:\s[^\]]*)?\](.*?)\[/ref\]', caseSensitive: false, dotAll: true);
+
 /// Cleans a plugin's chapter HTML into blocks: keeps structure, drops site
 /// styling, scripts, embeds and empty markup. [junkRules] removes matching
 /// paragraphs (e.g. "read this on our site").
@@ -196,7 +204,7 @@ ChapterContent cleanChapter(String source, {List<RegExp> junkRules = const []}) 
       if (out.isNotEmpty && out.last is! SceneBreak) out.add(const SceneBreak());
       return;
     }
-    if (junkRules.any((r) => r.hasMatch(text))) return;
+    if (_idLine.hasMatch(text) || junkRules.any((r) => r.hasMatch(text))) return;
     out.add(TextBlock(kind, merged, level: level));
   }
 
@@ -283,7 +291,89 @@ ChapterContent cleanChapter(String source, {List<RegExp> junkRules = const []}) 
   while (out.isNotEmpty && out.last is SceneBreak) {
     out.removeLast();
   }
-  return _withNotes(out, noteRanges);
+  final inline = _inlineNotes(out);
+  return _withNotes(out, noteRanges, inline);
+}
+
+/// Label of the marker an inline note collapses to.
+const _inlineLabel = '[note]';
+
+/// Collapses "[ref]note[/ref]" shortcodes in place: each becomes a "[note]" marker in its
+/// paragraph that opens the note in a popup (AllNovelFull's Emperor's Domination ch. 5100:
+/// "…not wanting to continue. [Ref] The lore can be … necessary[/ref]"). The note belongs to
+/// that spot, so it isn't paired with a "[n]" marker elsewhere. Returns the note bodies by id.
+Map<String, List<TextBlock>> _inlineNotes(List<Block> blocks) {
+  final notes = <String, List<TextBlock>>{};
+  for (var i = 0; i < blocks.length; i++) {
+    final b = blocks[i];
+    if (b is! TextBlock) continue;
+    final text = b.text;
+    final found = _refNote.allMatches(text).toList();
+    if (found.isEmpty) continue;
+    final runs = <TextRun>[];
+    var at = 0;
+    for (final m in found) {
+      runs.addAll(_sliceRuns(b.runs, at, m.start));
+      // The note's text: after the opening tag's "]", before "[/ref]".
+      final body = _trimRuns(_sliceRuns(b.runs, m.start + m[0]!.indexOf(']') + 1, m.end - '[/ref]'.length));
+      if (body.isNotEmpty) {
+        final id = 'ref${notes.length}';
+        notes[id] = [TextBlock(TextKind.paragraph, body)];
+        runs.add(TextRun(_inlineLabel).withNote(id));
+      }
+      at = m.end;
+    }
+    runs.addAll(_sliceRuns(b.runs, at, text.length));
+    // An empty shortcode leaves "a  b": collapse the double space it would leave.
+    final merged = <TextRun>[];
+    for (final r in runs) {
+      final t = merged.isNotEmpty && merged.last.noteId == null && merged.last.text.endsWith(' ') && r.noteId == null
+          ? r.text.replaceFirst(RegExp(r'^ +'), '')
+          : r.text;
+      if (t.isNotEmpty) merged.add(r.withText(t));
+    }
+    final kept = _trimRuns(merged);
+    if (kept.isEmpty) {
+      blocks.removeAt(i--);
+    } else {
+      blocks[i] = TextBlock(b.kind, kept, level: b.level);
+    }
+  }
+  return notes;
+}
+
+/// The runs covering characters [start, end) of their joined text.
+List<TextRun> _sliceRuns(List<TextRun> runs, int start, int end) {
+  final out = <TextRun>[];
+  var pos = 0;
+  for (final r in runs) {
+    final s = math.max(start, pos), e = math.min(end, pos + r.text.length);
+    if (s < e) out.add(r.withText(r.text.substring(s - pos, e - pos)));
+    pos += r.text.length;
+  }
+  return out;
+}
+
+/// [runs] without leading ([start]) and trailing ([end]) whitespace, and without empty runs.
+List<TextRun> _trimRuns(List<TextRun> runs, {bool start = true, bool end = true}) {
+  final out = [...runs];
+  while (start && out.isNotEmpty) {
+    final t = out.first.text.trimLeft();
+    if (t.isNotEmpty) {
+      out[0] = out.first.withText(t);
+      break;
+    }
+    out.removeAt(0);
+  }
+  while (end && out.isNotEmpty) {
+    final t = out.last.text.trimRight();
+    if (t.isNotEmpty) {
+      out[out.length - 1] = out.last.withText(t);
+      break;
+    }
+    out.removeLast();
+  }
+  return out;
 }
 
 String _fragment(String href) => Uri.decodeComponent(href.substring(1));
@@ -297,7 +387,7 @@ bool _contains(dom.Element ancestor, dom.Element e) {
 
 /// Pairs plain-text "[n]" markers with "[n] …" note paragraphs, builds the
 /// notes, and works out which note blocks the reader may hide.
-ChapterContent _withNotes(List<Block> blocks, Map<String, (int, int)> linked) {
+ChapterContent _withNotes(List<Block> blocks, Map<String, (int, int)> linked, Map<String, List<TextBlock>> inline) {
   final ranges = {...linked};
   final inLinkedNote = <int>{for (final (a, b) in linked.values) for (var i = a; i < b; i++) i};
 
@@ -390,6 +480,10 @@ ChapterContent _withNotes(List<Block> blocks, Map<String, (int, int)> linked) {
     if (markers.containsKey(id) && body.any((b) => b.text.trim().isNotEmpty)) {
       notes[id] = Note(label: markers[id]!, body: body, blocks: (start, end));
     }
+  }
+  for (final MapEntry(key: id, value: body) in inline.entries) {
+    final at = blocks.indexWhere((b) => b is TextBlock && b.runs.any((r) => r.noteId == id));
+    notes[id] = Note(label: _inlineLabel, body: body, blocks: (at, at));
   }
   // Markers whose note didn't hold up become plain text again.
   for (var i = 0; i < blocks.length; i++) {

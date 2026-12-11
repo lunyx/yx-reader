@@ -11,6 +11,7 @@ A light novel reader primarily for Android, written in Flutter. Other platforms 
 - Automatic checks for new chapters
 - Offline reading
 - Infinite scrolling across chapters
+- Footnote popups
 - TTS with Android Auto support
 - EPUB folders, on the device or a WebDAV server, read as novels (one subfolder per novel, one EPUB per volume)
 - Global search can also look in sources you haven't installed, with a preview before installing
