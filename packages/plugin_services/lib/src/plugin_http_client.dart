@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:meta/meta.dart';
 import 'package:plugin_host/plugin_host.dart';
 
 import 'cookie_store.dart';
@@ -184,6 +185,35 @@ class PluginHttpClient {
   /// Called for every request hop (including redirects and failures).
   final void Function(HttpLogEntry)? onLog;
   HttpClient _client;
+
+  /// [value] with every character `dart:io` refuses in a header (anything
+  /// outside printable ASCII and tab) percent-encoded as UTF-8. Real cookies
+  /// can hold such text: novgo.net's script stores novel titles with curly
+  /// quotes in a cookie, which made every request to the site fail. Browsers
+  /// send those bytes raw, which `dart:io` can't; servers that read cookies
+  /// through URL decoding (PHP does) get the original text back.
+  @visibleForTesting
+  static String headerSafe(String value) {
+    var safe = true;
+    for (final c in value.codeUnits) {
+      if ((c < 0x20 && c != 0x09) || c > 0x7e) {
+        safe = false;
+        break;
+      }
+    }
+    if (safe) return value;
+    final out = StringBuffer();
+    for (final rune in value.runes) {
+      if ((rune < 0x20 && rune != 0x09) || rune > 0x7e) {
+        for (final b in utf8.encode(String.fromCharCode(rune))) {
+          out.write('%${b.toRadixString(16).toUpperCase().padLeft(2, '0')}');
+        }
+      } else {
+        out.writeCharCode(rune);
+      }
+    }
+    return out.toString();
+  }
 
   /// Headers the client owns; plugin values are ignored.
   static const _ownedHeaders = {'host', 'connection', 'content-length', 'accept-encoding', 'transfer-encoding', 'keep-alive', 'te', 'upgrade'};
@@ -417,7 +447,7 @@ class PluginHttpClient {
         for (final part in (headers['cookie'] ?? '').split(';'))
           if (part.contains('=')) part.substring(0, part.indexOf('=')).trim(),
       ]);
-      headers.forEach(req.headers.set);
+      headers.forEach((k, v) => req.headers.set(k, headerSafe(v)));
       req.headers.set(HttpHeaders.acceptEncodingHeader, 'gzip, deflate');
       sentHeaders
         ?..addAll(headers.keys)
