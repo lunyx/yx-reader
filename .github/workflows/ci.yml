@@ -19,7 +19,7 @@ on:
     paths-ignore: ['docs/**', '**.md']
   pull_request:
     paths-ignore: ['docs/**', '**.md']
-  # The release workflow runs these checks itself when the tagged commit has no passing run.
+  # The release workflow runs these checks itself when the release commit has no CI run.
   workflow_call:
 
 # A newer push to a pull request cancels its older run; runs on main always finish.
