@@ -1,6 +1,6 @@
 /// Keep in sync with `version:` in pubspec.yaml (name+build). The compact
 /// form goes in exported logs.
-const appVersion = '1.0.1+39';
+const appVersion = '1.0.2+40';
 
 /// For people: "0.1.14 (build 15)".
 String get appVersionLabel {
