@@ -441,6 +441,25 @@ void main() {
     expect(server.requests.last.headers['cookie'], allOf(contains('weird=a b,c'), contains('plain=1')));
   });
 
+  test('cookie text dart:io refuses in a header (curly quotes) is sent percent-encoded', () async {
+    // novgo.net's script keeps novel titles in a cookie as raw text (it reaches the jar through the
+    // WebView); dart:io refused the header, so every request to the site failed.
+    final jar = MemoryCookieStore();
+    final c = PluginHttpClient(cookies: jar, userAgent: () => 'x');
+    addTearDown(c.close);
+    final url = server.url('/check');
+    await jar.saveSetCookies(Uri.parse(url), ['history=[{"name":"Emperor\u2019s Domination"}]; Path=/']);
+    server.routes['/check'] = (r) async => r.response.write('ok');
+    final res = await c.send(get(url));
+    expect(res.status, 200);
+    expect(server.requests.last.headers['cookie'], 'history=[{"name":"Emperor%E2%80%99s Domination"}]');
+  });
+
+  test('headerSafe leaves printable ASCII alone and encodes the rest as UTF-8', () {
+    expect(PluginHttpClient.headerSafe('a=b; c="d e,f"\tg%41'), 'a=b; c="d e,f"\tg%41');
+    expect(PluginHttpClient.headerSafe('caf\u00e9 \u{1F600}\n'), 'caf%C3%A9 %F0%9F%98%80%0A');
+  });
+
   test('SetCookie parsing is lenient', () {
     final c = SetCookie.parse('cf_clearance=abc.def-123; Path=/; Domain=.example.com; Max-Age=3600; Secure; HttpOnly')!;
     expect((c.name, c.value, c.domain, c.path, c.maxAge, c.secure), ('cf_clearance', 'abc.def-123', '.example.com', '/', 3600, true));
